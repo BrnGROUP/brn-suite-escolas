@@ -7,7 +7,8 @@ import {
     generateCotacaoHTML,
     generateContratoServicoHTML,
     generateContratoGasHTML,
-    generateAditivoHTML
+    generateAditivoHTML,
+    generateAllDocumentsHTML
 } from './documentTemplates';
 
 const mockProcess = {
@@ -243,5 +244,102 @@ describe('documentTemplates', () => {
             }
         };
         expect(() => generateContratoServicoHTML(invalidContractProcess)).toThrow('Não foi possível gerar o contrato. Corrija os seguintes dados');
+    });
+
+    it('deve usar o representante/diretor retroativo do contrato na Consolidação, Ordem e Contrato (inclusive via supplier_contracts)', () => {
+        const retroactiveContract = {
+            ...mockProcess.contract,
+            category: 'INTERNET',
+            terms_json: {
+                ...mockProcess.contract.terms_json,
+                custom_director_name: 'Maria Luciene Santos Peixoto',
+                custom_director_cpf: '580.166.864-00',
+                custom_director_rg: '785.703 - SSP/AL',
+                custom_director_address: 'Rua Antônio Alves Cardoso, nº 18',
+                custom_secretary_name: 'Ana Cláudia Oliveira'
+            }
+        };
+
+        const processWithRetroactiveDirector = {
+            ...mockProcess,
+            contract: retroactiveContract
+        };
+
+        const ataHtml = generateAtaHTML(processWithRetroactiveDirector);
+        expect(ataHtml).toContain('ANA CLÁUDIA OLIVEIRA');
+        expect(ataHtml).not.toContain('JOÃO SECRETÁRIO');
+
+        const consolidacaoHtml = generateConsolidacaoHTML(processWithRetroactiveDirector);
+        expect(consolidacaoHtml).toContain('MARIA LUCIENE SANTOS PEIXOTO');
+        expect(consolidacaoHtml).not.toContain('MARIA DIRETORA');
+
+        const ordemHtml = generateOrdemHTML(processWithRetroactiveDirector);
+        expect(ordemHtml).toContain('MARIA LUCIENE SANTOS PEIXOTO');
+        expect(ordemHtml).not.toContain('MARIA DIRETORA');
+
+        const contratoHtml = generateContratoServicoHTML(processWithRetroactiveDirector);
+        expect(contratoHtml).toContain('MARIA LUCIENE SANTOS PEIXOTO');
+        expect(contratoHtml).toContain('580.166.864-00');
+        expect(contratoHtml).toContain('785.703 - SSP/AL');
+        expect(contratoHtml).toContain('RUA ANTÔNIO ALVES CARDOSO, Nº 18');
+        expect(contratoHtml).not.toContain('MARIA DIRETORA');
+
+        const allDocsHtml = generateAllDocumentsHTML(processWithRetroactiveDirector);
+        expect(allDocsHtml).toContain('MARIA LUCIENE SANTOS PEIXOTO');
+        expect(allDocsHtml).not.toContain('MARIA DIRETORA');
+
+        // Must NOT leak current school director's residential address when retroactive director has blank address
+        const retroWithoutAddress = {
+            ...mockProcess,
+            financial_entries: {
+                ...mockProcess.financial_entries,
+                schools: {
+                    ...mockProcess.financial_entries.schools,
+                    director_address: 'RUA DO DIRETOR ATUAL, 999'
+                }
+            },
+            contract: {
+                ...retroactiveContract,
+                terms_json: {
+                    ...retroactiveContract.terms_json,
+                    custom_director_address: ''
+                }
+            }
+        };
+        const contratoNoAddrHtml = generateContratoServicoHTML(retroWithoutAddress);
+        expect(contratoNoAddrHtml).toContain('MARIA LUCIENE SANTOS PEIXOTO');
+        expect(contratoNoAddrHtml).not.toContain('RUA DO DIRETOR ATUAL, 999');
+
+        // Also test when contract comes nested on financial_entries.supplier_contracts (monthly entry linked to contract)
+        const monthlyEntryProcess = {
+            ...mockProcess,
+            contract: undefined,
+            financial_entries: {
+                ...mockProcess.financial_entries,
+                supplier_contracts: retroactiveContract
+            }
+        };
+
+        expect(generateAtaHTML(monthlyEntryProcess)).toContain('ANA CLÁUDIA OLIVEIRA');
+        expect(generateConsolidacaoHTML(monthlyEntryProcess)).toContain('MARIA LUCIENE SANTOS PEIXOTO');
+        expect(generateOrdemHTML(monthlyEntryProcess)).toContain('MARIA LUCIENE SANTOS PEIXOTO');
+    });
+
+    it('deve usar o diretor e o secretário atuais da escola quando os campos retroativos estiverem vazios ou só com espaços', () => {
+        const blankRetroactiveProcess = {
+            ...mockProcess,
+            contract: {
+                ...mockProcess.contract,
+                terms_json: {
+                    ...mockProcess.contract.terms_json,
+                    custom_director_name: '   ',
+                    custom_secretary_name: '   '
+                }
+            }
+        };
+
+        expect(generateAtaHTML(blankRetroactiveProcess)).toContain('JOÃO SECRETÁRIO');
+        expect(generateConsolidacaoHTML(blankRetroactiveProcess)).toContain('MARIA DIRETORA');
+        expect(generateOrdemHTML(blankRetroactiveProcess)).toContain('MARIA DIRETORA');
     });
 });

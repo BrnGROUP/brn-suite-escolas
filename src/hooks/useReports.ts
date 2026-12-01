@@ -79,8 +79,8 @@ export const useReports = (user: User, filters: ReportsFilters) => {
                 .select(`
                     *, 
                     schools(name),
-                    financial_entries(*, schools(*), programs(name), rubrics(name), suppliers(*), payment_methods(name)),
-                    supplier_contracts(*, schools(name), programs(name), rubrics(name), suppliers(*)),
+                    financial_entries(*, schools(*), programs(name), rubrics(name), suppliers(*), payment_methods(name), supplier_contracts(*, schools(*), programs(name), rubrics(name), suppliers(*))),
+                    supplier_contracts(*, schools(*), programs(name), rubrics(name), suppliers(*)),
                     accountability_items(*),
                     accountability_quotes(*, suppliers(*), accountability_quote_items(*))
                 `)
@@ -103,13 +103,14 @@ export const useReports = (user: User, filters: ReportsFilters) => {
             if (error) throw error;
 
             let results = (data || []).map((p: any) => {
-                const schoolObj = p.schools || p.financial_entries?.schools || p.supplier_contracts?.schools || null;
-                const programObj = p.financial_entries?.programs || p.supplier_contracts?.programs || null;
+                const resolvedContract = p.supplier_contracts || p.financial_entries?.supplier_contracts || null;
+                const schoolObj = p.financial_entries?.schools || resolvedContract?.schools || p.schools || null;
+                const programObj = p.financial_entries?.programs || resolvedContract?.programs || null;
                 return {
                     ...p,
                     schools: schoolObj,
                     programs: programObj,
-                    contract: p.supplier_contracts
+                    contract: resolvedContract
                 };
             });
 

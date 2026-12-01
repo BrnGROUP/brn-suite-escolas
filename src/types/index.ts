@@ -288,6 +288,11 @@ export interface SupplierContract {
         index_type?: string;
         sla_hours?: string;
         internet_speed?: string;
+        custom_director_name?: string;
+        custom_director_cpf?: string;
+        custom_director_rg?: string;
+        custom_director_address?: string;
+        custom_secretary_name?: string;
         witness_1_name?: string;
         witness_1_cpf?: string;
         witness_1_rg?: string;

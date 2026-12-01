@@ -33,8 +33,8 @@ const EntryDocsModal: React.FC<EntryDocsModalProps> = ({ isOpen, onClose, entry 
                 .select(`
                     *, 
                     schools(name),
-                    financial_entries(*, schools(*), programs(name), rubrics(name), suppliers(*), payment_methods(name)),
-                    supplier_contracts(*, schools(name), programs(name), rubrics(name), suppliers(*)),
+                    financial_entries(*, schools(*), programs(name), rubrics(name), suppliers(*), payment_methods(name), supplier_contracts(*, schools(*), programs(name), rubrics(name), suppliers(*))),
+                    supplier_contracts(*, schools(*), programs(name), rubrics(name), suppliers(*)),
                     accountability_items(*),
                     accountability_quotes(*, suppliers(*), accountability_quote_items(*))
                 `)
@@ -42,7 +42,11 @@ const EntryDocsModal: React.FC<EntryDocsModalProps> = ({ isOpen, onClose, entry 
                 .maybeSingle();
 
             if (error) throw error;
-            return data;
+            if (!data) return null;
+            return {
+                ...data,
+                contract: (data as any).supplier_contracts || (data as any).financial_entries?.supplier_contracts || null
+            };
         },
         enabled: !!entry?.id && isOpen
     });
@@ -129,7 +133,7 @@ const EntryDocsModal: React.FC<EntryDocsModalProps> = ({ isOpen, onClose, entry 
                     ) : process ? (
                         <div className="flex flex-col gap-4">
                             <p className="text-xs text-slate-400 text-center uppercase tracking-widest font-bold">Documentos da Prestação</p>
-                            
+
                             <div className="grid grid-cols-2 gap-3">
                                 <button onClick={() => handlePrint(process, 'ata')} className="p-4 bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/5 hover:border-white/10 rounded-2xl transition-all flex flex-col items-center gap-2 group">
                                     <span className="material-symbols-outlined text-3xl group-hover:scale-110 transition-transform">description</span>
@@ -168,7 +172,7 @@ const EntryDocsModal: React.FC<EntryDocsModalProps> = ({ isOpen, onClose, entry 
                             </div>
 
                             <div className="w-full h-px bg-white/5 my-2"></div>
-                            
+
                             <button onClick={() => handlePrint(process, 'todos')} className="w-full p-4 bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/20 rounded-2xl transition-all flex items-center justify-center gap-3 group">
                                 <span className="material-symbols-outlined text-2xl group-hover:scale-110 transition-transform">print</span>
                                 <span className="text-[11px] font-black uppercase tracking-widest">Imprimir Todos de uma vez</span>
@@ -184,9 +188,9 @@ const EntryDocsModal: React.FC<EntryDocsModalProps> = ({ isOpen, onClose, entry 
                             <p className="text-sm text-slate-400 max-w-[300px]">
                                 Este lançamento ainda não possui um processo de prestação de contas vinculado.
                             </p>
-                            
+
                             <div className="w-full h-px bg-white/5 my-2"></div>
-                            
+
                             <button onClick={handlePrintDirectReceipt} className="w-full p-4 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 rounded-2xl transition-all flex items-center justify-center gap-3 group">
                                 <span className="material-symbols-outlined text-2xl group-hover:scale-110 transition-transform">payments</span>
                                 <span className="text-[11px] font-black uppercase tracking-widest">Gerar Recibo Avulso</span>

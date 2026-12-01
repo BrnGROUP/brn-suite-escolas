@@ -78,6 +78,7 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
     const [customDirectorCpf, setCustomDirectorCpf] = useState('');
     const [customDirectorRg, setCustomDirectorRg] = useState('');
     const [customDirectorAddress, setCustomDirectorAddress] = useState('');
+    const [customSecretaryName, setCustomSecretaryName] = useState('');
 
 
 
@@ -149,6 +150,7 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
             setCustomDirectorCpf(terms.custom_director_cpf || '');
             setCustomDirectorRg(terms.custom_director_rg || '');
             setCustomDirectorAddress(terms.custom_director_address || '');
+            setCustomSecretaryName(terms.custom_secretary_name || '');
             setGasUnitPrice(terms.gas_unit_price ? terms.gas_unit_price.toString() : '');
             setGasQuantity(terms.gas_quantity ? terms.gas_quantity.toString() : '');
         }
@@ -202,6 +204,7 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
             setCustomDirectorCpf(terms.custom_director_cpf || '');
             setCustomDirectorRg(terms.custom_director_rg || '');
             setCustomDirectorAddress(terms.custom_director_address || '');
+            setCustomSecretaryName(terms.custom_secretary_name || '');
             setGasUnitPrice(terms.gas_unit_price ? terms.gas_unit_price.toString() : '');
             setGasQuantity(terms.gas_quantity ? terms.gas_quantity.toString() : '');
             
@@ -417,6 +420,7 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
                     custom_director_cpf: customDirectorCpf,
                     custom_director_rg: customDirectorRg,
                     custom_director_address: customDirectorAddress,
+                    custom_secretary_name: customSecretaryName,
                     witness_1_name: w1Name,
                     witness_1_cpf: w1Cpf,
                     witness_1_rg: w1Rg,
@@ -508,6 +512,7 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
         setCustomDirectorCpf('');
         setCustomDirectorRg('');
         setCustomDirectorAddress('');
+        setCustomSecretaryName('');
         setGasUnitPrice('');
         setGasQuantity('');
         setExecutedValue(0);
@@ -945,6 +950,28 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
                                         className="w-full bg-black/40 border border-white/10 rounded-xl h-12 px-5 text-xs text-white outline-none focus:border-primary transition-all"
                                         value={customDirectorAddress}
                                         onChange={e => setCustomDirectorAddress(e.target.value)}
+                                    />
+                                </div>
+
+                                <div className="w-full h-px bg-white/5"></div>
+
+                                {/* 1º Secretário do Conselho (Retroativo - Ata) */}
+                                <div className="space-y-5">
+                                    <div className="flex items-center gap-3">
+                                        <div className="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary text-xs font-black">
+                                            <span className="material-symbols-outlined text-sm">edit_note</span>
+                                        </div>
+                                        <div>
+                                            <p className="text-[10px] font-black text-white uppercase tracking-widest leading-none">1º Secretário do Conselho (Ata)</p>
+                                            <p className="text-[7px] font-bold text-slate-500 uppercase tracking-widest mt-1">Preencha apenas se for diferente do atual (retroativo)</p>
+                                        </div>
+                                    </div>
+                                    <input
+                                        placeholder="Nome do 1º Secretário do Conselho na data do contrato"
+                                        aria-label="Nome do 1º Secretário do Conselho"
+                                        className="w-full bg-black/40 border border-white/10 rounded-xl h-12 px-5 text-xs text-white outline-none focus:border-primary transition-all"
+                                        value={customSecretaryName}
+                                        onChange={e => setCustomSecretaryName(e.target.value)}
                                     />
                                 </div>
 

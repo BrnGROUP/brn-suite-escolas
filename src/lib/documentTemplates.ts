@@ -10,6 +10,7 @@ export interface DocumentProcess {
     items?: any[];
     accountability_items?: any[];
     contract?: any;
+    supplier_contracts?: any;
     discount?: number;
     category?: string;
     monthly_value?: number;
@@ -33,11 +34,32 @@ export const extractDocumentData = (rawProcess: DocumentProcess) => {
     let entry = process.financial_entries || process.financial_entry;
     if (Array.isArray(entry)) entry = entry[0];
 
-    const school = entry?.schools || entry?.school || process.schools || (process as any).contract?.schools;
-    const program = entry?.programs || entry?.program || process.programs || (process as any).contract?.programs;
+    let contract = process.contract || process.supplier_contracts || entry?.supplier_contracts || null;
+    if (Array.isArray(contract)) contract = contract[0] || null;
+    const terms = contract?.terms_json || {};
+
+    const school = entry?.schools || entry?.school || process.schools || contract?.schools;
+    const program = entry?.programs || entry?.program || process.programs || contract?.programs;
+
+    const customDirectorName = typeof terms.custom_director_name === 'string' ? terms.custom_director_name.trim() : '';
+    const customDirectorCpf = typeof terms.custom_director_cpf === 'string' ? terms.custom_director_cpf.trim() : '';
+    const customDirectorRg = typeof terms.custom_director_rg === 'string' ? terms.custom_director_rg.trim() : '';
+    const customDirectorAddress = typeof terms.custom_director_address === 'string' ? terms.custom_director_address.trim() : '';
+    const customSecretaryName = typeof terms.custom_secretary_name === 'string' ? terms.custom_secretary_name.trim() : '';
+
+    const isDifferentDirector = Boolean(
+        customDirectorName &&
+        customDirectorName.toUpperCase() !== (school?.director || '').trim().toUpperCase()
+    );
+
+    const directorName = customDirectorName || school?.director || '';
+    const directorCpf = customDirectorCpf || (isDifferentDirector ? '' : (school?.director_cpf || ''));
+    const directorRg = customDirectorRg || (isDifferentDirector ? '' : (school?.director_rg || ''));
+    const directorAddress = customDirectorAddress || (isDifferentDirector ? '' : (school?.director_address || ''));
+    const secretaryName = customSecretaryName || school?.secretary || '';
 
     // Block official document generation if the program resources are not registered
-    const programName = program?.name || (entry as any)?.program || (process as any).contract?.programs?.name || (typeof program === 'string' ? program : '');
+    const programName = program?.name || (entry as any)?.program || contract?.programs?.name || (typeof program === 'string' ? program : '');
     if (!programName || !programName.trim()) {
         throw new Error('O programa de recursos financeiros (ex: PDDE Básico, PDDE Qualidade) não está cadastrado ou vinculado a este processo. A geração do documento oficial foi bloqueada para evitar informações incorretas. Por favor, vincule um programa válido.');
     }
@@ -67,13 +89,14 @@ export const extractDocumentData = (rawProcess: DocumentProcess) => {
         ? new Date(entry.invoice_date + 'T12:00:00')
         : (entry?.date 
             ? new Date(entry.date + 'T12:00:00') 
-            : (process.contract?.start_date 
-                ? new Date(process.contract.start_date + 'T12:00:00') 
+            : (contract?.start_date 
+                ? new Date(contract.start_date + 'T12:00:00') 
                 : new Date()));
     const paymentDate = entry?.payment_date ? new Date(entry.payment_date + 'T12:00:00') : null;
 
     return {
         entry,
+        contract,
         school,
         program,
         quotes,
@@ -83,18 +106,21 @@ export const extractDocumentData = (rawProcess: DocumentProcess) => {
         winner,
         supplier,
         invoiceDate,
-        paymentDate
+        paymentDate,
+        directorName,
+        directorCpf,
+        directorRg,
+        directorAddress,
+        secretaryName
     };
 };
 
 export const validateContractData = (process: DocumentProcess) => {
-    const { entry, school, program, supplier } = extractDocumentData(process);
-    const contract = process.contract;
-    const terms = contract?.terms_json || {};
+    const { entry, contract, school, program, supplier, directorName, directorCpf, directorRg } = extractDocumentData(process);
 
-    const legalRepresentativeName = terms.custom_director_name || school?.director;
-    const legalRepresentativeCpf = terms.custom_director_cpf || school?.director_cpf;
-    const legalRepresentativeRg = terms.custom_director_rg || school?.director_rg;
+    const legalRepresentativeName = directorName;
+    const legalRepresentativeCpf = directorCpf;
+    const legalRepresentativeRg = directorRg;
 
     const supplierRepName = contract?.representative_name || supplier?.rep_name;
     const supplierRepCpf = contract?.representative_cpf || supplier?.rep_cpf;
@@ -288,8 +314,7 @@ export const getDocumentBaseCSS = (customStyles: string = '', isLandscape: boole
 };
 
 export const generateAtaHTML = (process: DocumentProcess) => {
-    const { entry, school, program, winnerQuote, allQuotes, invoiceDate } = extractDocumentData(process);
-    const contract = process.contract;
+    const { entry, contract, school, program, winnerQuote, allQuotes, invoiceDate, secretaryName } = extractDocumentData(process);
     const rubricName = (entry as any)?.rubrics?.name || contract?.rubrics?.name || (entry as any)?.rubric;
 
     const docDate = getSchoolDayBefore(invoiceDate, 2);
@@ -344,7 +369,7 @@ ${getDocumentBaseCSS(customStyles, false, '0')}
 
         <!-- Paragraph 2 -->
         <div class="text-justified text-[14px] mb-12">
-            Portanto, verificamos que o fornecedor <strong>${winnerQuote?.supplier_name?.toUpperCase()}</strong>, apresentou a melhor proposta, sendo assim autorizamos a aquisição dos itens ofertados, atendendo as normas do FNDE. Nada mais havendo a tratar, o Presidente, deu por encerrada a reunião. Eu, <strong>${school?.secretary?.toUpperCase() || '____________________'}</strong>, lavrei a presente ata que depois de lida e aprovada, será assinada por mim e pelos demais presentes.
+            Portanto, verificamos que o fornecedor <strong>${winnerQuote?.supplier_name?.toUpperCase()}</strong>, apresentou a melhor proposta, sendo assim autorizamos a aquisição dos itens ofertados, atendendo as normas do FNDE. Nada mais havendo a tratar, o Presidente, deu por encerrada a reunião. Eu, <strong>${(secretaryName || '____________________').toUpperCase()}</strong>, lavrei a presente ata que depois de lida e aprovada, será assinada por mim e pelos demais presentes.
         </div>
 
         <!-- Location and Date -->
@@ -380,8 +405,7 @@ ${getDocumentBaseCSS(customStyles, false, '0')}
 
 
 export const generateConsolidacaoHTML = (process: DocumentProcess) => {
-    const { school, program, allQuotes, invoiceDate, entry, paymentDate } = extractDocumentData(process);
-    const contract = process.contract;
+    const { school, program, allQuotes, invoiceDate, entry, paymentDate, contract, directorName } = extractDocumentData(process);
     const rubricName = (entry as any)?.rubrics?.name || contract?.rubrics?.name || (entry as any)?.rubric;
     const items = (process.items || process.accountability_items || []);
 
@@ -529,7 +553,7 @@ ${getDocumentBaseCSS(customStyles, true, '0.5cm')}
                     <p>LOCAL E DATA: ${school?.city?.toUpperCase() || 'ALAGOAS'}, ${docDate.toLocaleDateString('pt-BR')}</p>
                 </div>
                 <div class="text-center font-bold">
-                    <div class="border-t border-black mb-1 mx-8 pt-1">${school?.director?.toUpperCase() || 'PRESIDENTE'}</div>
+                    <div class="border-t border-black mb-1 mx-8 pt-1">${(directorName || 'PRESIDENTE').toUpperCase()}</div>
                     <p>NOME DO PRESIDENTE DA Uex</p>
                 </div>
             </div>
@@ -540,8 +564,7 @@ ${getDocumentBaseCSS(customStyles, true, '0.5cm')}
 };
 
 export const generateOrdemHTML = (process: DocumentProcess) => {
-    const { school, winner, invoiceDate, program, entry } = extractDocumentData(process);
-    const contract = process.contract;
+    const { school, winner, invoiceDate, program, entry, contract, directorName } = extractDocumentData(process);
     const rubricName = (entry as any)?.rubrics?.name || contract?.rubrics?.name || (entry as any)?.rubric;
     
     const category = (process.category || contract?.category || entry?.category || '').toUpperCase().trim();
@@ -642,7 +665,7 @@ ${getDocumentBaseCSS(customStyles, false, '1.5cm 1cm 1.5cm 1cm')}
         <table>
             <tr>
                 <td class="font-bold text-center bg-gray" width="20%">NOME DO(A) RESPONSÁVEL</td>
-                <td>${school?.director?.toUpperCase() || '---'}</td>
+                <td>${(directorName || '---').toUpperCase()}</td>
                 <td class="font-bold text-center bg-gray" width="15%">FUNÇÃO</td>
                 <td class="text-center uppercase" width="25%">PRESIDENTE</td>
             </tr>
@@ -910,8 +933,7 @@ export const generateContratoServicoHTML = (process: DocumentProcess) => {
     // Perform thorough contract validation first
     validateContractData(process);
 
-    const { entry, school, program, supplier } = extractDocumentData(process);
-    const contract = process.contract;
+    const { entry, contract, school, program, supplier, directorName: resolvedDirectorName, directorCpf: resolvedDirectorCpf, directorRg: resolvedDirectorRg, directorAddress: resolvedDirectorAddress } = extractDocumentData(process);
     const terms = contract?.terms_json || {};
     const category = process.category || contract?.category || entry?.category;
 
@@ -955,9 +977,10 @@ export const generateContratoServicoHTML = (process: DocumentProcess) => {
     const speedText = getSpeedText(internetSpeed);
     const speedDisplay = speedText ? `${internetSpeed} (${speedText})` : internetSpeed;
 
-    const directorName = (terms.custom_director_name || school?.director || '____________________').toUpperCase();
-    const directorCpf = terms.custom_director_cpf || school?.director_cpf || '___.___.___-__';
-    const directorRg = terms.custom_director_rg || school?.director_rg || '___________';
+    const directorName = (resolvedDirectorName || '____________________').toUpperCase();
+    const directorCpf = resolvedDirectorCpf || '___.___.___-__';
+    const directorRg = resolvedDirectorRg || '___________';
+    const directorAddressClause = resolvedDirectorAddress ? `, residente e domiciliado(a) na ${resolvedDirectorAddress.toUpperCase()}` : '';
 
     const customStyles = `
         body { 
@@ -1001,7 +1024,7 @@ ${getDocumentBaseCSS(customStyles)}
         <h1>CONTRATO DE PRESTAÇÃO DE SERVIÇOS CONTÍNUOS Nº ${contract?.contract_number || '___/2025'}</h1>
 
         <div class="text-justified">
-            <p>Pelo presente instrumento particular jurídico, de um lado, o <strong>${(school?.conselho_escolar || `CONSELHO ESCOLAR DA ESCOLA ESTADUAL ${school?.name || ''}`).toUpperCase()}</strong>, Unidade Executora (UEx) devidamente constituída, com sede na ${school?.address || '____________________'}${school?.city ? `, no município de ${school.city}` : ''}${school?.uf ? ` - ${school.uf}` : ''}${school?.cep ? `, CEP: ${school.cep}` : ''}, inscrito no CNPJ sob o nº <strong>${formatCNPJ(school?.cnpj)}</strong>, neste ato representado por seu Presidente, o(a) Sr(a). <strong>${directorName}</strong>, portador(a) do RG nº <strong>${directorRg}</strong> e CPF nº <strong>${directorCpf}</strong>, doravante denominado simplesmente <strong>CONTRATANTE</strong>.</p>
+            <p>Pelo presente instrumento particular jurídico, de um lado, o <strong>${(school?.conselho_escolar || `CONSELHO ESCOLAR DA ESCOLA ESTADUAL ${school?.name || ''}`).toUpperCase()}</strong>, Unidade Executora (UEx) devidamente constituída, com sede na ${school?.address || '____________________'}${school?.city ? `, no município de ${school.city}` : ''}${school?.uf ? ` - ${school.uf}` : ''}${school?.cep ? `, CEP: ${school.cep}` : ''}, inscrito no CNPJ sob o nº <strong>${formatCNPJ(school?.cnpj)}</strong>, neste ato representado por seu Presidente, o(a) Sr(a). <strong>${directorName}</strong>, portador(a) do RG nº <strong>${directorRg}</strong> e CPF nº <strong>${directorCpf}</strong>${directorAddressClause}, doravante denominado simplesmente <strong>CONTRATANTE</strong>.</p>
             
             <p>E, de outro lado, a empresa <strong>${supplier?.name?.toUpperCase() || '____________________'}</strong>, inscrita no CNPJ sob o nº <strong>${formatCNPJ(supplier?.cnpj)}</strong>, com sede estabelecida na ${supplier?.address?.toUpperCase() || '____________________'}${supplier?.city ? `, no município de ${supplier.city.toUpperCase()}` : ''}${supplier?.uf ? ` - ${supplier.uf.toUpperCase()}` : ''}${supplier?.cep ? `, CEP: ${supplier.cep}` : ''}, neste ato representada por <strong>${contract?.representative_name || supplier?.rep_name || '____________________'}</strong>, portador(a) do RG nº <strong>${contract?.representative_rg || supplier?.rep_rg || '___________'}</strong> e CPF nº <strong>${contract?.representative_cpf || supplier?.rep_cpf || '___________'}</strong>, doravante denominada simplesmente <strong>CONTRATADA</strong>.</p>
 
@@ -1155,13 +1178,13 @@ export const generateContratoGasHTML = (process: DocumentProcess) => {
     // Perform thorough contract validation first
     validateContractData(process);
 
-    const { entry, school, program, supplier } = extractDocumentData(process);
-    const contract = process.contract;
+    const { entry, contract, school, program, supplier, directorName: resolvedDirectorName, directorCpf: resolvedDirectorCpf, directorRg: resolvedDirectorRg, directorAddress: resolvedDirectorAddress } = extractDocumentData(process);
     const terms = contract?.terms_json || {};
 
-    const directorName = (terms.custom_director_name || school?.director || '____________________').toUpperCase();
-    const directorCpf = terms.custom_director_cpf || school?.director_cpf || '___.___.___-__';
-    const directorRg = terms.custom_director_rg || school?.director_rg || '___________';
+    const directorName = (resolvedDirectorName || '____________________').toUpperCase();
+    const directorCpf = resolvedDirectorCpf || '___.___.___-__';
+    const directorRg = resolvedDirectorRg || '___________';
+    const directorAddressClause = resolvedDirectorAddress ? `, residente e domiciliado(a) na ${resolvedDirectorAddress.toUpperCase()}` : '';
 
     const totalValue = contract?.total_value || (Math.abs(entry?.value || 0));
     const formattedTotalValue = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(totalValue);
@@ -1225,7 +1248,7 @@ ${getDocumentBaseCSS(customStyles)}
         <h1>CONTRATO DE FORNECIMENTO CONTÍNUO DE PRODUTOS Nº ${contract?.contract_number || '___/2025'}</h1>
 
         <div class="text-justified">
-            <p>Pelo presente instrumento o <strong>${(school?.conselho_escolar || `CONSELHO ESCOLAR DA ESCOLA ESTADUAL ${school?.name || ''}`).toUpperCase()}</strong>, estabelecido na ${school?.address || '____________________'}${school?.city ? `, no município de ${school.city}` : ''}${school?.uf ? ` - ${school.uf}` : ''}${school?.cep ? `, CEP: ${school.cep}` : ''}, inscrito no CNPJ sob o nº <strong>${formatCNPJ(school?.cnpj)}</strong>, neste ato representado por seu Presidente, o(a) Sr(a). <strong>${directorName}</strong>, portador(a) do RG nº <strong>${directorRg}</strong> e CPF nº <strong>${directorCpf}</strong>, doravante denominado simplesmente <strong>CONTRATANTE</strong>.</p>
+            <p>Pelo presente instrumento o <strong>${(school?.conselho_escolar || `CONSELHO ESCOLAR DA ESCOLA ESTADUAL ${school?.name || ''}`).toUpperCase()}</strong>, estabelecido na ${school?.address || '____________________'}${school?.city ? `, no município de ${school.city}` : ''}${school?.uf ? ` - ${school.uf}` : ''}${school?.cep ? `, CEP: ${school.cep}` : ''}, inscrito no CNPJ sob o nº <strong>${formatCNPJ(school?.cnpj)}</strong>, neste ato representado por seu Presidente, o(a) Sr(a). <strong>${directorName}</strong>, portador(a) do RG nº <strong>${directorRg}</strong> e CPF nº <strong>${directorCpf}</strong>${directorAddressClause}, doravante denominado simplesmente <strong>CONTRATANTE</strong>.</p>
             
             <p>E, de outro lado, a empresa <strong>${supplier?.name?.toUpperCase() || '____________________'}</strong>, inscrita no CNPJ sob o nº <strong>${formatCNPJ(supplier?.cnpj)}</strong>, com sede estabelecida na ${supplier?.address?.toUpperCase() || '____________________'}${supplier?.city ? `, no município de ${supplier.city.toUpperCase()}` : ''}${supplier?.uf ? ` - ${supplier.uf.toUpperCase()}` : ''}${supplier?.cep ? `, CEP: ${supplier.cep}` : ''}, neste ato representada por <strong>${contract?.representative_name || supplier?.rep_name || '____________________'}</strong>, portador(a) do RG nº <strong>${contract?.representative_rg || supplier?.rep_rg || '___________'}</strong> e CPF nº <strong>${contract?.representative_cpf || supplier?.rep_cpf || '___________'}</strong>, doravante denominada simplesmente <strong>CONTRATADA</strong>.</p>
 
@@ -1397,14 +1420,13 @@ ${getDocumentBaseCSS(customStyles)}
 };
 
 export const generateAditivoHTML = (process: DocumentProcess) => {
-    const { school, supplier } = extractDocumentData(process);
-    const contract = (process as any).contract;
+    const { contract, school, supplier, directorName: resolvedDirectorName, directorCpf: resolvedDirectorCpf, directorRg: resolvedDirectorRg, directorAddress: resolvedDirectorAddress } = extractDocumentData(process);
     const terms = contract?.terms_json || {};
 
-    const directorName = (terms.custom_director_name || school?.director || '____________________').toUpperCase();
-    const directorCpf = terms.custom_director_cpf || school?.director_cpf || '___.___.___-__';
-    const directorRg = terms.custom_director_rg || school?.director_rg || '___________';
-    const directorAddress = (terms.custom_director_address || school?.director_address || 'ENDEREÇO NÃO INFORMADO').toUpperCase();
+    const directorName = (resolvedDirectorName || '____________________').toUpperCase();
+    const directorCpf = resolvedDirectorCpf || '___.___.___-__';
+    const directorRg = resolvedDirectorRg || '___________';
+    const directorAddress = (resolvedDirectorAddress || 'ENDEREÇO NÃO INFORMADO').toUpperCase();
 
     const docDate = contract?.start_date ? new Date(contract.start_date + 'T12:00:00') : new Date();
     const dateLong = docDate.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
