@@ -30,6 +30,7 @@ const FilterBar: React.FC<FilterBarProps> = ({
 }) => {
     const [schoolSearch, setSchoolSearch] = React.useState('');
     const [supplierSearch, setSupplierSearch] = React.useState('');
+    const [selectedPeriod, setSelectedPeriod] = React.useState('');
 
     const clearFilters = () => {
         setFilters({
@@ -44,13 +45,14 @@ const FilterBar: React.FC<FilterBarProps> = ({
         });
         setSchoolSearch('');
         setSupplierSearch('');
+        setSelectedPeriod('');
     };
 
     const filteredSchools = React.useMemo(() => {
         if (!schoolSearch) return auxData.schools;
         const s = schoolSearch.toLowerCase().trim();
-        return auxData.schools.filter((school: any) => 
-            school.id === filters.school || 
+        return auxData.schools.filter((school: any) =>
+            school.id === filters.school ||
             school.name.toLowerCase().includes(s)
         );
     }, [auxData.schools, schoolSearch, filters.school]);
@@ -62,10 +64,10 @@ const FilterBar: React.FC<FilterBarProps> = ({
 
         return auxData.suppliers.filter((supp: any) => {
             if (supp.id === filters.supplier) return true;
-            
+
             const matchName = supp.name?.toLowerCase().includes(s);
             let matchCnpj = false;
-            
+
             if (supp.cnpj) {
                 if (supp.cnpj.toLowerCase().includes(s)) {
                     matchCnpj = true;
@@ -76,7 +78,7 @@ const FilterBar: React.FC<FilterBarProps> = ({
                     }
                 }
             }
-            
+
             return matchName || matchCnpj;
         });
     }, [auxData.suppliers, supplierSearch, filters.supplier]);
@@ -156,9 +158,9 @@ const FilterBar: React.FC<FilterBarProps> = ({
                         <div className="flex justify-between items-end px-1">
                             <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Unidade Escolar</label>
                             <div className="relative w-32">
-                                <input 
-                                    type="text" 
-                                    placeholder="Buscar..." 
+                                <input
+                                    type="text"
+                                    placeholder="Buscar..."
                                     value={schoolSearch}
                                     onChange={e => setSchoolSearch(e.target.value)}
                                     className="w-full bg-[#1c2936]/50 border border-white/5 rounded-lg h-6 px-2 pl-6 text-[10px] text-white outline-none focus:border-primary transition-colors placeholder:text-slate-600"
@@ -204,9 +206,14 @@ const FilterBar: React.FC<FilterBarProps> = ({
                     <div className="flex flex-col gap-2">
                         <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Período</label>
                         <select title="Selecionar Período Pré-definido" aria-label="Selecionar Período Pré-definido"
+                            value={selectedPeriod}
                             onChange={(e) => {
                                 const val = e.target.value;
-                                if (!val) return;
+                                setSelectedPeriod(val);
+                                if (!val) {
+                                    setFilters({ ...filters, startDate: '', endDate: '' });
+                                    return;
+                                }
                                 const year = parseInt(val.match(/\d{4}/)?.[0] || new Date().getFullYear().toString());
                                 if (val.includes('1º') || val.includes('.1')) {
                                     setFilters({ ...filters, startDate: `${year}-01-01`, endDate: `${year}-06-30` });
@@ -242,9 +249,9 @@ const FilterBar: React.FC<FilterBarProps> = ({
                         <div className="flex justify-between items-end px-1">
                             <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Fornecedor</label>
                             <div className="relative w-32">
-                                <input 
-                                    type="text" 
-                                    placeholder="Buscar..." 
+                                <input
+                                    type="text"
+                                    placeholder="Buscar..."
                                     value={supplierSearch}
                                     onChange={e => setSupplierSearch(e.target.value)}
                                     className="w-full bg-[#1c2936]/50 border border-white/5 rounded-lg h-6 px-2 pl-6 text-[10px] text-white outline-none focus:border-primary transition-colors placeholder:text-slate-600"

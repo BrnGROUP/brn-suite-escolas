@@ -166,9 +166,24 @@ export function useFinancialEntries(user: User, filters: any = {}) {
             const searchLower = filters.search.toLowerCase().trim();
             const searchDigits = searchLower.replace(/\D/g, '');
 
-            result = allEntries.filter((entry) => {
-                // Check description
+            result = result.filter((entry) => {
+                // Check description, document number, auth number, category, status, payment method
                 if (entry.description?.toLowerCase().includes(searchLower)) return true;
+                if (entry.document_number?.toLowerCase().includes(searchLower)) return true;
+                if (entry.auth_number?.toLowerCase().includes(searchLower)) return true;
+                if (entry.category?.toLowerCase().includes(searchLower)) return true;
+                if (entry.status?.toLowerCase().includes(searchLower)) return true;
+                if (entry.payment_method?.toLowerCase().includes(searchLower)) return true;
+
+                // Check dates (ISO YYYY-MM-DD and Brazilian DD/MM/YYYY)
+                const rawDates = [entry.date, entry.payment_date, entry.invoice_date].filter(Boolean) as string[];
+                for (const d of rawDates) {
+                    if (d.toLowerCase().includes(searchLower)) return true;
+                    const parts = d.slice(0, 10).split('-');
+                    if (parts.length === 3 && `${parts[2]}/${parts[1]}/${parts[0]}`.includes(searchLower)) {
+                        return true;
+                    }
+                }
 
                 // Check school
                 if (entry.school?.toLowerCase().includes(searchLower)) return true;
@@ -186,32 +201,38 @@ export function useFinancialEntries(user: User, filters: any = {}) {
                 if (entry.nature?.toLowerCase().includes(searchLower)) return true;
 
                 // Check value
+                const absVal = Math.abs(Number(entry.value) || 0);
                 const rawValStr = String(entry.value).toLowerCase();
-                const absValStr = String(Math.abs(entry.value)).toLowerCase();
+                const absValStr = String(absVal).toLowerCase();
 
                 // Format standard Brazilian Real style value (e.g. R$ 1.500,00)
-                const formattedBRL = entry.value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).toLowerCase();
+                const formattedBRL = absVal
+                    .toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+                    .replace(/\u00a0/g, ' ')
+                    .toLowerCase();
                 const formattedBRLNoSymbol = formattedBRL.replace('r$', '').trim(); // e.g. "1.500,00"
+                const formattedNoDots = formattedBRLNoSymbol.replace(/\./g, ''); // e.g. "1500,00"
 
                 if (
                     rawValStr.includes(searchLower) ||
                     absValStr.includes(searchLower) ||
                     formattedBRL.includes(searchLower) ||
-                    formattedBRLNoSymbol.includes(searchLower)
+                    formattedBRLNoSymbol.includes(searchLower) ||
+                    formattedNoDots.includes(searchLower)
                 ) {
                     return true;
                 }
 
                 // Digit-only comparison for values if search has digits
                 if (searchDigits) {
-                    const valueDigits = String(Math.abs(entry.value)).replace(/\D/g, '');
-                    const valueInCents = Math.round(entry.value * 100);
-                    const centsStr = String(Math.abs(valueInCents));
-                    const valueNoDecimalsStr = String(Math.abs(Math.trunc(entry.value)));
+                    const valueDigits = formattedBRLNoSymbol.replace(/\D/g, ''); // includes exact 2 decimal cents
+                    const valueInCents = Math.round(absVal * 100);
+                    const centsStr = String(valueInCents);
+                    const valueNoDecimalsStr = String(Math.trunc(absVal));
 
                     if (
-                        centsStr.includes(searchDigits) || 
-                        valueNoDecimalsStr.includes(searchDigits) || 
+                        centsStr.includes(searchDigits) ||
+                        valueNoDecimalsStr.includes(searchDigits) ||
                         valueDigits.includes(searchDigits)
                     ) {
                         return true;

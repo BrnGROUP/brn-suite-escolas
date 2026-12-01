@@ -23,6 +23,7 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
     const [filters, setFilters] = useState({
         school: '',
         program: '',
+        rubric: '',
         supplier: '',
         startDate: '',
         endDate: '',
