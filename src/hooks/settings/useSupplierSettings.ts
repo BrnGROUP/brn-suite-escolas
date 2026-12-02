@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../../lib/supabaseClient';
 import { useToast } from '../../context/ToastContext';
@@ -29,6 +29,7 @@ export const useSupplierSettings = () => {
   const [isUploadingStamp, setIsUploadingStamp] = useState(false);
   const [cities, setCities] = useState<string[]>([]);
   const [loadingCities, setLoadingCities] = useState(false);
+  const citiesCacheRef = useRef<Record<string, string[]>>({});
 
   // Queries
   const { data: suppliers = [], isLoading: loadingSuppliers } = useQuery({
@@ -137,16 +138,32 @@ export const useSupplierSettings = () => {
     }
   };
 
-  const fetchCities = async (uf: string) => {
+  const fetchCities = async (uf: string): Promise<string[]> => {
+    const cleanUf = (uf || '').trim().toUpperCase();
+    if (!cleanUf) {
+      setCities([]);
+      return [];
+    }
+
+    if (citiesCacheRef.current[cleanUf]) {
+      const cached = citiesCacheRef.current[cleanUf];
+      setCities(cached);
+      return cached;
+    }
+
     setLoadingCities(true);
     try {
       const res = await fetch(
-        `https://servicodados.ibge.gov.br/api/v1/localidades/estados/${uf}/municipios`
+        `https://servicodados.ibge.gov.br/api/v1/localidades/estados/${cleanUf}/municipios`
       );
       const data = await res.json();
-      setCities(data.map((c: any) => c.nome).sort());
+      const sorted: string[] = Array.isArray(data) ? data.map((c: any) => c.nome).sort() : [];
+      citiesCacheRef.current[cleanUf] = sorted;
+      setCities(sorted);
+      return sorted;
     } catch (err: any) {
       console.error('Erro ao buscar cidades:', err);
+      return [];
     } finally {
       setLoadingCities(false);
     }

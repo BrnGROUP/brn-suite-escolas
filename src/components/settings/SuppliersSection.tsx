@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BRAZIL_STATES } from '../../hooks/useSettings';
+import { formatCEP, formatCPF, formatCPFCNPJ, formatPhone, formatRG } from '../../lib/formatUtils';
+import { fetchAddressByCEP, fetchCEPByCity, findMatchingCity } from '../../lib/cepService';
 
 interface SuppliersSectionProps {
     suppliers: any[];
     newSupplier: any;
-    setNewSupplier: (data: any) => void;
+    setNewSupplier: React.Dispatch<React.SetStateAction<any>>;
     editingSupplierId: string | null;
     setEditingSupplierId: (id: string | null) => void;
     onSave: () => void;
@@ -14,7 +16,7 @@ interface SuppliersSectionProps {
     isUploadingStamp: boolean;
     cities: string[];
     loadingCities: boolean;
-    fetchCities: (uf: string) => void;
+    fetchCities: (uf: string) => Promise<string[]> | void;
 }
 
 const SuppliersSection: React.FC<SuppliersSectionProps> = ({
@@ -22,13 +24,85 @@ const SuppliersSection: React.FC<SuppliersSectionProps> = ({
     onSave, onEdit, onDelete, onStampUpload, isUploadingStamp,
     cities, loadingCities, fetchCities
 }) => {
+    const [searchTerm, setSearchTerm] = useState('');
+    const [isFetchingCep, setIsFetchingCep] = useState(false);
+    const lookupRequestIdRef = useRef(0);
+
     useEffect(() => {
         if (newSupplier.uf) {
             fetchCities(newSupplier.uf);
         }
     }, [newSupplier.uf]);
 
-    const [searchTerm, setSearchTerm] = useState('');
+    const cityOptions = useMemo(() => {
+        if (!newSupplier.city) return cities;
+        const matched = findMatchingCity(newSupplier.city, cities);
+        if (cities.includes(matched)) return cities;
+        return [newSupplier.city, ...cities];
+    }, [cities, newSupplier.city]);
+
+    const handleCepChange = async (rawValue: string) => {
+        const formatted = formatCEP(rawValue);
+        const cleanCep = formatted.replace(/\D/g, '');
+        setNewSupplier((prev: any) => ({ ...prev, cep: formatted }));
+
+        if (cleanCep.length !== 8) return;
+
+        const reqId = ++lookupRequestIdRef.current;
+        setIsFetchingCep(true);
+        try {
+            const result = await fetchAddressByCEP(cleanCep);
+            if (!result || lookupRequestIdRef.current !== reqId) return;
+
+            setNewSupplier((prev: any) => ({
+                ...prev,
+                cep: result.cep,
+                uf: result.uf,
+                city: result.city,
+                address: prev.address?.trim() ? prev.address : result.address,
+            }));
+
+            const loadedCities = await fetchCities(result.uf);
+            if (Array.isArray(loadedCities) && loadedCities.length > 0 && lookupRequestIdRef.current === reqId) {
+                const matchedCity = findMatchingCity(result.city, loadedCities);
+                setNewSupplier((prev: any) =>
+                    prev.uf === result.uf ? { ...prev, city: matchedCity } : prev
+                );
+            }
+        } finally {
+            if (lookupRequestIdRef.current === reqId) {
+                setIsFetchingCep(false);
+            }
+        }
+    };
+
+    const handleUfChange = (uf: string) => {
+        lookupRequestIdRef.current++;
+        setIsFetchingCep(false);
+        setNewSupplier((prev: any) => ({ ...prev, uf, city: '' }));
+    };
+
+    const handleCityChange = async (city: string) => {
+        const currentUf = newSupplier.uf;
+        setNewSupplier((prev: any) => ({ ...prev, city }));
+
+        if (!currentUf || !city) return;
+
+        const reqId = ++lookupRequestIdRef.current;
+        setIsFetchingCep(true);
+        try {
+            const foundCep = await fetchCEPByCity(currentUf, city);
+            if (!foundCep || lookupRequestIdRef.current !== reqId) return;
+
+            setNewSupplier((prev: any) =>
+                prev.uf === currentUf && prev.city === city ? { ...prev, cep: foundCep } : prev
+            );
+        } finally {
+            if (lookupRequestIdRef.current === reqId) {
+                setIsFetchingCep(false);
+            }
+        }
+    };
 
     const filteredSuppliers = suppliers.filter(s => {
         const term = searchTerm.toLowerCase();
@@ -40,43 +114,6 @@ const SuppliersSection: React.FC<SuppliersSectionProps> = ({
             (s.uf && s.uf.toLowerCase().includes(term))
         );
     });
-
-    const formatCPFCNPJ = (value: string) => {
-        const cleanValue = value.replace(/\D/g, '');
-        if (cleanValue.length <= 11) {
-            return cleanValue
-                .replace(/(\d{3})(\d)/, '$1.$2')
-                .replace(/(\d{3})(\d)/, '$1.$2')
-                .replace(/(\d{3})(\d{1,2})/, '$1-$2')
-                .slice(0, 14);
-        }
-        return cleanValue
-            .replace(/(\d{2})(\d)/, '$1.$2')
-            .replace(/(\d{3})(\d)/, '$1.$2')
-            .replace(/(\d{3})(\d)/, '$1/$2')
-            .replace(/(\d{4})(\d{1,2})/, '$1-$2')
-            .slice(0, 18);
-    };
-
-    const formatPhone = (value: string) => {
-        const cleanValue = value.replace(/\D/g, '');
-        if (cleanValue.length <= 10) {
-            return cleanValue
-                .replace(/(\d{2})(\d)/, '($1) $2')
-                .replace(/(\d{4})(\d)/, '$1-$2')
-                .slice(0, 14);
-        }
-        return cleanValue
-            .replace(/(\d{2})(\d)/, '($1) $2')
-            .replace(/(\d{1})(\d{4})(\d)/, '$1 $2-$3')
-            .slice(0, 16);
-    };
-
-    const formatCEP = (value: string) => {
-        return value.replace(/\D/g, '')
-            .replace(/(\d{5})(\d)/, '$1-$2')
-            .slice(0, 9);
-    };
 
     return (
         <div className="flex flex-col gap-6 animate-in fade-in">
@@ -114,10 +151,9 @@ const SuppliersSection: React.FC<SuppliersSectionProps> = ({
                                 id="sup_doc"
                                 type="text"
                                 value={newSupplier.cnpj}
-                                onChange={e => setNewSupplier({ ...newSupplier, cnpj: formatCPFCNPJ(e.target.value) })}
+                                onChange={e => setNewSupplier((prev: any) => ({ ...prev, cnpj: formatCPFCNPJ(e.target.value) }))}
                                 placeholder="000.000.000-00 ou 00.000.000/0000-00"
                                 className="bg-surface-dark border border-surface-border rounded px-3 py-2 text-sm text-white focus:border-primary outline-none"
-                                maxLength={18}
                             />
                         </div>
                         <div className="flex flex-col gap-1">
@@ -160,15 +196,16 @@ const SuppliersSection: React.FC<SuppliersSectionProps> = ({
 
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                         <div className="flex flex-col gap-1">
-                            <label htmlFor="sup_cep" className="text-xs text-slate-400">CEP</label>
+                            <label htmlFor="sup_cep" className="text-xs text-slate-400">
+                                CEP {isFetchingCep && <span className="text-[10px] text-primary animate-pulse font-bold">(Buscando...)</span>}
+                            </label>
                             <input
                                 id="sup_cep"
                                 type="text"
                                 value={newSupplier.cep}
-                                onChange={e => setNewSupplier({ ...newSupplier, cep: formatCEP(e.target.value) })}
-                                placeholder="00000-000"
+                                onChange={e => handleCepChange(e.target.value)}
+                                placeholder="00.000-000"
                                 className="bg-surface-dark border border-surface-border rounded px-3 py-2 text-sm text-white focus:border-primary outline-none"
-                                maxLength={9}
                             />
                         </div>
                         <div className="flex flex-col gap-1 lg:col-span-2">
@@ -177,7 +214,7 @@ const SuppliersSection: React.FC<SuppliersSectionProps> = ({
                                 id="sup_addr"
                                 type="text"
                                 value={newSupplier.address}
-                                onChange={e => setNewSupplier({ ...newSupplier, address: e.target.value })}
+                                onChange={e => setNewSupplier((prev: any) => ({ ...prev, address: e.target.value }))}
                                 placeholder="Rua, número, bairro..."
                                 className="bg-surface-dark border border-surface-border rounded px-3 py-2 text-sm text-white focus:border-primary outline-none"
                             />
@@ -188,10 +225,9 @@ const SuppliersSection: React.FC<SuppliersSectionProps> = ({
                                 id="sup_tel"
                                 type="text"
                                 value={newSupplier.phone}
-                                onChange={e => setNewSupplier({ ...newSupplier, phone: formatPhone(e.target.value) })}
+                                onChange={e => setNewSupplier((prev: any) => ({ ...prev, phone: formatPhone(e.target.value) }))}
                                 placeholder="(00) 0 0000-0000"
                                 className="bg-surface-dark border border-surface-border rounded px-3 py-2 text-sm text-white focus:border-primary outline-none"
-                                maxLength={16}
                             />
                         </div>
                     </div>
@@ -205,19 +241,19 @@ const SuppliersSection: React.FC<SuppliersSectionProps> = ({
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                             <div className="flex flex-col gap-1 lg:col-span-2">
                                 <label htmlFor="rep_name" className="text-[10px] text-slate-500 font-bold uppercase">Nome Completo</label>
-                                <input id="rep_name" type="text" value={newSupplier.rep_name || ''} onChange={e => setNewSupplier({ ...newSupplier, rep_name: e.target.value.toUpperCase() })} className="bg-surface-dark border border-surface-border rounded px-3 py-2 text-sm text-white focus:border-primary outline-none" placeholder="REPRESENTANTE LEGAL" />
+                                <input id="rep_name" type="text" value={newSupplier.rep_name || ''} onChange={e => setNewSupplier((prev: any) => ({ ...prev, rep_name: e.target.value.toUpperCase() }))} className="bg-surface-dark border border-surface-border rounded px-3 py-2 text-sm text-white focus:border-primary outline-none" placeholder="REPRESENTANTE LEGAL" />
                             </div>
                             <div className="flex flex-col gap-1">
                                 <label htmlFor="rep_cpf" className="text-[10px] text-slate-500 font-bold uppercase">CPF</label>
-                                <input id="rep_cpf" type="text" value={newSupplier.rep_cpf || ''} onChange={e => setNewSupplier({ ...newSupplier, rep_cpf: formatCPFCNPJ(e.target.value) })} className="bg-surface-dark border border-surface-border rounded px-3 py-2 text-sm text-white focus:border-primary outline-none" placeholder="000.000.000-00" maxLength={14} />
+                                <input id="rep_cpf" type="text" value={newSupplier.rep_cpf || ''} onChange={e => setNewSupplier((prev: any) => ({ ...prev, rep_cpf: formatCPF(e.target.value) }))} className="bg-surface-dark border border-surface-border rounded px-3 py-2 text-sm text-white focus:border-primary outline-none" placeholder="000.000.000-00" />
                             </div>
                             <div className="flex flex-col gap-1">
                                 <label htmlFor="rep_rg" className="text-[10px] text-slate-500 font-bold uppercase">RG</label>
-                                <input id="rep_rg" type="text" value={newSupplier.rep_rg || ''} onChange={e => setNewSupplier({ ...newSupplier, rep_rg: e.target.value })} className="bg-surface-dark border border-surface-border rounded px-3 py-2 text-sm text-white focus:border-primary outline-none" placeholder="0.000.000" />
+                                <input id="rep_rg" type="text" value={newSupplier.rep_rg || ''} onChange={e => setNewSupplier((prev: any) => ({ ...prev, rep_rg: formatRG(e.target.value) }))} className="bg-surface-dark border border-surface-border rounded px-3 py-2 text-sm text-white focus:border-primary outline-none" placeholder="0.000.000 - SSP/AL" />
                             </div>
                             <div className="flex flex-col gap-1 lg:col-span-4">
                                 <label htmlFor="rep_addr" className="text-[10px] text-slate-500 font-bold uppercase">Endereço do Representante</label>
-                                <input id="rep_addr" type="text" value={newSupplier.rep_address || ''} onChange={e => setNewSupplier({ ...newSupplier, rep_address: e.target.value.toUpperCase() })} className="bg-surface-dark border border-surface-border rounded px-3 py-2 text-sm text-white focus:border-primary outline-none" placeholder="ENDEREÇO COMPLETO" />
+                                <input id="rep_addr" type="text" value={newSupplier.rep_address || ''} onChange={e => setNewSupplier((prev: any) => ({ ...prev, rep_address: e.target.value.toUpperCase() }))} className="bg-surface-dark border border-surface-border rounded px-3 py-2 text-sm text-white focus:border-primary outline-none" placeholder="ENDEREÇO COMPLETO" />
                             </div>
                         </div>
                     </div>
@@ -231,7 +267,7 @@ const SuppliersSection: React.FC<SuppliersSectionProps> = ({
                                 aria-label="Selecione o Estado"
                                 id="sup_uf"
                                 value={newSupplier.uf}
-                                onChange={e => setNewSupplier({ ...newSupplier, uf: e.target.value })}
+                                onChange={e => handleUfChange(e.target.value)}
                                 className="bg-surface-dark border border-surface-border rounded px-3 py-2 text-sm text-white focus:border-primary outline-none"
                             >
                                 <option value="">Selecione o Estado...</option>
@@ -247,12 +283,12 @@ const SuppliersSection: React.FC<SuppliersSectionProps> = ({
                                 aria-label="Selecione a Cidade"
                                 id="sup_city"
                                 value={newSupplier.city}
-                                onChange={e => setNewSupplier({ ...newSupplier, city: e.target.value })}
+                                onChange={e => handleCityChange(e.target.value)}
                                 className="bg-surface-dark border border-surface-border rounded px-3 py-2 text-sm text-white focus:border-primary outline-none"
                                 disabled={!newSupplier.uf || loadingCities}
                             >
                                 <option value="">{newSupplier.uf ? 'Selecione a Cidade...' : 'Selecione primeiro o UF'}</option>
-                                {cities.map(city => (
+                                {cityOptions.map(city => (
                                     <option key={city} value={city}>{city}</option>
                                 ))}
                             </select>
