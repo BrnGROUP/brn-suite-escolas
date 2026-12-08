@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { calculateFinancialStats, EntryLike } from './financialCalculations';
+import { calculateFinancialStats, filterReprogrammedBalances, EntryLike, ReprogrammedBalanceLike } from './financialCalculations';
 import { TransactionStatus } from '../types';
 
 describe('calculateFinancialStats', () => {
@@ -84,5 +84,52 @@ describe('calculateFinancialStats', () => {
 
     const stats = calculateFinancialStats(entries);
     expect(stats.rendimentos).toBe(80);
+  });
+});
+
+describe('filterReprogrammedBalances', () => {
+  const balances: ReprogrammedBalanceLike[] = [
+    { school_id: 's1', program_id: 'p1', rubric_id: 'r-fardamento', nature: 'Custeio', value: 692.0 },
+    { school_id: 's1', program_id: 'p1', rubric_id: 'r-gas', nature: 'Custeio', value: 170.0 },
+    { school_id: 's1', program_id: 'p1', rubric_id: 'r-internet', nature: 'Custeio', value: 1020.0 },
+    { school_id: 's1', program_id: 'p1', rubric_id: 'r-manut', nature: 'Custeio', value: 10.62 },
+    { school_id: 's1', program_id: 'p1', rubric_id: null, nature: 'Capital', value: 4089.5 },
+    { school_id: 's1', program_id: 'p1', rubric_id: null, nature: 'Custeio', value: 107.83 },
+    { school_id: 's2', program_id: 'p1', rubric_id: 'r-gas', nature: 'Custeio', value: 500.0 },
+  ];
+
+  const sumValues = (rows: ReprogrammedBalanceLike[]) =>
+    Number(rows.reduce((acc, r) => acc + Number(r.value), 0).toFixed(2));
+
+  it('should sum all balances of a school and program when rubric and nature are not filtered', () => {
+    const res = filterReprogrammedBalances(balances, { school: 's1', program: 'p1' });
+    expect(sumValues(res)).toBe(6089.95);
+  });
+
+  it('should filter by specific rubric', () => {
+    const res = filterReprogrammedBalances(balances, { school: 's1', program: 'p1', rubric: 'r-gas' });
+    expect(sumValues(res)).toBe(170);
+  });
+
+  it('should filter only balances without rubric when rubric is "none"', () => {
+    const res = filterReprogrammedBalances(balances, { school: 's1', program: 'p1', rubric: 'none' });
+    expect(sumValues(res)).toBe(4197.33);
+  });
+
+  it('should filter by nature (Custeio vs Capital)', () => {
+    const capital = filterReprogrammedBalances(balances, { school: 's1', program: 'p1', nature: 'Capital' });
+    const custeio = filterReprogrammedBalances(balances, { school: 's1', program: 'p1', nature: 'Custeio' });
+    expect(sumValues(capital)).toBe(4089.5);
+    expect(sumValues(custeio)).toBe(2000.45);
+  });
+
+  it('should combine rubric="none" and nature filters', () => {
+    const res = filterReprogrammedBalances(balances, { school: 's1', program: 'p1', rubric: 'none', nature: 'Custeio' });
+    expect(sumValues(res)).toBe(107.83);
+  });
+
+  it('should respect role-based allowedSchoolIds scope', () => {
+    const res = filterReprogrammedBalances(balances, { program: 'p1', rubric: 'r-gas', allowedSchoolIds: ['s1'] });
+    expect(sumValues(res)).toBe(170);
   });
 });

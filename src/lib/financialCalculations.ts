@@ -23,6 +23,54 @@ export interface FinancialStats {
   reembolsos: number;
 }
 
+export interface ReprogrammedBalanceLike {
+  school_id?: string | null;
+  program_id?: string | null;
+  rubric_id?: string | null;
+  nature?: string | null;
+  value: number | string;
+}
+
+export interface ReprogrammedBalanceFilter {
+  school?: string;
+  program?: string;
+  rubric?: string;
+  nature?: string;
+  allowedSchoolIds?: string[];
+}
+
+/**
+ * Filters reprogrammed balances by school, program, rubric, nature, and role-based school scope.
+ */
+export const filterReprogrammedBalances = <T extends ReprogrammedBalanceLike>(
+  balances: T[],
+  filters: ReprogrammedBalanceFilter
+): T[] => {
+  return balances.filter((r) => {
+    if (filters.allowedSchoolIds) {
+      if (!r.school_id || !filters.allowedSchoolIds.includes(r.school_id)) {
+        return false;
+      }
+    }
+
+    const matchesSchool = !filters.school || r.school_id === filters.school;
+    const matchesProgram = !filters.program || r.program_id === filters.program;
+
+    let matchesRubric = true;
+    if (filters.rubric === 'none') {
+      matchesRubric = !r.rubric_id;
+    } else if (filters.rubric) {
+      matchesRubric = r.rubric_id === filters.rubric;
+    }
+
+    const matchesNature =
+      !filters.nature ||
+      (r.nature || '').trim().toLowerCase() === filters.nature.trim().toLowerCase();
+
+    return matchesSchool && matchesProgram && matchesRubric && matchesNature;
+  });
+};
+
 /**
  * Calculates financial statistics for a set of entries.
  */

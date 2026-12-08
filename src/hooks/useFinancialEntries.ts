@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { TransactionStatus, TransactionNature, User, UserRole } from '../types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { calculateFinancialStats } from '../lib/financialCalculations';
+import { calculateFinancialStats, filterReprogrammedBalances } from '../lib/financialCalculations';
 import { useAuxData } from './useAuxData';
 
 export interface FinancialEntryExtended {
@@ -253,16 +253,22 @@ export function useFinancialEntries(user: User, filters: any = {}) {
 
     // Compute stats derived from entries
     const stats = useMemo(() => {
-        let reprogTotal = 0;
+        let allowedSchoolIds: string[] | undefined;
+        if (user.role === UserRole.DIRETOR || user.role === UserRole.CLIENTE) {
+            allowedSchoolIds = user.schoolId ? [user.schoolId] : [];
+        } else if (user.role === UserRole.TECNICO_GEE) {
+            allowedSchoolIds = user.assignedSchools || [];
+        }
 
-        // Sum reprogrammed balances based on filters
-        reprogrammedBalances.forEach((r: any) => {
-            const matchesSchool = !filters.school || r.school_id === filters.school;
-            const matchesProgram = !filters.program || r.program_id === filters.program;
-            if (matchesSchool && matchesProgram) {
-                reprogTotal += Number(r.value);
-            }
+        const filteredReprog = filterReprogrammedBalances(reprogrammedBalances, {
+            school: filters.school,
+            program: filters.program,
+            rubric: filters.rubric,
+            nature: filters.nature,
+            allowedSchoolIds
         });
+
+        const reprogTotal = filteredReprog.reduce((acc, r: any) => acc + (Number(r.value) || 0), 0);
 
         const calculated = calculateFinancialStats(entries, reprogTotal);
         return {
@@ -277,7 +283,7 @@ export function useFinancialEntries(user: User, filters: any = {}) {
             reprogrammed: calculated.reprogramado,
             reembolsos: calculated.reembolsos
         };
-    }, [entries, reprogrammedBalances, filters.school, filters.program]);
+    }, [entries, reprogrammedBalances, filters.school, filters.program, filters.rubric, filters.nature, user.role, user.schoolId, user.assignedSchools]);
 
     return {
         entries,

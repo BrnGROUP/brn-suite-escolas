@@ -13,6 +13,7 @@ import EntryFormModal from '../components/financial/EntryFormModal';
 import EntryDocsModal from '../components/financial/EntryDocsModal';
 import ReportOptionsModal from '../components/reports/ReportOptionsModal';
 import { generateCSV, ReportOptions } from '../lib/reportUtils';
+import { filterReprogrammedBalances } from '../lib/financialCalculations';
 import { useToast } from '../context/ToastContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { updateContractStatusFromEntries } from '../lib/contractStatusHelper';
@@ -273,11 +274,20 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                 return;
             }
 
-            // Always filter reprogrammed balances to match report scope
-            exportReprogrammed = reprogrammedBalances.filter((r: any) => {
-                const schoolMatch = !options.filterSchool || r.school_id === options.filterSchool;
-                const programMatch = !options.filterProgram || r.program_id === options.filterProgram;
-                return schoolMatch && programMatch;
+            // Always filter reprogrammed balances to match report scope (including rubric & nature when exporting current view)
+            let allowedSchoolIds: string[] | undefined;
+            if (user.role === UserRole.DIRETOR || user.role === UserRole.CLIENTE) {
+                allowedSchoolIds = user.schoolId ? [user.schoolId] : [];
+            } else if (user.role === UserRole.TECNICO_GEE) {
+                allowedSchoolIds = user.assignedSchools || [];
+            }
+
+            exportReprogrammed = filterReprogrammedBalances(reprogrammedBalances, {
+                school: options.filterSchool,
+                program: options.filterProgram,
+                rubric: filtersChanged ? undefined : filters.rubric,
+                nature: filtersChanged ? undefined : filters.nature,
+                allowedSchoolIds
             });
 
             // Recalculate stats for the report specifically
