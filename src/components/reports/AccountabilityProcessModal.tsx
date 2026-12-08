@@ -13,6 +13,7 @@ interface AccountabilityProcessModalProps {
   onClose: () => void;
   user: User;
   editingId: string | null;
+  activeFilterLabel?: string;
   auxData: {
     schools: any[];
     programs: any[];
@@ -41,6 +42,7 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
   onClose,
   user,
   editingId,
+  activeFilterLabel,
   auxData,
   onSave
 }) => {
@@ -137,7 +139,25 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
 
   if (!isOpen) return null;
 
+  const filteredModalEntries = auxData.availableEntries.filter(e => {
+    const q = entrySearch.trim().toLowerCase();
+    if (!q) return true;
+    const formattedVal = formatCurrency(Math.abs(Number(e.value) || 0)).toLowerCase();
+    return (
+      e.description?.toLowerCase().includes(q) ||
+      e.programs?.name?.toLowerCase().includes(q) ||
+      e.program?.toLowerCase().includes(q) ||
+      e.suppliers?.name?.toLowerCase().includes(q) ||
+      e.supplier?.toLowerCase().includes(q) ||
+      e.schools?.name?.toLowerCase().includes(q) ||
+      e.school?.toLowerCase().includes(q) ||
+      formattedVal.includes(q) ||
+      String(Math.abs(Number(e.value) || 0)).includes(q)
+    );
+  });
+
   return (
+    <>
     <div className="fixed inset-0 z-[100] flex items-start justify-center p-0 md:p-8 bg-black/95 backdrop-blur-xl overflow-y-auto pt-0 md:pt-20">
       <div className="w-full max-w-7xl bg-[#0a0f14] border-x md:border border-white/10 rounded-none md:rounded-[40px] shadow-2xl flex flex-col animate-in zoom-in-95 duration-300 relative min-h-screen md:min-h-0">
         {/* Header */}
@@ -549,41 +569,112 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
           </div>
         </div>
       </div>
+    </div>
 
-      {/* Entry Selection Modal */}
+      {/* Entry Selection Modal (rendered outside backdrop-blur scroll container so fixed stays viewport-centered) */}
       {showEntryModal && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/98 backdrop-blur-md">
-          <div className="bg-[#0f172a] border border-white/10 w-full max-w-2xl rounded-3xl shadow-2xl flex flex-col max-h-[80vh]">
-            <div className="p-6 border-b border-white/5 flex justify-between items-center bg-[#111a22]">
-              <h3 className="text-lg font-bold text-white uppercase tracking-widest">Selecionar Lançamento</h3>
-              <button onClick={() => setShowEntryModal(false)} className="w-10 h-10 flex items-center justify-center text-slate-400 hover:text-white"><span className="material-symbols-outlined">close</span></button>
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150"
+          onClick={() => setShowEntryModal(false)}
+        >
+          <div
+            className="bg-[#0f172a] border border-white/10 w-full max-w-3xl rounded-2xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[90dvh] sm:max-h-[85vh] overflow-hidden"
+            onClick={(ev) => ev.stopPropagation()}
+          >
+            <div className="px-4 py-3.5 sm:px-6 sm:py-5 border-b border-white/10 flex items-center justify-between gap-3 bg-[#111a22] shrink-0">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm sm:text-lg font-black text-white uppercase tracking-wider">Selecionar Lançamento</h3>
+                  <span className="px-2 py-0.5 rounded-full bg-primary/15 border border-primary/25 text-primary text-[10px] font-black uppercase tracking-wider shrink-0">
+                    {filteredModalEntries.length} {filteredModalEntries.length === 1 ? 'disponível' : 'disponíveis'}
+                  </span>
+                </div>
+                {activeFilterLabel && (
+                  <p className="text-[10px] sm:text-xs text-slate-400 font-medium truncate mt-1" title={activeFilterLabel}>
+                    Filtro ativo: <span className="text-slate-200 font-bold">{activeFilterLabel}</span>
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                aria-label="Fechar seleção de lançamento"
+                onClick={() => setShowEntryModal(false)}
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 transition-colors shrink-0"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
             </div>
-            <div className="p-6 flex flex-col gap-4 overflow-hidden">
-              <input aria-label="Buscar lançamento" placeholder="Buscar lançamento..." className="w-full bg-black/40 border border-white/10 rounded-xl h-12 px-5 text-white outline-none focus:border-primary transition-all" value={entrySearch} onChange={e => setEntrySearch(e.target.value)} autoFocus />
-              <div className="overflow-y-auto space-y-2 custom-scrollbar">
-                {auxData.availableEntries.filter(e =>
-                  e.description.toLowerCase().includes(entrySearch.toLowerCase()) ||
-                  e.programs?.name?.toLowerCase().includes(entrySearch.toLowerCase()) ||
-                  e.suppliers?.name?.toLowerCase().includes(entrySearch.toLowerCase())
-                ).map(e => (
-                  <button key={e.id} onClick={() => { setSelectedEntry(e); setCompetitorQuotes([{ supplier_id: '', supplier_name: '', supplier_cnpj: '', items: items.map(it => ({ ...it, unit_price: 0 })) }, { supplier_id: '', supplier_name: '', supplier_cnpj: '', items: items.map(it => ({ ...it, unit_price: 0 })) }]); setShowEntryModal(false); setEntrySearch(''); }} className="w-full p-4 bg-white/5 border border-white/5 rounded-2xl flex justify-between items-center hover:bg-primary/10 transition-all text-left">
-                    <div className="flex-1 truncate pr-4">
-                      <div className="flex items-center gap-2 mb-1">
-                        <span className="text-sm font-bold text-white truncate">{e.description}</span>
-                        <span className="bg-primary/20 text-primary text-[9px] font-black px-1.5 py-0.5 rounded uppercase tracking-tighter shrink-0">
-                          {e.programs?.name || e.program || 'SEM PROGRAMA'}
+
+            <div className="p-3.5 sm:p-6 flex-1 min-h-0 flex flex-col gap-3 sm:gap-4 overflow-hidden">
+              <div className="relative shrink-0">
+                <span className="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 text-lg pointer-events-none">search</span>
+                <input
+                  aria-label="Buscar lançamento"
+                  placeholder="Buscar por descrição, programa, fornecedor, escola ou valor..."
+                  className="w-full bg-black/40 border border-white/10 rounded-xl h-11 sm:h-12 pl-10 pr-4 text-xs sm:text-sm text-white placeholder:text-slate-500 outline-none focus:border-primary transition-all"
+                  value={entrySearch}
+                  onChange={e => setEntrySearch(e.target.value)}
+                  autoFocus
+                />
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto space-y-2.5 pr-1 custom-scrollbar">
+                {filteredModalEntries.length === 0 ? (
+                  <div className="py-12 px-4 text-center flex flex-col items-center gap-2 text-slate-400">
+                    <span className="material-symbols-outlined text-3xl text-slate-600">inbox</span>
+                    <p className="text-xs sm:text-sm font-bold text-slate-300">
+                      Nenhum lançamento aguardando prestação encontrado.
+                    </p>
+                    <p className="text-[11px] text-slate-500 max-w-sm">
+                      Verifique a busca ou os filtros de escola/programa selecionados na página de Prestação de Contas.
+                    </p>
+                  </div>
+                ) : (
+                  filteredModalEntries.map(e => (
+                    <button
+                      type="button"
+                      key={e.id}
+                      onClick={() => {
+                        setSelectedEntry(e);
+                        setCompetitorQuotes([
+                          { supplier_id: '', supplier_name: '', supplier_cnpj: '', items: items.map(it => ({ ...it, unit_price: 0 })) },
+                          { supplier_id: '', supplier_name: '', supplier_cnpj: '', items: items.map(it => ({ ...it, unit_price: 0 })) }
+                        ]);
+                        setShowEntryModal(false);
+                        setEntrySearch('');
+                      }}
+                      className="w-full p-3.5 sm:p-4 bg-white/[0.04] border border-white/10 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 hover:bg-primary/10 hover:border-primary/30 transition-all text-left group"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                          <span className="text-xs sm:text-sm font-bold text-white leading-snug break-words line-clamp-2 group-hover:text-primary-light transition-colors">
+                            {e.description}
+                          </span>
+                          <span className="bg-primary/20 text-primary text-[9px] font-black px-2 py-0.5 rounded uppercase tracking-tight shrink-0">
+                            {e.programs?.name || e.program || 'SEM PROGRAMA'}
+                          </span>
+                        </div>
+                        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-y-0.5 sm:gap-x-2 text-[10px] sm:text-[11px] text-slate-400 uppercase">
+                          <span className="truncate max-w-full" title={e.suppliers?.name || e.supplier || 'SEM FORNECEDOR'}>
+                            {e.suppliers?.name || e.supplier || 'SEM FORNECEDOR'}
+                          </span>
+                          <span className="hidden sm:inline text-slate-600">•</span>
+                          <span className="truncate max-w-full text-slate-300/90 font-semibold" title={e.schools?.name || e.school}>
+                            {e.schools?.name || e.school}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1 shrink-0 pt-2 sm:pt-0 border-t border-white/5 sm:border-t-0">
+                        <span className="text-sm sm:text-base font-black text-white whitespace-nowrap">
+                          {formatCurrency(Math.abs(e.value))}
+                        </span>
+                        <span className="text-[10px] sm:text-[11px] text-slate-400 font-medium whitespace-nowrap">
+                          {new Date(e.payment_date || e.date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}
                         </span>
                       </div>
-                      <span className="text-[10px] text-slate-500 uppercase block truncate">
-                        {e.suppliers?.name || e.supplier || 'SEM FORNECEDOR'} • {e.schools?.name || e.school}
-                      </span>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <span className="text-sm font-black text-white">{formatCurrency(Math.abs(e.value))}</span>
-                      <span className="text-[10px] text-slate-500 block">{new Date(e.payment_date || e.date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</span>
-                    </div>
-                  </button>
-                ))}
+                    </button>
+                  ))
+                )}
               </div>
             </div>
           </div>
@@ -592,15 +683,28 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
 
       {/* Supplier Selection Modal */}
       {showSupplierModal.open && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/98 backdrop-blur-md">
-          <div className="bg-[#0f172a] border border-white/10 w-full max-w-md rounded-3xl shadow-2xl flex flex-col max-h-[70vh]">
-            <div className="p-6 border-b border-white/5 flex justify-between items-center bg-[#111a22]">
-              <h3 className="text-lg font-bold text-white uppercase tracking-widest">Selecionar Fornecedor</h3>
-              <button onClick={() => setShowSupplierModal({ open: false, quoteIdx: -1 })} className="w-10 h-10 flex items-center justify-center text-slate-400 hover:text-white"><span className="material-symbols-outlined">close</span></button>
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150"
+          onClick={() => setShowSupplierModal({ open: false, quoteIdx: -1 })}
+        >
+          <div
+            className="bg-[#0f172a] border border-white/10 w-full max-w-md rounded-2xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[85dvh] sm:max-h-[75vh] overflow-hidden"
+            onClick={(ev) => ev.stopPropagation()}
+          >
+            <div className="px-4 py-3.5 sm:px-6 sm:py-5 border-b border-white/10 flex justify-between items-center bg-[#111a22] shrink-0">
+              <h3 className="text-sm sm:text-lg font-black text-white uppercase tracking-wider">Selecionar Fornecedor</h3>
+              <button
+                type="button"
+                aria-label="Fechar seleção de fornecedor"
+                onClick={() => setShowSupplierModal({ open: false, quoteIdx: -1 })}
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+              >
+                <span className="material-symbols-outlined">close</span>
+              </button>
             </div>
-            <div className="p-6 flex flex-col gap-4 overflow-hidden">
-              <input aria-label="Buscar fornecedor por nome ou CNPJ" placeholder="Buscar por nome ou CNPJ..." className="w-full bg-black/40 border border-white/10 rounded-xl h-12 px-5 text-white outline-none focus:border-primary transition-all" value={supplierSearch} onChange={e => setSupplierSearch(e.target.value)} autoFocus />
-              <div className="overflow-y-auto space-y-2 custom-scrollbar">
+            <div className="p-3.5 sm:p-6 flex-1 min-h-0 flex flex-col gap-3 sm:gap-4 overflow-hidden">
+              <input aria-label="Buscar fornecedor por nome ou CNPJ" placeholder="Buscar por nome ou CNPJ..." className="w-full shrink-0 bg-black/40 border border-white/10 rounded-xl h-11 sm:h-12 px-4 text-xs sm:text-sm text-white outline-none focus:border-primary transition-all" value={supplierSearch} onChange={e => setSupplierSearch(e.target.value)} autoFocus />
+              <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1 custom-scrollbar">
                 {auxData.suppliers.filter(s => {
                   const searchLower = supplierSearch.toLowerCase();
                   const searchDigits = supplierSearch.replace(/\D/g, '');
@@ -619,9 +723,9 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
 
                   return true;
                 }).map(s => (
-                  <button key={s.id} onClick={() => handleSelectSupplier(s)} className="w-full p-4 bg-white/5 border border-white/5 rounded-2xl text-left hover:bg-primary/10 hover:border-primary/30 transition-all">
-                    <span className="text-sm font-bold text-white block">{s.name}</span>
-                    <span className="text-[10px] text-slate-500">{s.cnpj || 'SEM CNPJ'}</span>
+                  <button type="button" key={s.id} onClick={() => handleSelectSupplier(s)} className="w-full p-3.5 sm:p-4 bg-white/5 border border-white/5 rounded-2xl text-left hover:bg-primary/10 hover:border-primary/30 transition-all">
+                    <span className="text-xs sm:text-sm font-bold text-white block break-words">{s.name}</span>
+                    <span className="text-[10px] text-slate-400">{s.cnpj || 'SEM CNPJ'}</span>
                   </button>
                 ))}
               </div>
@@ -639,7 +743,7 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
         processImport={processImport}
         downloadTemplate={downloadTemplate}
       />
-    </div>
+    </>
   );
 };
 

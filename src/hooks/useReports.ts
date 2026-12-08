@@ -188,22 +188,24 @@ export const useReports = (user: User, filters: ReportsFilters) => {
         return getIncludedSchoolIds(auxData.schools, statusFilter, effectiveExplicitSchoolId);
     }, [auxData.schools, filters.schoolStatus, filters.schoolId, user.role, user.schoolId]);
 
-    const operationalSchoolIds = useMemo(
-        () => new Set(auxData.schools.filter((s: any) => isSchoolOperational(s)).map((s: any) => s.id)),
-        [auxData.schools]
-    );
-
-    // Pending entries shown in alert banner (respects schoolStatus filter)
+    // Pending entries shown in alert banner and entry selector modal (obeys schoolStatus, schoolId and programId filters)
     const availableEntries = useMemo(() => {
-        if (auxData.schools.length === 0) return rawAvailableEntries;
-        return rawAvailableEntries.filter((e: any) => includedSchoolIds.has(e.school_id));
-    }, [rawAvailableEntries, auxData.schools.length, includedSchoolIds]);
-
-    // Pending entries available for creating new accountability processes (ativa + isolada, never inativa)
-    const operationalAvailableEntries = useMemo(() => {
-        if (auxData.schools.length === 0) return rawAvailableEntries;
-        return rawAvailableEntries.filter((e: any) => operationalSchoolIds.has(e.school_id));
-    }, [rawAvailableEntries, auxData.schools.length, operationalSchoolIds]);
+        return rawAvailableEntries
+            .filter((e: any) => {
+                if (auxData.schools.length > 0 && !includedSchoolIds.has(e.school_id)) {
+                    return false;
+                }
+                if (filters.programId && e.program_id !== filters.programId) {
+                    return false;
+                }
+                return true;
+            })
+            .sort((a: any, b: any) => {
+                const dateA = a.payment_date || a.date || '';
+                const dateB = b.payment_date || b.date || '';
+                return dateB.localeCompare(dateA);
+            });
+    }, [rawAvailableEntries, auxData.schools.length, includedSchoolIds, filters.programId]);
 
     // Client-side status & advanced search for processes
     const processes = useMemo(() => {
@@ -385,7 +387,6 @@ export const useReports = (user: User, filters: ReportsFilters) => {
         processes,
         contracts,
         availableEntries,
-        operationalAvailableEntries,
         suppliers,
         schools,
         programs,
