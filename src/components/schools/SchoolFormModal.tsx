@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
-import { School } from '../../types';
+import { School, SchoolStatus } from '../../types';
 import { formatCNPJ, formatPhone, formatCPFCNPJ } from '../../lib/formatUtils';
+import { SCHOOL_STATUS_META } from '../../lib/schoolStatus';
 
 interface SchoolFormModalProps {
   isOpen: boolean;
@@ -31,6 +32,7 @@ interface SchoolFormModalProps {
     director_address: string;
     custom_description: string;
     active: boolean;
+    status: SchoolStatus;
     notes: string;
     teaching_modality: string;
     ata_conselho_url: string;
@@ -153,23 +155,46 @@ export const SchoolFormModal: React.FC<SchoolFormModalProps> = ({
             <span className="text-[10px] text-slate-500 font-bold uppercase">Logotipo da Instituição</span>
           </div>
 
-          {/* School Status Toggle */}
-          <div className="bg-slate-800/50 p-4 rounded-xl border border-slate-700/50 flex items-center justify-between">
+          {/* School Status Selector (3 states: Ativa / Isolada / Inativa) */}
+          <div className="bg-slate-800/50 p-4 rounded-xl border border-slate-700/50 space-y-3">
             <div>
               <p className="text-white font-bold text-sm">Status da Escola</p>
-              <p className="text-[10px] text-slate-500 uppercase font-bold">Ativar ou desativar acesso da unidade</p>
+              <p className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">
+                {SCHOOL_STATUS_META[formData.status || (formData.active ? 'ativa' : 'inativa')].description}
+              </p>
             </div>
-            <label htmlFor="school-active" className="relative inline-flex items-center cursor-pointer">
-              <input
-                id="school-active"
-                type="checkbox"
-                checked={formData.active}
-                onChange={(e) => setFormData((prev: any) => ({ ...prev, active: e.target.checked }))}
-                className="sr-only peer"
-              />
-              <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
-              <span className="sr-only">Status da Escola</span>
-            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { value: 'ativa' as SchoolStatus, label: 'Ativa', icon: 'check_circle', activeClass: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/50' },
+                  { value: 'isolada' as SchoolStatus, label: 'Isolada', icon: 'visibility_off', activeClass: 'bg-amber-500/20 text-amber-400 border-amber-500/50' },
+                  { value: 'inativa' as SchoolStatus, label: 'Inativa', icon: 'block', activeClass: 'bg-red-500/20 text-red-400 border-red-500/50' },
+                ]
+              ).map((opt) => {
+                const isSelected = (formData.status || (formData.active ? 'ativa' : 'inativa')) === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() =>
+                      setFormData((prev: any) => ({
+                        ...prev,
+                        status: opt.value,
+                        active: opt.value !== 'inativa',
+                      }))
+                    }
+                    className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border text-xs font-black uppercase tracking-wider transition-all ${
+                      isSelected
+                        ? opt.activeClass
+                        : 'bg-slate-900/60 text-slate-400 border-slate-700/60 hover:text-white hover:border-slate-500'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-sm">{opt.icon}</span>
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

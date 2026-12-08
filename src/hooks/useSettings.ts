@@ -8,6 +8,7 @@ import { useSupplierSettings } from './settings/useSupplierSettings';
 import { useBankSettings } from './settings/useBankSettings';
 import { useConfirm } from '../context/ConfirmContext';
 import { useModalitySettings } from './settings/useModalitySettings';
+import { isSchoolActive } from '../lib/schoolStatus';
 
 
 export const BRAZIL_STATES = [
@@ -292,7 +293,10 @@ export const useSettings = (user: User) => {
 
     const generateBillingMut = useMutation({
         mutationFn: async (month: string) => {
-            const { data: schoolsWithPlan } = await supabase.from('schools').select('id, plan_id, custom_price, discount_value').not('plan_id', 'is', null);
+            const { data: schoolsWithPlan } = await supabase
+                .from('schools')
+                .select('id, plan_id, custom_price, discount_value, active, status')
+                .not('plan_id', 'is', null);
             if (!schoolsWithPlan || schoolsWithPlan.length === 0) return;
 
             const { data: existingRecords } = await supabase
@@ -304,7 +308,7 @@ export const useSettings = (user: User) => {
             const existingSchoolIds = new Set(existingRecords?.map(r => r.school_id) || []);
 
             const recordsToInsert = schoolsWithPlan
-                .filter(s => !existingSchoolIds.has(s.id))
+                .filter(s => isSchoolActive(s) && !existingSchoolIds.has(s.id))
                 .map(s => {
                     const plan = localPlans.find(p => p.id === s.plan_id);
                     const basePriceStr = s.custom_price || (plan?.price_value || '0');

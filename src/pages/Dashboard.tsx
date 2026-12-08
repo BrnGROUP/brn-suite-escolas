@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { User, UserRole } from '../types';
 import { usePermissions, useAccessibleSchools } from '../hooks/usePermissions';
 import { useDashboard } from '../hooks/useDashboard';
@@ -7,6 +7,12 @@ import Button from '../components/common/Button';
 import DashboardStats from '../components/financial/DashboardStats';
 import DashboardCharts from '../components/financial/DashboardCharts';
 import DashboardAlerts from '../components/financial/DashboardAlerts';
+import {
+  filterSchoolsByStatus,
+  getSchoolStatus,
+  SCHOOL_STATUS_FILTER_OPTIONS,
+  SchoolStatusFilter
+} from '../lib/schoolStatus';
 
 const Dashboard: React.FC<{ user: User }> = ({ user }) => {
   const {
@@ -26,6 +32,11 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
   } = useDashboard(user);
 
   const accessibleSchools = useAccessibleSchools(user, availableOptions.schools);
+  const selectableSchools = useMemo(() => {
+    const dropdownFilter: SchoolStatusFilter =
+      filters.schoolStatus === 'ativa' ? 'operacional' : filters.schoolStatus;
+    return filterSchoolsByStatus(accessibleSchools, dropdownFilter);
+  }, [accessibleSchools, filters.schoolStatus]);
   const [showFilters, setShowFilters] = useState(false);
 
   return (
@@ -45,6 +56,11 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
 
             {!showFilters && (
               <div className="hidden sm:flex items-center gap-2 overflow-x-auto scrollbar-hide">
+                {filters.schoolStatus !== 'ativa' && (
+                  <span className="px-2 py-1 rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/30 text-[10px] font-bold whitespace-nowrap">
+                    {SCHOOL_STATUS_FILTER_OPTIONS.find(o => o.value === filters.schoolStatus)?.label}
+                  </span>
+                )}
                 {filters.schoolId && filters.schoolId !== (user.schoolId || '') && (
                   <span className="px-2 py-1 rounded-lg bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 text-[10px] font-bold whitespace-nowrap">
                     {availableOptions.schools.find(s => s.id === filters.schoolId)?.name?.substring(0, 15)}...
@@ -92,7 +108,25 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
 
         {/* Collapsible Filters Area */}
         {showFilters && (
-          <div className="bg-[#111a22] border border-surface-border rounded-2xl p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-4 items-end animate-in fade-in slide-in-from-top-4">
+          <div className="bg-[#111a22] border border-surface-border rounded-2xl p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 items-end animate-in fade-in slide-in-from-top-4">
+            {!user.schoolId && (
+              <div className="flex flex-col gap-1.5 w-full">
+                <label htmlFor="dash_status_filter" className="text-text-secondary text-xs font-semibold uppercase tracking-wider">Status das Escolas</label>
+                <select
+                  id="dash_status_filter"
+                  title="Filtrar por Status das Escolas"
+                  aria-label="Filtrar por Status das Escolas"
+                  value={filters.schoolStatus}
+                  onChange={(e) => setFilters(prev => ({ ...prev, schoolStatus: e.target.value as SchoolStatusFilter, schoolId: '' }))}
+                  className="bg-background-dark text-white border border-border-dark rounded-lg px-3 py-2 text-xs focus:border-primary outline-none"
+                >
+                  {SCHOOL_STATUS_FILTER_OPTIONS.map(opt => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div className="flex flex-col gap-1.5 w-full">
               <label htmlFor="dash_school_filter" className="text-text-secondary text-xs font-semibold uppercase tracking-wider">Escola</label>
               {user.schoolId ? (
@@ -108,10 +142,14 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
                   onChange={(e) => setFilters(prev => ({ ...prev, schoolId: e.target.value }))}
                   className="bg-background-dark text-white border border-border-dark rounded-lg px-3 py-2 text-xs focus:border-primary outline-none"
                 >
-                  <option value="">Todas as Escolas</option>
-                  {accessibleSchools.map(s => (
-                    <option key={s.id} value={s.id}>{s.name}</option>
-                  ))}
+                  <option value="">Todas as Escolas ({SCHOOL_STATUS_FILTER_OPTIONS.find(o => o.value === filters.schoolStatus)?.label})</option>
+                  {selectableSchools.map(s => {
+                    const st = getSchoolStatus(s);
+                    const suffix = st === 'isolada' ? ' [Isolada]' : st === 'inativa' ? ' [Inativa]' : '';
+                    return (
+                      <option key={s.id} value={s.id}>{s.name}{suffix}</option>
+                    );
+                  })}
                 </select>
               )}
             </div>
@@ -178,7 +216,7 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
                 variant="secondary"
                 size="sm"
                 className="w-full text-xs"
-                onClick={() => setFilters({ schoolId: user.schoolId || '', program: '', rubric: '', nature: '', supplier: '' })}
+                onClick={() => setFilters({ schoolId: user.schoolId || '', schoolStatus: 'ativa', program: '', rubric: '', nature: '', supplier: '' })}
               >
                 Limpar Filtros
               </Button>

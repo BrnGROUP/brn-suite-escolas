@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { User, UserRole } from '../types';
 import { useAccessibleSchools } from '../hooks/usePermissions';
+import { filterOperationalSchools } from '../lib/schoolStatus';
 import { useSemesterClosure } from '../hooks/useSemesterClosure';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '../lib/supabaseClient';
@@ -19,11 +20,15 @@ const SemesterClosure: React.FC<{ user: User }> = ({ user }) => {
     const { data: allSchools = [] } = useQuery({
         queryKey: ['schools_list'],
         queryFn: async () => {
-            const { data } = await supabase.from('schools').select('id, name').order('name');
+            const { data } = await supabase.from('schools').select('id, name, active, status').order('name');
             return data || [];
         }
     });
-    const accessibleSchools = useAccessibleSchools(user, allSchools as any);
+    const rawAccessibleSchools = useAccessibleSchools(user, allSchools as any);
+    const accessibleSchools = useMemo(
+        () => filterOperationalSchools(rawAccessibleSchools),
+        [rawAccessibleSchools]
+    );
 
     const {
         existingClosure,

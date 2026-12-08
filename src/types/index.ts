@@ -122,6 +122,8 @@ export interface Alert {
     school_name?: string;
 }
 
+export type SchoolStatus = 'ativa' | 'isolada' | 'inativa';
+
 export interface School {
     id: string;
     name: string;
@@ -148,6 +150,7 @@ export interface School {
     director_address?: string;
     custom_description?: string;
     active?: boolean;
+    status?: SchoolStatus;
     notes?: string;
     teaching_modality?: string;
     ata_conselho_url?: string;

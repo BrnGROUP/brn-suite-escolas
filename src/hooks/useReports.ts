@@ -2,8 +2,14 @@ import { useMemo } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { User, UserRole, AccountabilityProcess, FinancialEntry, Supplier } from '../types';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+    getIncludedSchoolIds,
+    isSchoolOperational,
+    SchoolStatusFilter
+} from '../lib/schoolStatus';
 
 interface ReportsFilters {
+    schoolStatus?: SchoolStatusFilter;
     schoolId: string;
     programId: string;
     status: string;
@@ -17,7 +23,7 @@ export const useReports = (user: User, filters: ReportsFilters) => {
         queryKey: ['reports_aux'],
         queryFn: async () => {
             const [s, p, t] = await Promise.all([
-                supabase.from('schools').select('id, name, inep').order('name'),
+                supabase.from('schools').select('id, name, inep, active, status').order('name'),
                 supabase.from('programs').select('id, name').order('name'),
                 supabase.from('system_settings').select('value').eq('key', 'import_template_url').maybeSingle()
             ]);
@@ -36,7 +42,7 @@ export const useReports = (user: User, filters: ReportsFilters) => {
         staleTime: 1000 * 60 * 10
     });
 
-    const { data: availableEntries = [], isLoading: loadingEntries } = useQuery({
+    const { data: rawAvailableEntries = [], isLoading: loadingEntries } = useQuery({
         queryKey: ['available_entries', user.id, user.schoolId, user.assignedSchools],
         queryFn: async () => {
             let entriesQuery = supabase
@@ -72,7 +78,7 @@ export const useReports = (user: User, filters: ReportsFilters) => {
     });
 
     const { data: allProcesses = [], isLoading: loadingProcesses, refetch: refreshProcesses } = useQuery({
-        queryKey: ['accountability_processes', user.id, { ...filters, search: undefined }],
+        queryKey: ['accountability_processes', user.id, { ...filters, search: undefined, schoolStatus: undefined }],
         queryFn: async () => {
             let query = supabase
                 .from('accountability_processes')
@@ -130,7 +136,7 @@ export const useReports = (user: User, filters: ReportsFilters) => {
     });
 
     const { data: allContracts = [], isLoading: loadingContracts, refetch: refreshContracts } = useQuery({
-        queryKey: ['supplier_contracts', user.id, { ...filters, search: undefined }],
+        queryKey: ['supplier_contracts', user.id, { ...filters, search: undefined, schoolStatus: undefined }],
         queryFn: async () => {
             let query = supabase
                 .from('supplier_contracts')
@@ -170,16 +176,53 @@ export const useReports = (user: User, filters: ReportsFilters) => {
         enabled: !!user.id
     });
 
-    // Client-side advanced search for processes
+    const includedSchoolIds = useMemo(() => {
+        const statusFilter: SchoolStatusFilter = filters.schoolStatus || 'ativa';
+        const effectiveExplicitSchoolId =
+            filters.schoolId ||
+            ((user.role === UserRole.DIRETOR || user.role === UserRole.CLIENTE) &&
+            user.schoolId &&
+            isSchoolOperational(auxData.schools.find((s: any) => s.id === user.schoolId))
+                ? user.schoolId
+                : undefined);
+        return getIncludedSchoolIds(auxData.schools, statusFilter, effectiveExplicitSchoolId);
+    }, [auxData.schools, filters.schoolStatus, filters.schoolId, user.role, user.schoolId]);
+
+    const operationalSchoolIds = useMemo(
+        () => new Set(auxData.schools.filter((s: any) => isSchoolOperational(s)).map((s: any) => s.id)),
+        [auxData.schools]
+    );
+
+    // Pending entries shown in alert banner (respects schoolStatus filter)
+    const availableEntries = useMemo(() => {
+        if (auxData.schools.length === 0) return rawAvailableEntries;
+        return rawAvailableEntries.filter((e: any) => includedSchoolIds.has(e.school_id));
+    }, [rawAvailableEntries, auxData.schools.length, includedSchoolIds]);
+
+    // Pending entries available for creating new accountability processes (ativa + isolada, never inativa)
+    const operationalAvailableEntries = useMemo(() => {
+        if (auxData.schools.length === 0) return rawAvailableEntries;
+        return rawAvailableEntries.filter((e: any) => operationalSchoolIds.has(e.school_id));
+    }, [rawAvailableEntries, auxData.schools.length, operationalSchoolIds]);
+
+    // Client-side status & advanced search for processes
     const processes = useMemo(() => {
-        if (!filters.search) return allProcesses;
+        let base = allProcesses;
+        if (auxData.schools.length > 0) {
+            base = base.filter((p: any) => {
+                const sid = p.school_id || p.financial_entries?.school_id || p.supplier_contracts?.school_id;
+                return sid ? includedSchoolIds.has(sid) : true;
+            });
+        }
+
+        if (!filters.search) return base;
 
         const searchLower = filters.search.toLowerCase().trim();
-        if (!searchLower) return allProcesses;
+        if (!searchLower) return base;
 
         const searchDigits = searchLower.replace(/\D/g, '');
 
-        return allProcesses.filter((p: any) => {
+        return base.filter((p: any) => {
             // Check description (process or entry)
             if (p.description?.toLowerCase().includes(searchLower)) return true;
             if (p.financial_entries?.description?.toLowerCase().includes(searchLower)) return true;
@@ -231,18 +274,23 @@ export const useReports = (user: User, filters: ReportsFilters) => {
 
             return false;
         });
-    }, [allProcesses, filters.search]);
+    }, [allProcesses, auxData.schools.length, includedSchoolIds, filters.search]);
 
-    // Client-side advanced search for contracts
+    // Client-side status & advanced search for contracts
     const contracts = useMemo(() => {
-        if (!filters.search) return allContracts;
+        let base = allContracts;
+        if (auxData.schools.length > 0) {
+            base = base.filter((c: any) => includedSchoolIds.has(c.school_id));
+        }
+
+        if (!filters.search) return base;
 
         const searchLower = filters.search.toLowerCase().trim();
-        if (!searchLower) return allContracts;
+        if (!searchLower) return base;
 
         const searchDigits = searchLower.replace(/\D/g, '');
 
-        return allContracts.filter((c: any) => {
+        return base.filter((c: any) => {
             // Check description or number
             if (c.description?.toLowerCase().includes(searchLower)) return true;
             if (c.contract_number?.toLowerCase().includes(searchLower)) return true;
@@ -291,7 +339,7 @@ export const useReports = (user: User, filters: ReportsFilters) => {
 
             return false;
         });
-    }, [allContracts, filters.search]);
+    }, [allContracts, auxData.schools.length, includedSchoolIds, filters.search]);
 
     const deleteProcessMut = useMutation({
         mutationFn: async (id: string) => {
@@ -337,6 +385,7 @@ export const useReports = (user: User, filters: ReportsFilters) => {
         processes,
         contracts,
         availableEntries,
+        operationalAvailableEntries,
         suppliers,
         schools,
         programs,

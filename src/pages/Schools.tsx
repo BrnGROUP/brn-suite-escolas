@@ -29,6 +29,9 @@ const Schools: React.FC<{ user: User }> = ({ user }) => {
     availablePlans,
     searchTerm,
     setSearchTerm,
+    statusFilter,
+    setStatusFilter,
+    statusCounts,
     formData,
     setFormData,
     resetForm,
@@ -89,6 +92,32 @@ const Schools: React.FC<{ user: User }> = ({ user }) => {
             </button>
           )}
         </div>
+      </div>
+
+      {/* Quick Status Filter Pills */}
+      <div className="flex flex-wrap items-center gap-2">
+        {(
+          [
+            { value: 'todas', label: 'Todas', count: statusCounts.todas, activeStyle: 'bg-white text-black border-white' },
+            { value: 'ativa', label: 'Ativas', count: statusCounts.ativa, activeStyle: 'bg-emerald-500 text-white border-emerald-500' },
+            { value: 'isolada', label: 'Isoladas', count: statusCounts.isolada, activeStyle: 'bg-amber-500 text-black border-amber-500' },
+            { value: 'inativa', label: 'Inativas', count: statusCounts.inativa, activeStyle: 'bg-red-500 text-white border-red-500' },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.value}
+            type="button"
+            onClick={() => setStatusFilter(tab.value)}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider border transition-all flex items-center gap-2 ${
+              statusFilter === tab.value
+                ? tab.activeStyle
+                : 'bg-white/5 text-slate-400 border-white/10 hover:bg-white/10 hover:text-white'
+            }`}
+          >
+            <span>{tab.label}</span>
+            <span className="px-1.5 py-0.5 rounded-md bg-black/20 text-[10px]">{tab.count}</span>
+          </button>
+        ))}
       </div>
 
       {/* Schools Cards Grid */}

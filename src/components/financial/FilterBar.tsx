@@ -1,5 +1,6 @@
 
 import React from 'react';
+import { getSchoolStatus, SCHOOL_STATUS_FILTER_OPTIONS } from '../../lib/schoolStatus';
 
 interface FilterBarProps {
     filters: any;
@@ -34,6 +35,7 @@ const FilterBar: React.FC<FilterBarProps> = ({
 
     const clearFilters = () => {
         setFilters({
+            schoolStatus: 'ativa',
             school: '',
             program: '',
             rubric: '',
@@ -143,6 +145,12 @@ const FilterBar: React.FC<FilterBarProps> = ({
 
                 <div className="flex-1"></div>
 
+                {filters.schoolStatus && filters.schoolStatus !== 'ativa' && (
+                    <span className="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 text-[10px] font-black uppercase tracking-wider whitespace-nowrap">
+                        {SCHOOL_STATUS_FILTER_OPTIONS.find(o => o.value === filters.schoolStatus)?.label}
+                    </span>
+                )}
+
                 <button
                     onClick={() => setShowFilters(!showFilters)}
                     className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all border ${showFilters ? 'bg-primary text-white border-primary' : 'bg-white/5 text-white border-white/10 hover:bg-white/10'}`}
@@ -154,6 +162,18 @@ const FilterBar: React.FC<FilterBarProps> = ({
 
             {showFilters && (
                 <div className="bg-[#111a22] border border-surface-border rounded-2xl p-4 md:p-6 grid grid-cols-1 md:grid-cols-4 lg:grid-cols-6 gap-6 items-end animate-in fade-in slide-in-from-top-4">
+                    <div className="flex flex-col gap-2">
+                        <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Status das Escolas</label>
+                        <select title="Filtrar por Status das Escolas" aria-label="Filtrar por Status das Escolas"
+                            value={filters.schoolStatus || 'ativa'}
+                            onChange={e => setFilters({ ...filters, schoolStatus: e.target.value, school: '' })}
+                            className="w-full bg-[#1c2936] text-white text-xs h-10 px-3 rounded-xl border border-white/10 outline-none focus:border-primary"
+                        >
+                            {SCHOOL_STATUS_FILTER_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                            ))}
+                        </select>
+                    </div>
                     <div className="flex flex-col gap-2 relative">
                         <div className="flex justify-between items-end px-1">
                             <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Unidade Escolar</label>
@@ -174,7 +194,11 @@ const FilterBar: React.FC<FilterBarProps> = ({
                             className="w-full bg-[#1c2936] text-white text-xs h-10 px-3 rounded-xl border border-white/10 outline-none focus:border-primary"
                         >
                             <option value="">Todas as Escolas</option>
-                            {filteredSchools.map((s: any, i: number) => <option key={s.id || `school-${i}`} value={s.id}>{s.name}</option>)}
+                            {filteredSchools.map((s: any, i: number) => {
+                                const st = getSchoolStatus(s);
+                                const suffix = st === 'isolada' ? ' [Isolada]' : st === 'inativa' ? ' [Inativa]' : '';
+                                return <option key={s.id || `school-${i}`} value={s.id}>{s.name}{suffix}</option>;
+                            })}
                         </select>
                     </div>
                     <div className="flex flex-col gap-2">

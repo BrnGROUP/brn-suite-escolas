@@ -1,9 +1,15 @@
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { generateRelatorioGerencialHTML, generateLivroTomboHTML, generateLivroTomboCSV } from '../lib/reportUtils';
 import { TransactionStatus, User, UserRole } from '../types';
 import { usePermissions, useAccessibleSchools } from '../hooks/usePermissions';
+import {
+    filterOperationalSchools,
+    filterSchoolsByStatus,
+    getIncludedSchoolIds,
+    SchoolStatusFilter
+} from '../lib/schoolStatus';
 import StatsCards from '../components/financial/StatsCards';
 import FilterBar from '../components/financial/FilterBar';
 import FinancialTable from '../components/financial/FinancialTable';
@@ -22,6 +28,7 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
     const { confirm } = useConfirm();
     // Search and Filter States
     const [filters, setFilters] = useState({
+        schoolStatus: 'ativa' as SchoolStatusFilter,
         school: '',
         program: '',
         rubric: '',
@@ -65,6 +72,15 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
     // Permissions and accessibility
     const entryPerm = usePermissions(user, 'entries');
     const accessibleSchools = useAccessibleSchools(user, schools);
+    const operationalSchools = useMemo(
+        () => filterOperationalSchools(accessibleSchools),
+        [accessibleSchools]
+    );
+    const filterableSchools = useMemo(() => {
+        const dropdownFilter: SchoolStatusFilter =
+            filters.schoolStatus === 'ativa' ? 'operacional' : filters.schoolStatus;
+        return filterSchoolsByStatus(accessibleSchools, dropdownFilter);
+    }, [accessibleSchools, filters.schoolStatus]);
 
     const { addToast } = useToast();
 
@@ -176,6 +192,12 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                 options.filterStartDate !== filters.startDate ||
                 options.filterEndDate !== filters.endDate;
 
+            const exportIncludedIds = getIncludedSchoolIds(
+                accessibleSchools,
+                filters.schoolStatus,
+                options.filterSchool || undefined
+            );
+
             if (filtersChanged) {
                 // Fetch specific data for report to avoid affecting main list UI
                 let query = supabase
@@ -191,15 +213,17 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                 const { data, error } = await query;
                 if (error) throw error;
 
-                // Format for consistency
-                exportEntries = (data || []).map(e => ({
-                    ...e,
-                    school: e.schools?.name,
-                    inep: e.schools?.inep || '',
-                    program: e.programs?.name,
-                    rubric: e.rubrics?.name,
-                    supplier: e.suppliers?.name
-                }));
+                // Format for consistency and enforce school status scope
+                exportEntries = (data || [])
+                    .filter((e: any) => accessibleSchools.length === 0 || exportIncludedIds.has(e.school_id))
+                    .map(e => ({
+                        ...e,
+                        school: e.schools?.name,
+                        inep: e.schools?.inep || '',
+                        program: e.programs?.name,
+                        rubric: e.rubrics?.name,
+                        supplier: e.suppliers?.name
+                    }));
             }
 
             if (options.reportMode === 'livro_tombo') {
@@ -280,6 +304,13 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                 allowedSchoolIds = user.schoolId ? [user.schoolId] : [];
             } else if (user.role === UserRole.TECNICO_GEE) {
                 allowedSchoolIds = user.assignedSchools || [];
+            }
+
+            if (accessibleSchools.length > 0) {
+                const statusAllowed = Array.from(exportIncludedIds);
+                allowedSchoolIds = allowedSchoolIds
+                    ? allowedSchoolIds.filter((id) => exportIncludedIds.has(id))
+                    : statusAllowed;
             }
 
             exportReprogrammed = filterReprogrammedBalances(reprogrammedBalances, {
@@ -385,7 +416,7 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                         setQuickFilter={setQuickFilter}
                         showFilters={showFilters}
                         setShowFilters={setShowFilters}
-                        auxData={auxData}
+                        auxData={{ ...auxData, schools: filterableSchools }}
                         onPrintReport={() => setShowReportOptions(true)}
                     />
 
@@ -431,7 +462,7 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                 editingId={editingId}
                 editingBatchId={editingBatchId}
                 auxData={auxData}
-                accessibleSchools={accessibleSchools}
+                accessibleSchools={operationalSchools}
                 onSave={() => refresh()}
             />
 
@@ -440,7 +471,7 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                 onClose={() => setShowReprogrammedModal(false)}
                 reprogrammedBalances={reprogrammedBalances}
                 fetchReprogrammedBalances={fetchReprogrammedBalances}
-                accessibleSchools={accessibleSchools}
+                accessibleSchools={operationalSchools}
                 programs={programs}
                 rubrics={rubrics}
                 periods={periods}
@@ -450,7 +481,7 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                 onClose={() => setShowReportOptions(false)}
                 onGenerate={handleExport}
                 auxData={{
-                    schools: auxData.schools,
+                    schools: filterableSchools,
                     programs: auxData.programs,
                     periods: auxData.periods
                 }}

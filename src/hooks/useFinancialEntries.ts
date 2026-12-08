@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabaseClient';
 import { TransactionStatus, TransactionNature, User, UserRole } from '../types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { calculateFinancialStats, filterReprogrammedBalances } from '../lib/financialCalculations';
+import { getIncludedSchoolIds, isSchoolOperational, SchoolStatusFilter } from '../lib/schoolStatus';
 import { useAuxData } from './useAuxData';
 
 export interface FinancialEntryExtended {
@@ -67,7 +68,7 @@ export function useFinancialEntries(user: User, filters: any = {}) {
 
     // Main Query for Financial Entries
     const { data: allEntries = [], isLoading: loading, refetch: refreshQuery } = useQuery({
-        queryKey: ['financial_entries', user.id, { ...filters, search: undefined }],
+        queryKey: ['financial_entries', user.id, { ...filters, search: undefined, schoolStatus: undefined }],
         queryFn: async () => {
             let q = supabase.from('financial_entries').select(`
                 *, 
@@ -145,9 +146,25 @@ export function useFinancialEntries(user: User, filters: any = {}) {
         enabled: !!user // Only run if user is loaded
     });
 
-    // Client-side advanced filtering based on search query
+    const includedSchoolIds = useMemo(() => {
+        const statusFilter: SchoolStatusFilter = filters.schoolStatus || 'ativa';
+        const effectiveExplicitSchoolId =
+            filters.school ||
+            ((user.role === UserRole.DIRETOR || user.role === UserRole.CLIENTE) &&
+            user.schoolId &&
+            isSchoolOperational(auxData.schools.find((s: any) => s.id === user.schoolId))
+                ? user.schoolId
+                : undefined);
+        return getIncludedSchoolIds(auxData.schools, statusFilter, effectiveExplicitSchoolId);
+    }, [auxData.schools, filters.schoolStatus, filters.school, user.role, user.schoolId]);
+
+    // Client-side advanced filtering based on school status and search query
     const entries = useMemo(() => {
         let result = allEntries;
+
+        if (auxData.schools.length > 0) {
+            result = result.filter((entry) => includedSchoolIds.has(entry.school_id));
+        }
 
         if (filters.quick === 'missing_info') {
             result = result.filter((entry) => {
@@ -249,7 +266,7 @@ export function useFinancialEntries(user: User, filters: any = {}) {
             const dateB = b.payment_date || b.invoice_date || b.date;
             return dateB.localeCompare(dateA);
         });
-    }, [allEntries, filters.search, filters.quick]);
+    }, [allEntries, auxData.schools.length, includedSchoolIds, filters.search, filters.quick]);
 
     // Compute stats derived from entries
     const stats = useMemo(() => {
@@ -258,6 +275,13 @@ export function useFinancialEntries(user: User, filters: any = {}) {
             allowedSchoolIds = user.schoolId ? [user.schoolId] : [];
         } else if (user.role === UserRole.TECNICO_GEE) {
             allowedSchoolIds = user.assignedSchools || [];
+        }
+
+        if (auxData.schools.length > 0) {
+            const statusAllowed = Array.from(includedSchoolIds);
+            allowedSchoolIds = allowedSchoolIds
+                ? allowedSchoolIds.filter((id) => includedSchoolIds.has(id))
+                : statusAllowed;
         }
 
         const filteredReprog = filterReprogrammedBalances(reprogrammedBalances, {
@@ -283,7 +307,7 @@ export function useFinancialEntries(user: User, filters: any = {}) {
             reprogrammed: calculated.reprogramado,
             reembolsos: calculated.reembolsos
         };
-    }, [entries, reprogrammedBalances, filters.school, filters.program, filters.rubric, filters.nature, user.role, user.schoolId, user.assignedSchools]);
+    }, [entries, reprogrammedBalances, auxData.schools.length, includedSchoolIds, filters.school, filters.program, filters.rubric, filters.nature, user.role, user.schoolId, user.assignedSchools]);
 
     return {
         entries,

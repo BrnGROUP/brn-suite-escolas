@@ -74,14 +74,20 @@ const ReprogrammedBalancesModal: React.FC<ReprogrammedBalancesModalProps> = ({
     const { addToast } = useToast();
     const { confirm } = useConfirm();
 
+    const accessibleSchoolIds = React.useMemo(
+        () => new Set(accessibleSchools.map(s => s.id)),
+        [accessibleSchools]
+    );
+
     const filteredBalances = React.useMemo(() => {
         const query = searchVal.toLowerCase();
         return reprogrammedBalances.filter(rb => {
+            if (accessibleSchoolIds.size > 0 && !accessibleSchoolIds.has(rb.school_id)) return false;
             const matchesSearch = !query || rb.programs?.name.toLowerCase().includes(query) || rb.schools?.name.toLowerCase().includes(query) || rb.period.toLowerCase().includes(query);
             const matchesSchool = !reprogSchoolFilter || rb.school_id === reprogSchoolFilter;
             return matchesSearch && matchesSchool;
         });
-    }, [reprogrammedBalances, searchVal, reprogSchoolFilter]);
+    }, [reprogrammedBalances, accessibleSchoolIds, searchVal, reprogSchoolFilter]);
 
     const handleSaveReprogrammed = async () => {
         if (!newReprogrammed.school_id || !newReprogrammed.program_id || !newReprogrammed.value || !newReprogrammed.period) {

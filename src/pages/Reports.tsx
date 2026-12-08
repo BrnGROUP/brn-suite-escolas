@@ -1,6 +1,13 @@
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { User, AccountabilityProcess, UserRole } from '../types';
+import {
+  filterOperationalSchools,
+  filterSchoolsByStatus,
+  getSchoolStatus,
+  SCHOOL_STATUS_FILTER_OPTIONS,
+  SchoolStatusFilter
+} from '../lib/schoolStatus';
 import { printDocument, getContractPrintTitle } from '../lib/printUtils';
 import { 
   generateAtaHTML, 
@@ -46,6 +53,7 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
 
   // Filters
   const [filters, setFilters] = useState({
+    schoolStatus: 'ativa' as SchoolStatusFilter,
     schoolId: '',
     programId: '',
     status: '',
@@ -60,6 +68,7 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
     processes,
     contracts,
     availableEntries,
+    operationalAvailableEntries,
     suppliers,
     schools,
     programs,
@@ -73,6 +82,15 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
   // Permissions
   const reportPerm = usePermissions(user, 'reports');
   const accessibleSchools = useAccessibleSchools(user, schools);
+  const operationalSchools = useMemo(
+    () => filterOperationalSchools(accessibleSchools),
+    [accessibleSchools]
+  );
+  const filterableSchools = useMemo(() => {
+    const dropdownFilter: SchoolStatusFilter =
+      filters.schoolStatus === 'ativa' ? 'operacional' : filters.schoolStatus;
+    return filterSchoolsByStatus(accessibleSchools, dropdownFilter);
+  }, [accessibleSchools, filters.schoolStatus]);
 
   const handlePrint = (process: AccountabilityProcess, type: string) => {
     try {
@@ -400,7 +418,21 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
       </div>
 
       {/* Filter Bar */}
-      <div className="bg-[#111a22] border border-surface-border rounded-2xl p-4 md:p-6 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 items-end">
+      <div className="bg-[#111a22] border border-surface-border rounded-2xl p-4 md:p-6 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 items-end">
+        <div className="flex flex-col gap-2">
+            <label className="text-[10px] text-slate-500 font-bold uppercase tracking-widest ml-1">Status das Escolas</label>
+            <select
+                title="Filtrar por Status das Escolas"
+                aria-label="Filtrar por Status das Escolas"
+                value={filters.schoolStatus}
+                onChange={(e) => setFilters({ ...filters, schoolStatus: e.target.value as SchoolStatusFilter, schoolId: '' })}
+                className="w-full h-11 bg-black/40 border border-white/10 rounded-xl px-4 text-xs text-white outline-none focus:border-primary transition-all"
+            >
+                {SCHOOL_STATUS_FILTER_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+            </select>
+        </div>
         <div className="flex flex-col gap-2">
             <label className="text-[10px] text-slate-500 font-bold uppercase tracking-widest ml-1">Escola</label>
             <select
@@ -411,7 +443,11 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
                 className="w-full h-11 bg-black/40 border border-white/10 rounded-xl px-4 text-xs text-white outline-none focus:border-primary transition-all"
             >
                 <option value="">Todas as Escolas</option>
-                {accessibleSchools.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                {filterableSchools.map(s => {
+                    const st = getSchoolStatus(s);
+                    const suffix = st === 'isolada' ? ' [Isolada]' : st === 'inativa' ? ' [Inativa]' : '';
+                    return <option key={s.id} value={s.id}>{s.name}{suffix}</option>;
+                })}
             </select>
         </div>
         <div className="flex flex-col gap-2">
@@ -462,7 +498,7 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={() => setFilters({ schoolId: '', programId: '', status: '', search: '', startDate: '', endDate: '' })}
+            onClick={() => setFilters({ schoolStatus: 'ativa', schoolId: '', programId: '', status: '', search: '', startDate: '', endDate: '' })}
             className="w-full bg-white/5 border border-white/10 text-white text-[10px] font-black uppercase tracking-widest h-11 rounded-xl hover:bg-slate-700 transition-all active:scale-95"
           >
             Limpar Filtros
@@ -503,7 +539,7 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
         editingId={editingEntryId}
         editingBatchId={null}
         auxData={auxData}
-        accessibleSchools={accessibleSchools}
+        accessibleSchools={operationalSchools}
         onSave={() => refresh()}
       />
       <AccountabilityProcessModal
@@ -513,11 +549,11 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
         editingId={editingProcessId}
         onSave={refresh}
         auxData={{
-          schools,
+          schools: operationalSchools,
           programs,
           suppliers,
           templateUrl,
-          availableEntries
+          availableEntries: operationalAvailableEntries
         }}
       />
 
@@ -525,7 +561,7 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
         isOpen={showNewContractModal}
         onClose={() => { setShowNewContractModal(false); setEditingContractId(null); }}
         user={user}
-        auxData={{ schools, programs, suppliers }}
+        auxData={{ schools: operationalSchools, programs, suppliers }}
         onSave={refresh}
         editingId={editingContractId}
         defaultSchoolId={filters.schoolId}

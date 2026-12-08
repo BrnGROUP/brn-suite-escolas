@@ -1,9 +1,10 @@
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { User, UserRole } from '../types';
 import { useAccessibleSchools } from '../hooks/usePermissions';
 import { useToast } from '../context/ToastContext';
+import { filterOperationalSchools, isSchoolOperational } from '../lib/schoolStatus';
 
 interface DocumentFile {
     id: string;
@@ -47,7 +48,15 @@ const DocumentSafe: React.FC<{ user: User }> = ({ user }) => {
     const [showChecklist, setShowChecklist] = useState(false);
     const [isSavingChecklist, setIsSavingChecklist] = useState(false);
 
-    const accessibleSchools = useAccessibleSchools(user, schools);
+    const rawAccessibleSchools = useAccessibleSchools(user, schools);
+    const accessibleSchools = useMemo(
+        () => filterOperationalSchools(rawAccessibleSchools),
+        [rawAccessibleSchools]
+    );
+    const operationalSchoolIds = useMemo(
+        () => new Set(schools.filter((s: any) => isSchoolOperational(s)).map((s: any) => s.id)),
+        [schools]
+    );
 
     // Initial load
     useEffect(() => {
@@ -56,7 +65,7 @@ const DocumentSafe: React.FC<{ user: User }> = ({ user }) => {
     }, [user]); // Re-fetch when user changes to ensure fresh data/permissions
 
     const fetchInitialData = async () => {
-        const { data } = await supabase.from('schools').select('id, name').order('name');
+        const { data } = await supabase.from('schools').select('id, name, active, status').order('name');
         if (data) setSchools(data);
     };
 
@@ -212,7 +221,9 @@ const DocumentSafe: React.FC<{ user: User }> = ({ user }) => {
                 : doc.category === filterCategory
         );
         
-        const matchesSchool = !filterSchool || doc.school_id === filterSchool;
+        const matchesSchool = filterSchool
+            ? doc.school_id === filterSchool
+            : (schools.length === 0 || operationalSchoolIds.has(doc.school_id));
 
         // Process Filter Logic:
         // If a process is selected, only show docs from that process.

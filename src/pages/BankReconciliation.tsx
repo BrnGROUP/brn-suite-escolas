@@ -1,7 +1,8 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { User } from '../types';
 import { useBankReconciliation } from '../hooks/useBankReconciliation';
 import { useAccessibleSchools } from '../hooks/usePermissions';
+import { filterOperationalSchools } from '../lib/schoolStatus';
 
 // Components
 import ReconciliationFilters from '../components/reconciliation/ReconciliationFilters';
@@ -17,7 +18,11 @@ import MonthStatusTable from '../components/reconciliation/MonthStatusTable';
 
 const BankReconciliation: React.FC<{ user: User }> = ({ user }) => {
     const recon = useBankReconciliation(user);
-    const accessibleSchools = useAccessibleSchools(user, recon.schools);
+    const rawAccessibleSchools = useAccessibleSchools(user, recon.schools);
+    const accessibleSchools = useMemo(
+        () => filterOperationalSchools(rawAccessibleSchools),
+        [rawAccessibleSchools]
+    );
 
     // Effect to fetch entries when filters change
     useEffect(() => {

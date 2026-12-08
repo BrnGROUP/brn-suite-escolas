@@ -1,5 +1,6 @@
 import React from 'react';
 import { School } from '../../types';
+import { getSchoolStatus } from '../../lib/schoolStatus';
 
 interface SchoolCardProps {
   school: School;
@@ -20,21 +21,30 @@ export const SchoolCard: React.FC<SchoolCardProps> = ({
   onDelete,
   onViewContract,
 }) => {
+  const status = getSchoolStatus(school);
+
   return (
     <div
       className={`bg-surface-dark border border-surface-border rounded-2xl overflow-hidden shadow-xl hover:border-primary/50 transition-all group ${
-        !school.active ? 'opacity-60 saturate-50' : ''
+        status === 'inativa' ? 'opacity-60 saturate-50' : ''
       }`}
     >
       <div className="h-32 bg-gradient-to-r from-primary/20 to-blue-600/20 relative">
         <div className="absolute top-4 left-4 z-10">
-          {school.active ? (
+          {status === 'ativa' ? (
             <span className="bg-emerald-500/20 text-emerald-500 text-[10px] font-black px-2.5 py-1 rounded-full border border-emerald-500/30 uppercase tracking-widest backdrop-blur-md">
-              Ativo
+              Ativa
+            </span>
+          ) : status === 'isolada' ? (
+            <span
+              title="Operacional, mas fora dos cards globais, alertas e faturamento"
+              className="bg-amber-500/20 text-amber-400 text-[10px] font-black px-2.5 py-1 rounded-full border border-amber-500/30 uppercase tracking-widest backdrop-blur-md"
+            >
+              Isolada
             </span>
           ) : (
             <span className="bg-red-500/20 text-red-500 text-[10px] font-black px-2.5 py-1 rounded-full border border-red-500/30 uppercase tracking-widest backdrop-blur-md">
-              Inativo
+              Inativa
             </span>
           )}
         </div>

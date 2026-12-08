@@ -5,9 +5,11 @@ import { User, UserRole, TransactionStatus } from '../types';
 import { useToast } from '../context/ToastContext';
 import { calculateFinancialStats } from '../lib/financialCalculations';
 import { useAuxData } from './useAuxData';
+import { getIncludedSchoolIds, SchoolStatusFilter } from '../lib/schoolStatus';
 
 export interface DashboardFilters {
     schoolId: string;
+    schoolStatus: SchoolStatusFilter;
     program: string;
     rubric: string;
     supplier: string;
@@ -21,6 +23,7 @@ export const useDashboard = (user: User) => {
     // -- STATE --
     const [filters, setFilters] = useState<DashboardFilters>({
         schoolId: user.schoolId || '',
+        schoolStatus: 'ativa',
         program: '',
         rubric: '',
         supplier: '',
@@ -112,10 +115,26 @@ export const useDashboard = (user: User) => {
 
     const dashboardStats = useMemo(() => {
         const { entries, processes, reprogrammed, uploads } = rawData;
+        const includedSchoolIds = getIncludedSchoolIds(
+            auxData.schools,
+            filters.schoolStatus || 'ativa',
+            filters.schoolId || undefined
+        );
+        const hasSchoolsLoaded = auxData.schools.length > 0;
 
-        // 1. Filter Data
-        let filteredEntries = entries;
-        let filteredReprog = reprogrammed;
+        // 1. Filter Data (respect school status scope; explicit school selection always includes that school)
+        let scopeEntries = hasSchoolsLoaded
+            ? entries.filter((e: any) => includedSchoolIds.has(e.school_id))
+            : entries;
+        let scopeReprog = hasSchoolsLoaded
+            ? reprogrammed.filter((r: any) => includedSchoolIds.has(r.school_id))
+            : reprogrammed;
+        const scopeUploads = hasSchoolsLoaded
+            ? (uploads || []).filter((u: any) => includedSchoolIds.has(u.school_id))
+            : (uploads || []);
+
+        let filteredEntries = scopeEntries;
+        let filteredReprog = scopeReprog;
 
         if (filters.schoolId) {
             filteredEntries = filteredEntries.filter((e: any) => e.school_id === filters.schoolId);
@@ -215,8 +234,8 @@ export const useDashboard = (user: User) => {
             });
         }
 
-        // Alert: Old Pending
-        const longPending = entries.filter((e: any) => {
+        // Alert: Old Pending (only schools in active/selected scope)
+        const longPending = scopeEntries.filter((e: any) => {
             if (e.status !== TransactionStatus.PENDENTE) return false;
             const diffTime = Math.abs(today.getTime() - new Date(e.date).getTime());
             return Math.ceil(diffTime / (1000 * 60 * 60 * 24)) > 15;
@@ -233,7 +252,7 @@ export const useDashboard = (user: User) => {
         }
 
         // Alert: Missing Accountability
-        const paidExpenses = entries.filter((e: any) => e.type === 'Saída' && (e.status === TransactionStatus.PAGO || e.status === TransactionStatus.CONCILIADO));
+        const paidExpenses = scopeEntries.filter((e: any) => e.type === 'Saída' && (e.status === TransactionStatus.PAGO || e.status === TransactionStatus.CONCILIADO));
         const processedIds = new Set(processes.map((p: any) => p.financial_entry_id));
         const unaccounted = paidExpenses.filter((e: any) => !processedIds.has(e.id));
 
@@ -250,12 +269,12 @@ export const useDashboard = (user: User) => {
 
         // Alert: Low/Negative Balances
         const balances: Record<string, { balance: number, programId: string, schoolId: string, nature: string }> = {};
-        reprogrammed.forEach((r: any) => {
+        scopeReprog.forEach((r: any) => {
             const key = `${r.school_id}_${r.program_id}_${r.nature}`;
             if (!balances[key]) balances[key] = { balance: 0, programId: r.program_id, schoolId: r.school_id, nature: r.nature };
             balances[key].balance += Number(r.value || 0);
         });
-        entries.forEach((e: any) => {
+        scopeEntries.forEach((e: any) => {
             const key = `${e.school_id}_${e.program_id}_${e.nature}`;
             if (!balances[key]) balances[key] = { balance: 0, programId: e.program_id, schoolId: e.school_id, nature: e.nature };
             balances[key].balance += (e.type === 'Entrada' ? Number(e.value) : -Math.abs(Number(e.value)));
@@ -303,11 +322,12 @@ export const useDashboard = (user: User) => {
             periodsToCheck.push({ month: m, year: y });
         }
 
-        const activeSchools = filters.schoolId
+        const activeSchools = (filters.schoolId
             ? auxData.schools.filter((s: any) => s.id === filters.schoolId)
             : (user.role === UserRole.ADMIN || user.role === UserRole.OPERADOR
                 ? auxData.schools
-                : auxData.schools.filter((s: any) => user.assignedSchools?.includes(s.id) || s.id === user.schoolId));
+                : auxData.schools.filter((s: any) => user.assignedSchools?.includes(s.id) || s.id === user.schoolId))
+        ).filter((s: any) => !hasSchoolsLoaded || includedSchoolIds.has(s.id));
 
         activeSchools.forEach((sch: any) => {
             const schAccounts = auxData.bankAccounts.filter((ba: any) => ba.school_id === sch.id);
@@ -368,12 +388,12 @@ export const useDashboard = (user: User) => {
         });
 
         // Alert: Investment Yield Auditor (O Pulo do Gato)
-        uploads.filter((u: any) => u.account_type === 'Conta Investimento' && u.reported_revenue > 0).forEach((upload: any) => {
+        scopeUploads.filter((u: any) => u.account_type === 'Conta Investimento' && u.reported_revenue > 0).forEach((upload: any) => {
             const sch = auxData.schools.find((s: any) => s.id === upload.school_id);
             const acc = auxData.bankAccounts.find((a: any) => a.id === upload.bank_account_id);
 
             // Sum revenue entries for this school, account and month
-            const monthEntries = entries.filter((e: any) =>
+            const monthEntries = scopeEntries.filter((e: any) =>
                 e.school_id === upload.school_id &&
                 e.bank_account_id === upload.bank_account_id &&
                 e.type === 'Entrada' &&
@@ -404,7 +424,7 @@ export const useDashboard = (user: User) => {
         });
 
         // Alert: Conciliation Divergence
-        const unreconciledOld = entries.filter((e: any) => {
+        const unreconciledOld = scopeEntries.filter((e: any) => {
             if (e.is_reconciled) return false;
             if (e.status === TransactionStatus.PENDENTE) return false; // Ignore those truly pending
             const diffTime = Math.abs(today.getTime() - new Date(e.date).getTime());

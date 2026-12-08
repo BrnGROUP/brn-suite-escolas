@@ -1,9 +1,11 @@
 import { useState, useEffect, useMemo } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabaseClient';
-import { User, School, UserRole, ContractSignature } from '../types';
+import { User, School, SchoolStatus, UserRole, ContractSignature } from '../types';
 import { useAccessibleSchools } from './usePermissions';
 import { useToast } from '../context/ToastContext';
 import { compressImage } from '../lib/imageUtils';
+import { getSchoolStatus, matchesSchoolStatusFilter, SchoolStatusFilter } from '../lib/schoolStatus';
 
 export interface UseSchoolsProps {
   user: User;
@@ -21,7 +23,9 @@ export const useSchools = ({ user }: UseSchoolsProps) => {
   const [viewingContract, setViewingContract] = useState<{ school: School; directorUser: User; signature: ContractSignature } | null>(null);
   const [isFetchingContract, setIsFetchingContract] = useState(false);
   const [availablePlans, setAvailablePlans] = useState<any[]>([]);
+  const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState<SchoolStatusFilter>('todas');
   const [teachingModalities, setTeachingModalities] = useState<string[]>([]);
 
   const [formData, setFormData] = useState({
@@ -49,6 +53,7 @@ export const useSchools = ({ user }: UseSchoolsProps) => {
     director_address: '',
     custom_description: '',
     active: true,
+    status: 'ativa' as SchoolStatus,
     notes: '',
     teaching_modality: '',
     ata_conselho_url: '',
@@ -60,12 +65,21 @@ export const useSchools = ({ user }: UseSchoolsProps) => {
 
   const accessibleSchools = useAccessibleSchools(user, schools);
 
+  const statusCounts = useMemo(() => {
+    const counts = { todas: accessibleSchools.length, ativa: 0, isolada: 0, inativa: 0 };
+    accessibleSchools.forEach((s) => {
+      counts[getSchoolStatus(s)]++;
+    });
+    return counts;
+  }, [accessibleSchools]);
+
   const displayedSchools = useMemo(() => {
-    if (!searchTerm) return accessibleSchools;
+    const byStatus = accessibleSchools.filter((s) => matchesSchoolStatusFilter(s, statusFilter));
+    if (!searchTerm) return byStatus;
     const lowerSearch = searchTerm.trim().toLowerCase();
     const cleanSearch = lowerSearch.replace(/\D/g, '');
 
-    return accessibleSchools.filter((school) => {
+    return byStatus.filter((school) => {
       const matchName = school.name?.toLowerCase().includes(lowerSearch);
       const matchDirector = school.director?.toLowerCase().includes(lowerSearch);
       const matchCity = school.city?.toLowerCase().includes(lowerSearch);
@@ -75,7 +89,7 @@ export const useSchools = ({ user }: UseSchoolsProps) => {
 
       return matchName || matchDirector || matchCity || matchGee || matchInep || matchCnpj;
     });
-  }, [accessibleSchools, searchTerm]);
+  }, [accessibleSchools, searchTerm, statusFilter]);
 
   useEffect(() => {
     fetchSchools();
@@ -162,6 +176,7 @@ export const useSchools = ({ user }: UseSchoolsProps) => {
       director_address: '',
       custom_description: '',
       active: true,
+      status: 'ativa' as SchoolStatus,
       notes: '',
       teaching_modality: '',
       ata_conselho_url: '',
@@ -200,7 +215,8 @@ export const useSchools = ({ user }: UseSchoolsProps) => {
       director_rg: school.director_rg || '',
       director_address: school.director_address || '',
       custom_description: school.custom_description || '',
-      active: school.active !== undefined ? school.active : true,
+      active: getSchoolStatus(school) !== 'inativa',
+      status: getSchoolStatus(school),
       notes: school.notes || '',
       teaching_modality: cleanedModality,
       ata_conselho_url: school.ata_conselho_url || '',
@@ -220,8 +236,11 @@ export const useSchools = ({ user }: UseSchoolsProps) => {
       ? Array.from(new Set(formData.teaching_modality.split(', ').map(m => m.trim()).filter(Boolean))).join(', ')
       : '';
 
+    const resolvedStatus: SchoolStatus = formData.status || (formData.active ? 'ativa' : 'inativa');
     const payload = {
       ...formData,
+      status: resolvedStatus,
+      active: resolvedStatus !== 'inativa',
       teaching_modality: cleanedModality
     };
 
@@ -245,6 +264,12 @@ export const useSchools = ({ user }: UseSchoolsProps) => {
       setShowForm(false);
       resetForm();
       fetchSchools();
+      queryClient.invalidateQueries({ queryKey: ['aux_data'] });
+      queryClient.invalidateQueries({ queryKey: ['reports_aux'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard_data'] });
+      queryClient.invalidateQueries({ queryKey: ['schools'] });
+      queryClient.invalidateQueries({ queryKey: ['closure_aux'] });
+      queryClient.invalidateQueries({ queryKey: ['schools_list'] });
     } catch (error: any) {
       addToast(`Erro ao salvar: ${error.message}`, 'error');
     } finally {
@@ -264,6 +289,12 @@ export const useSchools = ({ user }: UseSchoolsProps) => {
       
       addToast('Escola excluída com sucesso', 'success');
       fetchSchools();
+      queryClient.invalidateQueries({ queryKey: ['aux_data'] });
+      queryClient.invalidateQueries({ queryKey: ['reports_aux'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard_data'] });
+      queryClient.invalidateQueries({ queryKey: ['schools'] });
+      queryClient.invalidateQueries({ queryKey: ['closure_aux'] });
+      queryClient.invalidateQueries({ queryKey: ['schools_list'] });
     } catch (error: any) {
       addToast(`Erro ao excluir: ${error.message}`, 'error');
     } finally {
@@ -392,6 +423,9 @@ export const useSchools = ({ user }: UseSchoolsProps) => {
     availablePlans,
     searchTerm,
     setSearchTerm,
+    statusFilter,
+    setStatusFilter,
+    statusCounts,
     formData,
     setFormData,
     resetForm,

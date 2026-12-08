@@ -31,7 +31,7 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
         queryKey: ['closure_aux'],
         queryFn: async () => {
             const [s, p, r, ba] = await Promise.all([
-                supabase.from('schools').select('id, name').order('name'),
+                supabase.from('schools').select('id, name, active, status').order('name'),
                 supabase.from('programs').select('id, name').order('name'),
                 supabase.from('rubrics').select('id, name, program_id').order('name'),
                 supabase.from('bank_accounts').select('id, name, bank_name, school_id, program_id').order('name')
