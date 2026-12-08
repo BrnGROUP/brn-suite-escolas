@@ -9,7 +9,7 @@ import {
   SchoolStatusFilter
 } from '../lib/schoolStatus';
 import { printDocument, getContractPrintTitle, getDocumentPrintTitle } from '../lib/printUtils';
-import { 
+import {
   generateAtaHTML, 
   generateConsolidacaoHTML, 
   generateOrdemHTML, 
@@ -21,6 +21,8 @@ import {
   generateAllDocumentsHTML,
   generateAllContractDocumentsHTML
 } from '../lib/documentTemplates';
+import { resolveOrdemAuthorizationText } from '../lib/orderAuthorizationText';
+import { useOrderAuthorizationRules } from '../hooks/useOrderAuthorizationRules';
 import { supabase } from '../lib/supabaseClient';
 import { usePermissions, useAccessibleSchools } from '../hooks/usePermissions';
 import { useReports } from '../hooks/useReports';
@@ -51,6 +53,7 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
   const [showEntryForm, setShowEntryForm] = useState(false);
   const { addToast } = useToast();
   const { confirm } = useConfirm();
+  const { customRules: orderAuthRules } = useOrderAuthorizationRules();
 
   // Filters
   const [filters, setFilters] = useState({
@@ -101,7 +104,7 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
           html = generateAtaHTML(process);
           break;
         case 'ordem':
-          html = generateOrdemHTML(process);
+          html = generateOrdemHTML(process, { customRules: orderAuthRules });
           break;
         case 'consolidacao':
           html = generateConsolidacaoHTML(process);
@@ -122,10 +125,16 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
           html = generateContratoServicoHTML(process);
           break;
         case 'todos':
-          html = generateAllDocumentsHTML(process);
+          html = generateAllDocumentsHTML(process, { customRules: orderAuthRules });
           break;
         default:
           return;
+      }
+      if (type === 'ordem' || type === 'todos') {
+        const firstWarning = resolveOrdemAuthorizationText(process, { customRules: orderAuthRules }).warnings[0];
+        if (firstWarning) {
+          addToast(firstWarning, 'warning');
+        }
       }
       const printTitle = getDocumentPrintTitle(process, type);
       printDocument(html, printTitle);
@@ -292,7 +301,11 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
         }]
       };
 
-      const html = generateAllContractDocumentsHTML(pseudoProcess);
+      const html = generateAllContractDocumentsHTML(pseudoProcess, { customRules: orderAuthRules });
+      const firstWarning = resolveOrdemAuthorizationText(pseudoProcess, { customRules: orderAuthRules }).warnings[0];
+      if (firstWarning) {
+        addToast(firstWarning, 'warning');
+      }
       printDocument(html, getDocumentPrintTitle(pseudoProcess, 'todos', { isContract: true }));
     } catch (error: any) {
       addToast('Erro ao gerar documentos do contrato: ' + error.message, 'error');

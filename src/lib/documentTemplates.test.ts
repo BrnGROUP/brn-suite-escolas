@@ -147,21 +147,21 @@ describe('documentTemplates', () => {
         expect(html).toContain('2026.2');
     });
 
-    it('deve gerar Ordem de Compra HTML corretamente', () => {
+    it('deve gerar Ordem de Compra HTML corretamente para contrato de gás', () => {
         const html = generateOrdemHTML(mockProcess);
         expect(html).toContain('ORDEM DE COMPRA');
         expect(html).toContain('FORNECEDOR A LTDA');
-        expect(html).toContain('Autorizo o fornecimento do produto/material');
+        expect(html).toContain('Autorizo o fornecimento de gás liquefeito de petróleo (GLP)');
     });
 
-    it('deve gerar Ordem de Serviço HTML com texto de serviço quando for categoria diferente de GÁS', () => {
+    it('deve gerar Ordem de Serviço HTML com texto específico de internet quando for categoria INTERNET', () => {
         const serviceProcess = {
             ...mockProcess,
             contract: { ...mockProcess.contract, category: 'INTERNET' }
         };
         const html = generateOrdemHTML(serviceProcess);
         expect(html).toContain('ORDEM DE SERVIÇO');
-        expect(html).toContain('Autorizo a prestação dos serviços');
+        expect(html).toContain('Autorizo a prestação dos serviços de acesso à internet');
     });
 
     it('deve gerar Recibo HTML corretamente', () => {

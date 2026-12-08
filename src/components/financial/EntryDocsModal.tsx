@@ -14,6 +14,8 @@ import {
     generateContratoGasHTML,
     generateAllDocumentsHTML
 } from '../../lib/documentTemplates';
+import { resolveOrdemAuthorizationText } from '../../lib/orderAuthorizationText';
+import { useOrderAuthorizationRules } from '../../hooks/useOrderAuthorizationRules';
 
 interface EntryDocsModalProps {
     isOpen: boolean;
@@ -23,6 +25,7 @@ interface EntryDocsModalProps {
 
 const EntryDocsModal: React.FC<EntryDocsModalProps> = ({ isOpen, onClose, entry }) => {
     const { addToast } = useToast();
+    const { customRules: orderAuthRules } = useOrderAuthorizationRules();
 
     const { data: process, isLoading } = useQuery({
         queryKey: ['accountability_process_for_entry', entry?.id],
@@ -61,7 +64,7 @@ const EntryDocsModal: React.FC<EntryDocsModalProps> = ({ isOpen, onClose, entry 
                     html = generateAtaHTML(printProcess);
                     break;
                 case 'ordem':
-                    html = generateOrdemHTML(printProcess);
+                    html = generateOrdemHTML(printProcess, { customRules: orderAuthRules });
                     break;
                 case 'consolidacao':
                     html = generateConsolidacaoHTML(printProcess);
@@ -82,10 +85,16 @@ const EntryDocsModal: React.FC<EntryDocsModalProps> = ({ isOpen, onClose, entry 
                     html = generateContratoServicoHTML(printProcess);
                     break;
                 case 'todos':
-                    html = generateAllDocumentsHTML(printProcess);
+                    html = generateAllDocumentsHTML(printProcess, { customRules: orderAuthRules });
                     break;
                 default:
                     return;
+            }
+            if (type === 'ordem' || type === 'todos') {
+                const firstWarning = resolveOrdemAuthorizationText(printProcess, { customRules: orderAuthRules }).warnings[0];
+                if (firstWarning) {
+                    addToast(firstWarning, 'warning');
+                }
             }
             const printTitle = type === 'contrato' ? getContractPrintTitle(printProcess) : undefined;
             printDocument(html, printTitle);

@@ -6,6 +6,7 @@ import { useSettings } from '../hooks/useSettings';
 import ProfileSection from '../components/settings/ProfileSection';
 import SecuritySection from '../components/settings/SecuritySection';
 import RubricsSection from '../components/settings/RubricsSection';
+import OrderTextsSection from '../components/settings/OrderTextsSection';
 import BanksSection from '../components/settings/BanksSection';
 import SuppliersSection from '../components/settings/SuppliersSection';
 import PeriodsSection from '../components/settings/PeriodsSection';
@@ -28,6 +29,7 @@ const Settings: React.FC<{ user: User }> = ({ user }) => {
     { id: 'general', label: 'Configurações Gerais', icon: 'tune', roles: ['Administrador', 'Operador'] },
     { id: 'modalities', label: 'Modalidades de Ensino', icon: 'school', roles: ['Administrador', 'Operador'] },
     { id: 'rubrics', label: 'Recursos & Rubricas', icon: 'category', roles: ['Administrador', 'Operador'] },
+    { id: 'order_texts', label: 'Textos da Ordem', icon: 'gavel', roles: ['Administrador'] },
     { id: 'status', label: 'Status de Movimentação', icon: 'sync_alt', roles: ['Administrador', 'Operador'] },
     { id: 'payment', label: 'Tipos de Pagamento', icon: 'payments', roles: ['Administrador', 'Operador'] },
     { id: 'periods', label: 'Períodos / Semestres', icon: 'calendar_month', roles: ['Administrador', 'Operador'] },
@@ -130,6 +132,16 @@ const Settings: React.FC<{ user: User }> = ({ user }) => {
                 filterSchool={settings.rubricFilterSchool}
                 setFilterSchool={settings.setRubricFilterSchool}
                 loading={settings.loading}
+              />
+            )}
+
+            {activeTab === 'order_texts' && (
+              <OrderTextsSection
+                rules={settings.orderAuthRules}
+                programs={settings.programs}
+                rubrics={settings.rubrics}
+                saving={settings.savingOrderAuthRules}
+                onSaveRules={settings.handleSaveOrderAuthRules}
               />
             )}
 

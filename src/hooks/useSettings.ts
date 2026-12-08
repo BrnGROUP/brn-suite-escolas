@@ -9,6 +9,10 @@ import { useBankSettings } from './settings/useBankSettings';
 import { useConfirm } from '../context/ConfirmContext';
 import { useModalitySettings } from './settings/useModalitySettings';
 import { isSchoolActive } from '../lib/schoolStatus';
+import {
+    CustomOrderAuthorizationRule,
+    ORDER_TEXT_SETTINGS_KEY,
+} from '../lib/orderAuthorizationText';
 
 
 export const BRAZIL_STATES = [
@@ -68,6 +72,14 @@ const DEFAULT_PLANS = [
     }
 ];
 
+const DEFAULT_CONTACTS = { email: '', phone: '', whatsapp: '', instagram: '', website: '' };
+const DEFAULT_SYSTEM_SETTINGS = {
+    contacts: DEFAULT_CONTACTS,
+    plans: DEFAULT_PLANS,
+    templateUrl: '',
+    orderAuthRules: [] as CustomOrderAuthorizationRule[],
+};
+
 export const useSettings = (user: User) => {
     const queryClient = useQueryClient();
     const { addToast } = useToast();
@@ -112,30 +124,35 @@ export const useSettings = (user: User) => {
         enabled: ['Administrador', 'Operador', 'Diretor', 'Cliente'].includes(user.role)
     });
 
-    const { data: systemSettings = { contacts: { email: '', phone: '', whatsapp: '', instagram: '', website: '' }, plans: DEFAULT_PLANS, templateUrl: '' } } = useQuery({
+    const { data: systemSettingsData } = useQuery({
         queryKey: ['system_settings'],
         queryFn: async () => {
             const { data } = await supabase.from('system_settings').select('key, value');
             const map: any = {};
             data?.forEach(d => map[d.key] = d.value);
             return {
-                contacts: map.support_contacts || { email: '', phone: '', whatsapp: '', instagram: '', website: '' },
+                contacts: map.support_contacts || DEFAULT_CONTACTS,
                 plans: map.landing_page_plans || DEFAULT_PLANS,
-                templateUrl: map.import_template_url || ''
+                templateUrl: map.import_template_url || '',
+                orderAuthRules: Array.isArray(map[ORDER_TEXT_SETTINGS_KEY])
+                    ? (map[ORDER_TEXT_SETTINGS_KEY] as CustomOrderAuthorizationRule[])
+                    : ([] as CustomOrderAuthorizationRule[])
             };
         }
     });
 
-    // Derived states (reactive to systemSettings)
-    const [localPlans, setLocalPlans] = React.useState<any[]>([]);
-    const [localContacts, setLocalContacts] = React.useState<any>({ email: '', phone: '', whatsapp: '', instagram: '', website: '' });
+    const systemSettings = systemSettingsData ?? DEFAULT_SYSTEM_SETTINGS;
+
+    // Derived states (reactive to systemSettingsData)
+    const [localPlans, setLocalPlans] = React.useState<any[]>(DEFAULT_PLANS);
+    const [localContacts, setLocalContacts] = React.useState<any>(DEFAULT_CONTACTS);
 
     React.useEffect(() => {
-        if (systemSettings) {
-            setLocalPlans(systemSettings.plans);
-            setLocalContacts(systemSettings.contacts);
+        if (systemSettingsData) {
+            setLocalPlans(systemSettingsData.plans);
+            setLocalContacts(systemSettingsData.contacts);
         }
-    }, [systemSettings]);
+    }, [systemSettingsData]);
 
     // Program Mutations
     const createProgramMut = useMutation({
@@ -247,8 +264,23 @@ export const useSettings = (user: User) => {
             const { error } = await supabase.from('system_settings').upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: 'key' });
             if (error) throw error;
         },
-        onSuccess: () => queryClient.invalidateQueries({ queryKey: ['system_settings'] })
+        onSuccess: (_data, variables) => {
+            queryClient.invalidateQueries({ queryKey: ['system_settings'] });
+            if (variables.key === ORDER_TEXT_SETTINGS_KEY) {
+                queryClient.invalidateQueries({ queryKey: [ORDER_TEXT_SETTINGS_KEY] });
+            }
+        }
     });
+
+    const handleSaveOrderAuthRules = (nextRules: CustomOrderAuthorizationRule[], successMessage: string) => {
+        upsertSettingMut.mutate(
+            { key: ORDER_TEXT_SETTINGS_KEY, value: nextRules },
+            {
+                onSuccess: () => addToast(successMessage, 'success'),
+                onError: (err: any) => addToast('Erro ao salvar textos da ordem: ' + err.message, 'error')
+            }
+        );
+    };
 
     const updateProfileMut = useMutation({
         mutationFn: async (name: string) => await supabase.from('users').update({ name }).eq('id', user.id),
@@ -512,6 +544,9 @@ export const useSettings = (user: User) => {
         handleGenerateBilling: generateBillingMut.mutate,
         templateUrl: systemSettings.templateUrl, loadingAssets: false, isUploadingTemplate: false,
         handleTemplateUpload,
+        orderAuthRules: systemSettings.orderAuthRules,
+        savingOrderAuthRules: upsertSettingMut.isPending,
+        handleSaveOrderAuthRules,
         
         // Modality settings delegator
         modalities: modalitySettings.modalities,

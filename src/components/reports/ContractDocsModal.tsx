@@ -14,6 +14,8 @@ import {
   generateAditivoHTML,
   generateAllContractDocumentsHTML
 } from '../../lib/documentTemplates';
+import { resolveOrdemAuthorizationText } from '../../lib/orderAuthorizationText';
+import { useOrderAuthorizationRules } from '../../hooks/useOrderAuthorizationRules';
 
 interface ContractDocsModalProps {
   isOpen: boolean;
@@ -38,6 +40,7 @@ export const ContractDocsModal: React.FC<ContractDocsModalProps> = ({
 }) => {
   const { addToast } = useToast();
   const { uploadFile } = useFileUpload({ bucket: 'documents', compress: true });
+  const { customRules: orderAuthRules } = useOrderAuthorizationRules();
 
   const [loading, setLoading] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -428,7 +431,7 @@ export const ContractDocsModal: React.FC<ContractDocsModalProps> = ({
       } else if (type === 'consolidacao') {
         html = generateConsolidacaoHTML(pseudoProcess);
       } else if (type === 'ordem') {
-        html = generateOrdemHTML(pseudoProcess);
+        html = generateOrdemHTML(pseudoProcess, { customRules: orderAuthRules });
       } else if (type === 'cotacao1') {
         html = generateCotacaoHTML(pseudoProcess, 0);
       } else if (type === 'cotacao2') {
@@ -444,7 +447,14 @@ export const ContractDocsModal: React.FC<ContractDocsModalProps> = ({
           html = generateContratoServicoHTML(pseudoProcess);
         }
       } else if (type === 'todos') {
-        html = generateAllContractDocumentsHTML(pseudoProcess);
+        html = generateAllContractDocumentsHTML(pseudoProcess, { customRules: orderAuthRules });
+      }
+
+      if (type === 'ordem' || type === 'todos') {
+        const firstWarning = resolveOrdemAuthorizationText(pseudoProcess, { customRules: orderAuthRules }).warnings[0];
+        if (firstWarning) {
+          addToast(firstWarning, 'warning');
+        }
       }
 
       const printTitle = getDocumentPrintTitle(pseudoProcess, type, { isContract: true });

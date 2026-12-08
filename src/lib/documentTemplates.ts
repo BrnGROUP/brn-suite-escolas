@@ -1,4 +1,9 @@
-import { formatCurrency, numberToWords, numberToWordsPure, getSchoolDayBefore, getQuoteDate, formatCNPJ, escapeHtmlDeep } from './printUtils';
+import { formatCurrency, numberToWords, numberToWordsPure, getSchoolDayBefore, getQuoteDate, formatCNPJ, escapeHtml, escapeHtmlDeep } from './printUtils';
+import { getOrdemAuthorizationText, CustomOrderAuthorizationRule } from './orderAuthorizationText';
+
+export interface OrderTemplateOptions {
+    customRules?: CustomOrderAuthorizationRule[];
+}
 
 export interface DocumentProcess {
     id: string;
@@ -562,7 +567,7 @@ ${getDocumentBaseCSS(customStyles, true, '1.5cm')}
 </html>`;
 };
 
-export const generateOrdemHTML = (process: DocumentProcess) => {
+export const generateOrdemHTML = (process: DocumentProcess, options?: OrderTemplateOptions) => {
     const { school, winner, invoiceDate, program, entry, contract, directorName } = extractDocumentData(process);
     const rubricName = (entry as any)?.rubrics?.name || contract?.rubrics?.name || (entry as any)?.rubric;
     
@@ -577,6 +582,9 @@ export const generateOrdemHTML = (process: DocumentProcess) => {
     const items = process.items || process.accountability_items || [];
     const docDate = getSchoolDayBefore(invoiceDate, 2);
     const dateText = docDate.toLocaleDateString('pt-BR');
+    const authorizationText = escapeHtml(
+        getOrdemAuthorizationText(process, { docDate, customRules: options?.customRules })
+    );
 
     const rows = [...items];
     while (rows.length < 22) rows.push({});
@@ -629,9 +637,7 @@ ${getDocumentBaseCSS(customStyles, false, '1.5cm 1cm 1.5cm 1cm')}
             </tr>
         </table>
         <div class="text-[9px] p-2 leading-tight border-x border-black">
-            ${isService 
-                ? 'Autorizo a prestação dos serviços, conforme descrição na planilha abaixo, em razão do proponente acima identificado ter apresentado uma proposta adequada e de menor preço, conforme previsto na RESOLUÇÃO CD/FNDE Nº 09, DE 02 DE MARÇO DE 2011.' 
-                : 'Autorizo o fornecimento do produto/material, conforme descrição na planilha abaixo, em razão do proponente acima identificado ter apresentado uma proposta adequada e de menor preço, conforme previsto na RESOLUÇÃO CD/FNDE Nº 09, DE 02 DE MARÇO DE 2011.'}
+            ${authorizationText}
         </div>
         <table>
             <thead class="bg-gray font-bold text-center uppercase">
@@ -1569,7 +1575,7 @@ ${getDocumentBaseCSS(customStyles)}
 </html>`;
 };
 
-export const generateAllDocumentsHTML = (process: DocumentProcess) => {
+export const generateAllDocumentsHTML = (process: DocumentProcess, options?: OrderTemplateOptions) => {
     const { allQuotes } = extractDocumentData(process);
 
     const extractBody = (html: string) => {
@@ -1578,7 +1584,7 @@ export const generateAllDocumentsHTML = (process: DocumentProcess) => {
     };
 
     const ata = extractBody(generateAtaHTML(process));
-    const ordem = extractBody(generateOrdemHTML(process));
+    const ordem = extractBody(generateOrdemHTML(process, options));
     const consolidacao = extractBody(generateConsolidacaoHTML(process));
     const recibo = extractBody(generateReciboHTML(process));
 
@@ -1672,7 +1678,7 @@ ${getDocumentBaseCSS(globalCSS, false, '1.4cm 1cm', true)}
 </html>`;
 };
 
-export const generateAllContractDocumentsHTML = (process: DocumentProcess) => {
+export const generateAllContractDocumentsHTML = (process: DocumentProcess, options?: OrderTemplateOptions) => {
     const { allQuotes, contract } = extractDocumentData(process);
 
     const extractBody = (html: string) => {
@@ -1696,7 +1702,7 @@ export const generateAllContractDocumentsHTML = (process: DocumentProcess) => {
     sections.push(`<div class="doc-consolidacao">${extractBody(generateConsolidacaoHTML(process))}</div>`);
 
     // 4. Ordem de Compra - returns to default portrait @page (automatically starts a fresh page)
-    sections.push(`<div class="doc-ordem">${extractBody(generateOrdemHTML(process))}</div>`);
+    sections.push(`<div class="doc-ordem">${extractBody(generateOrdemHTML(process, options))}</div>`);
 
     // 5. Contrato (Aditivo / Gás / Serviço) - named contract_page automatically starts a fresh page (no blank page!)
     let contractHtml = '';
