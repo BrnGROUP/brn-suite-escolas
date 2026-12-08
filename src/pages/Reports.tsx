@@ -8,7 +8,7 @@ import {
   SCHOOL_STATUS_FILTER_OPTIONS,
   SchoolStatusFilter
 } from '../lib/schoolStatus';
-import { printDocument, getContractPrintTitle } from '../lib/printUtils';
+import { printDocument, getContractPrintTitle, getDocumentPrintTitle } from '../lib/printUtils';
 import { 
   generateAtaHTML, 
   generateConsolidacaoHTML, 
@@ -18,7 +18,8 @@ import {
   generateContratoServicoHTML,
   generateContratoGasHTML,
   generateAditivoHTML,
-  generateAllDocumentsHTML
+  generateAllDocumentsHTML,
+  generateAllContractDocumentsHTML
 } from '../lib/documentTemplates';
 import { supabase } from '../lib/supabaseClient';
 import { usePermissions, useAccessibleSchools } from '../hooks/usePermissions';
@@ -126,7 +127,7 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
         default:
           return;
       }
-      const printTitle = type === 'contrato' ? getContractPrintTitle(process) : undefined;
+      const printTitle = getDocumentPrintTitle(process, type);
       printDocument(html, printTitle);
     } catch (error: any) {
       addToast(error.message, 'error');
@@ -168,6 +169,133 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
       printDocument(html, getContractPrintTitle(pseudoProcess));
     } catch (error: any) {
       addToast(error.message, 'error');
+    }
+  };
+
+  const handlePrintAllContractDocs = async (contract: any) => {
+    try {
+      const { data: procData, error: procError } = await supabase
+        .from('accountability_processes')
+        .select(`
+          *,
+          accountability_items(*),
+          accountability_quotes(*, suppliers(*), accountability_quote_items(*))
+        `)
+        .eq('contract_id', contract.id)
+        .is('financial_entry_id', null)
+        .maybeSingle();
+
+      if (procError) throw procError;
+
+      let parentContract = null;
+      if (contract.terms_json?.parent_contract_id) {
+        parentContract = contracts.find((c: any) => c.id === contract.terms_json.parent_contract_id) || null;
+        if (!parentContract) {
+          const { data: pContract } = await supabase
+            .from('supplier_contracts')
+            .select('*')
+            .eq('id', contract.terms_json.parent_contract_id)
+            .maybeSingle();
+          parentContract = pContract;
+        }
+      }
+
+      const sDate = new Date(contract.start_date + 'T12:00:00');
+      const eDate = new Date(contract.end_date + 'T12:00:00');
+      let contractMonths = (eDate.getFullYear() - sDate.getFullYear()) * 12 + (eDate.getMonth() - sDate.getMonth());
+      if (contractMonths <= 0) contractMonths = 12;
+
+      const isGas = contract.category === 'GÁS';
+      const gasQty = contract.terms_json?.gas_quantity || 0;
+      const gasPrice = contract.terms_json?.gas_unit_price || 0;
+
+      let docItems = procData?.accountability_items || [];
+      if (docItems.length === 0) {
+        docItems = isGas
+          ? [{ description: contract.description, quantity: gasQty, unit: 'Botijão', winner_unit_price: gasPrice }]
+          : [{ description: contract.description, quantity: contractMonths, unit: 'Mês', winner_unit_price: contract.monthly_value }];
+      } else {
+        docItems = docItems.map((it: any) => {
+          if (isGas) {
+            return { ...it, quantity: gasQty, unit: 'Botijão', winner_unit_price: gasPrice };
+          }
+          if (it.unit === 'Mês') {
+            return { ...it, quantity: contractMonths, winner_unit_price: contract.monthly_value };
+          }
+          return it;
+        });
+      }
+
+      const rawQuotes = procData?.accountability_quotes || [];
+      const winnerQuote = rawQuotes.find((q: any) => q.is_winner);
+      const competitorQuotes = rawQuotes.filter((q: any) => !q.is_winner);
+
+      const fullQuotes = [
+        winnerQuote
+          ? {
+              ...winnerQuote,
+              suppliers: winnerQuote.suppliers || contract.suppliers,
+              accountability_quote_items:
+                winnerQuote.accountability_quote_items?.length > 0
+                  ? winnerQuote.accountability_quote_items
+                  : docItems.map((it: any) => ({
+                      description: it.description,
+                      quantity: it.quantity,
+                      unit: it.unit,
+                      unit_price: it.winner_unit_price
+                    }))
+            }
+          : {
+              supplier_name: contract.suppliers?.name || 'Vencedor',
+              supplier_cnpj: contract.suppliers?.cnpj || null,
+              is_winner: true,
+              total_value: docItems.reduce((acc: number, it: any) => acc + (it.quantity || 0) * (it.winner_unit_price || 0), 0),
+              suppliers: contract.suppliers,
+              accountability_quote_items: docItems.map((it: any) => ({
+                description: it.description,
+                quantity: it.quantity,
+                unit: it.unit,
+                unit_price: it.winner_unit_price
+              }))
+            },
+        ...competitorQuotes.map((q: any) => ({
+          ...q,
+          suppliers: q.suppliers || suppliers.find((s: any) => s.id === q.supplier_id)
+        }))
+      ].filter((q: any) => q.supplier_name);
+
+      const pseudoProcess = {
+        id: procData?.id || contract.id,
+        contract,
+        parent_contract: parentContract,
+        schools: contract.schools,
+        programs: contract.programs,
+        accountability_items: docItems,
+        accountability_quotes: fullQuotes,
+        financial_entry: {
+          schools: contract.schools,
+          suppliers: contract.suppliers,
+          programs: contract.programs,
+          rubrics: contract.rubrics,
+          description: contract.description,
+          date: contract.start_date,
+          category: contract.category
+        },
+        financial_entries: [{
+          schools: contract.schools,
+          suppliers: contract.suppliers,
+          programs: contract.programs,
+          rubrics: contract.rubrics,
+          description: contract.description,
+          date: contract.start_date,
+          category: contract.category
+        }]
+      };
+
+      const html = generateAllContractDocumentsHTML(pseudoProcess);
+      printDocument(html, getDocumentPrintTitle(pseudoProcess, 'todos', { isContract: true }));
+    } catch (error: any) {
+      addToast('Erro ao gerar documentos do contrato: ' + error.message, 'error');
     }
   };
 
@@ -528,6 +656,7 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
           onDelete={handleDeleteContract}
           onEdit={(c) => { setEditingContractId(c.id); setShowNewContractModal(true); }}
           onPrint={handlePrintContract}
+          onPrintAll={handlePrintAllContractDocs}
           onManageDocuments={handleManageDocuments}
         />
       )}

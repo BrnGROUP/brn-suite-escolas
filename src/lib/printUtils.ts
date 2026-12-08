@@ -98,11 +98,14 @@ export const printDocument = (html: string, title?: string) => {
     const printWindow = window.open('', '_blank');
     if (printWindow) {
         printWindow.document.write(html);
+        printWindow.document.close();
         if (title) {
             printWindow.document.title = title;
         }
-        printWindow.document.close();
         setTimeout(() => {
+            if (title) {
+                printWindow.document.title = title;
+            }
             printWindow.focus();
             printWindow.print();
         }, 500);
@@ -187,10 +190,41 @@ export const getSchoolInitials = (schoolName: string = '') => {
         .join('');
 };
 
+const sanitizeFilenameSegment = (raw: string = '', maxLength?: number): string => {
+    const cleaned = raw
+        .replace(/[\/\\?%*:|"<>]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toUpperCase();
+
+    if (!maxLength || cleaned.length <= maxLength) return cleaned;
+    const sliced = cleaned.slice(0, maxLength).trim();
+    const lastSpace = sliced.lastIndexOf(' ');
+    return lastSpace > Math.floor(maxLength * 0.5) ? sliced.slice(0, lastSpace).trim() : sliced;
+};
+
+const formatPrintDate = (dateStr?: string | null): string => {
+    const raw = (dateStr && String(dateStr).trim()) || new Date().toISOString().slice(0, 10);
+    try {
+        const cleanDate = raw.slice(0, 10);
+        const parts = cleanDate.split('-');
+        if (parts.length === 3) {
+            return `${parts[2]}.${parts[1]}.${parts[0]}`;
+        }
+        const d = new Date(raw);
+        const dd = String(d.getDate()).padStart(2, '0');
+        const mm = String(d.getMonth() + 1).padStart(2, '0');
+        const yyyy = d.getFullYear();
+        return `${dd}.${mm}.${yyyy}`;
+    } catch {
+        return '00.00.0000';
+    }
+};
+
 export const getContractPrintTitle = (process: any) => {
     let entry = process.financial_entries || process.financial_entry;
     if (Array.isArray(entry)) entry = entry[0];
-    const school = entry?.schools || entry?.school;
+    const school = entry?.schools || entry?.school || process.schools || process.contract?.schools;
     const contract = process.contract;
 
     if (!contract && !entry) return 'CONTRATO';
@@ -203,27 +237,77 @@ export const getContractPrintTitle = (process: any) => {
     const rawNumber = contract?.contract_number || 'SEM_NUMERO';
     const contractNum = rawNumber.replace(/[\/\\?%*:|"<>. ]/g, '_');
 
-    const startDateStr = contract?.start_date || entry?.date || new Date().toISOString().split('T')[0];
-    let dateText = '00.00.0000';
-    try {
-        const parts = startDateStr.split('-');
-        if (parts.length === 3) {
-            dateText = `${parts[2]}.${parts[1]}.${parts[0]}`;
-        } else {
-            const d = new Date(startDateStr);
-            const dd = String(d.getDate()).padStart(2, '0');
-            const mm = String(d.getMonth() + 1).padStart(2, '0');
-            const yyyy = d.getFullYear();
-            dateText = `${dd}.${mm}.${yyyy}`;
-        }
-    } catch (e) {
-        // Fallback
-    }
-
+    const dateText = formatPrintDate(contract?.start_date || entry?.date);
     const schoolName = school?.name || '';
     const initials = getSchoolInitials(schoolName);
 
     return `${baseType} - ${category} - ${contractNum} - ${dateText} - ${initials}`;
+};
+
+const DOC_TYPE_LABELS: Record<string, string> = {
+    ata: 'ATA',
+    consolidacao: 'CONSOLIDAÇÃO',
+    ordem: 'ORDEM DE COMPRA',
+    recibo: 'RECIBO',
+    cotacao1: 'COTAÇÃO 1',
+    cotacao2: 'COTAÇÃO 2',
+    cotacao3: 'COTAÇÃO 3',
+    todos: 'PRESTAÇÃO COMPLETA',
+};
+
+export const getDocumentPrintTitle = (
+    process: any,
+    docType: string,
+    options?: { isContract?: boolean }
+): string => {
+    if (docType === 'contrato') {
+        return getContractPrintTitle(process);
+    }
+
+    let entry = process?.financial_entries || process?.financial_entry;
+    if (Array.isArray(entry)) entry = entry[0];
+
+    const contract = process?.contract || process?.supplier_contracts || entry?.supplier_contracts || null;
+    const school = entry?.schools || entry?.school || process?.schools || contract?.schools;
+    const initials = getSchoolInitials(school?.name || '');
+
+    const isContractContext = Boolean(options?.isContract);
+
+    if (isContractContext && contract) {
+        const label = docType === 'todos'
+            ? 'DOCUMENTAÇÃO COMPLETA'
+            : (DOC_TYPE_LABELS[docType] || sanitizeFilenameSegment(docType) || 'DOCUMENTO');
+        const category = sanitizeFilenameSegment(contract?.category || entry?.category || 'SERVIÇOS');
+        const rawNumber = contract?.contract_number || 'SEM_NUMERO';
+        const contractNum = rawNumber.replace(/[\/\\?%*:|"<>. ]/g, '_');
+        const dateText = formatPrintDate(contract?.start_date || entry?.date);
+        return [label, category, contractNum, dateText, initials].filter(Boolean).join(' - ');
+    }
+
+    const label = DOC_TYPE_LABELS[docType] || sanitizeFilenameSegment(docType) || 'DOCUMENTO';
+
+    const rawProgram =
+        entry?.programs?.name ||
+        entry?.program ||
+        process?.programs?.name ||
+        contract?.programs?.name ||
+        'SEM PROGRAMA';
+    const program = sanitizeFilenameSegment(rawProgram, 28) || 'SEM PROGRAMA';
+
+    const quotes = process?.accountability_quotes || process?.quotes || [];
+    const winnerQuote = Array.isArray(quotes) ? quotes.find((q: any) => q.is_winner) : null;
+    const rawSupplier =
+        winnerQuote?.supplier_name ||
+        winnerQuote?.suppliers?.name ||
+        entry?.suppliers?.name ||
+        entry?.supplier ||
+        contract?.suppliers?.name ||
+        'SEM FORNECEDOR';
+    const supplier = sanitizeFilenameSegment(rawSupplier, 36) || 'SEM FORNECEDOR';
+
+    const dateText = formatPrintDate(entry?.invoice_date || entry?.payment_date || entry?.date || contract?.start_date);
+
+    return [label, program, supplier, dateText, initials].filter(Boolean).join(' - ');
 };
 
 export const numberToWordsPure = (value: number): string => {

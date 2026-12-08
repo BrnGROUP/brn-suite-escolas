@@ -7,10 +7,11 @@ interface ContractTableProps {
     onDelete?: (id: string) => void;
     onEdit?: (contract: any) => void;
     onPrint?: (contract: any) => void;
+    onPrintAll?: (contract: any) => void;
     onManageDocuments?: (contract: any) => void;
 }
 
-const ContractsTable: React.FC<ContractTableProps> = ({ contracts, onDelete, onEdit, onPrint, onManageDocuments }) => {
+const ContractsTable: React.FC<ContractTableProps> = ({ contracts, onDelete, onEdit, onPrint, onPrintAll, onManageDocuments }) => {
     const [expandedContractId, setExpandedContractId] = useState<string | null>(null);
 
     const formatDateSafe = (dateString: string) => {
@@ -191,9 +192,17 @@ const ContractsTable: React.FC<ContractTableProps> = ({ contracts, onDelete, onE
                                     <button
                                         onClick={() => onPrint?.(contract)}
                                         className="p-2 text-slate-500 hover:text-white hover:bg-white/5 rounded-xl transition-all"
-                                        title="Imprimir Contrato"
+                                        title="Imprimir Somente Contrato"
+                                    >
+                                        <span className="material-symbols-outlined text-lg">description</span>
+                                    </button>
+                                    <button
+                                        onClick={() => onPrintAll?.(contract)}
+                                        className="px-2.5 py-2 bg-cyan-500/10 text-cyan-400 hover:bg-cyan-500 hover:text-white border border-cyan-500/20 rounded-xl transition-all flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider"
+                                        title="Imprimir Todos os Documentos (Cotações 1-3, Ata, Consolidação, Ordem e Contrato)"
                                     >
                                         <span className="material-symbols-outlined text-lg">print</span>
+                                        <span className="hidden sm:inline">Todos</span>
                                     </button>
                                     <button
                                         onClick={() => onManageDocuments?.(contract)}

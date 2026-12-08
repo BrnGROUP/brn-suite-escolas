@@ -8,7 +8,8 @@ import {
     generateContratoServicoHTML,
     generateContratoGasHTML,
     generateAditivoHTML,
-    generateAllDocumentsHTML
+    generateAllDocumentsHTML,
+    generateAllContractDocumentsHTML
 } from './documentTemplates';
 
 const mockProcess = {
@@ -341,5 +342,63 @@ describe('documentTemplates', () => {
         expect(generateAtaHTML(blankRetroactiveProcess)).toContain('JOÃO SECRETÁRIO');
         expect(generateConsolidacaoHTML(blankRetroactiveProcess)).toContain('MARIA DIRETORA');
         expect(generateOrdemHTML(blankRetroactiveProcess)).toContain('MARIA DIRETORA');
+    });
+
+    it('deve gerar pacote completo de documentos do contrato na ordem: cotações (1, 2 e 3), ata, consolidação, ordem e contrato', () => {
+        const threeQuoteProcess = {
+            ...mockProcess,
+            quotes: [
+                ...mockProcess.quotes,
+                {
+                    supplier_name: 'Fornecedor C Ltda',
+                    supplier_cnpj: '98765432000130',
+                    total_value: 99,
+                    is_winner: false,
+                    accountability_quote_items: [
+                        { description: 'Gás P13', unit_price: 99 }
+                    ]
+                }
+            ]
+        };
+
+        const html = generateAllContractDocumentsHTML(threeQuoteProcess);
+
+        const cotacaoIndices = Array.from(html.matchAll(/class="doc-cotacao/g)).map(m => m.index ?? -1);
+        expect(cotacaoIndices).toHaveLength(3);
+
+        const [c0 = -1, c1 = -1, c2 = -1] = cotacaoIndices;
+        const idxCotacao1 = html.indexOf('Fornecedor A Ltda', c0);
+        const idxCotacao2 = html.indexOf('Fornecedor B Ltda', c1);
+        const idxCotacao3 = html.indexOf('Fornecedor C Ltda', c2);
+        const idxAta = html.indexOf('class="doc-ata"');
+        const idxConsolidacao = html.indexOf('class="doc-consolidacao"');
+        const idxOrdem = html.indexOf('class="doc-ordem"');
+        const idxContrato = html.indexOf('class="doc-contrato"');
+
+        expect(idxCotacao1).toBeGreaterThan(c0);
+        expect(idxCotacao2).toBeGreaterThan(idxCotacao1);
+        expect(idxCotacao3).toBeGreaterThan(idxCotacao2);
+        expect(idxAta).toBeGreaterThan(idxCotacao3);
+        expect(idxConsolidacao).toBeGreaterThan(idxAta);
+        expect(idxOrdem).toBeGreaterThan(idxConsolidacao);
+        expect(idxContrato).toBeGreaterThan(idxOrdem);
+        expect(html).not.toContain('class="page-break"');
+        expect(html).not.toContain('Erro: Cotação não encontrada');
+    });
+
+    it('deve incluir todos os itens na Ordem e na Cotação quando houver mais de 27 itens sem cortar a lista', () => {
+        const manyItems = Array.from({ length: 30 }, (_, i) => ({
+            description: `Item Extra ${i + 1}`,
+            unit: 'Unid',
+            quantity: 1,
+            winner_unit_price: 10
+        }));
+        const bigProcess = { ...mockProcess, items: manyItems };
+
+        const ordemHtml = generateOrdemHTML(bigProcess);
+        const cotacaoHtml = generateCotacaoHTML(bigProcess, 0);
+
+        expect(ordemHtml).toContain('Item Extra 30');
+        expect(cotacaoHtml).toContain('Item Extra 30');
     });
 });

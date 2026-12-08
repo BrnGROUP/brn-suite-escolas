@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatCurrency, formatCNPJ, numberToWords, subtractBusinessDays, getSchoolInitials, getContractPrintTitle, numberToWordsPure, escapeHtml, escapeHtmlDeep } from './printUtils';
+import { formatCurrency, formatCNPJ, numberToWords, subtractBusinessDays, getSchoolInitials, getContractPrintTitle, getDocumentPrintTitle, numberToWordsPure, escapeHtml, escapeHtmlDeep } from './printUtils';
 
 describe('printUtils', () => {
     describe('formatCurrency', () => {
@@ -154,6 +154,46 @@ describe('printUtils', () => {
 
             const title = getContractPrintTitle(pseudoProcess);
             expect(title).toBe('ADITIVO - GÁS - 05_2025_ADITIVO - 29.05.2026 - EEB');
+        });
+    });
+
+    describe('getDocumentPrintTitle', () => {
+        it('deve nomear documentos de prestacao de contas no padrao TIPO - PROGRAMA - FORNECEDOR - DATA - INICIAIS', () => {
+            const process = {
+                id: 'p1',
+                financial_entries: {
+                    date: '2026-11-19',
+                    invoice_date: '2026-11-19',
+                    schools: { name: 'Escola Estadual Dr. Carlos Gomes de Barros' },
+                    programs: { name: 'FNDE / PNAE' },
+                    suppliers: { name: 'Cooperlaje Ltda' }
+                }
+            };
+
+            expect(getDocumentPrintTitle(process, 'ata')).toBe('ATA - FNDE PNAE - COOPERLAJE LTDA - 19.11.2026 - EEDCGB');
+            expect(getDocumentPrintTitle(process, 'consolidacao')).toBe('CONSOLIDAÇÃO - FNDE PNAE - COOPERLAJE LTDA - 19.11.2026 - EEDCGB');
+            expect(getDocumentPrintTitle(process, 'ordem')).toBe('ORDEM DE COMPRA - FNDE PNAE - COOPERLAJE LTDA - 19.11.2026 - EEDCGB');
+            expect(getDocumentPrintTitle(process, 'recibo')).toBe('RECIBO - FNDE PNAE - COOPERLAJE LTDA - 19.11.2026 - EEDCGB');
+            expect(getDocumentPrintTitle(process, 'cotacao1')).toBe('COTAÇÃO 1 - FNDE PNAE - COOPERLAJE LTDA - 19.11.2026 - EEDCGB');
+            expect(getDocumentPrintTitle(process, 'todos')).toBe('PRESTAÇÃO COMPLETA - FNDE PNAE - COOPERLAJE LTDA - 19.11.2026 - EEDCGB');
+        });
+
+        it('deve nomear documentos de cotacao de contratos no padrao TIPO - CATEGORIA - NUM - DATA - INICIAIS', () => {
+            const contractProcess = {
+                id: 'c1',
+                contract: {
+                    contract_number: '04/2026',
+                    category: 'GÁS',
+                    start_date: '2026-02-11',
+                    terms_json: { is_aditivo: false }
+                },
+                schools: { name: 'Escola Estadual Dr. Carlos Gomes de Barros' }
+            };
+
+            expect(getDocumentPrintTitle(contractProcess, 'ata', { isContract: true })).toBe('ATA - GÁS - 04_2026 - 11.02.2026 - EEDCGB');
+            expect(getDocumentPrintTitle(contractProcess, 'cotacao2', { isContract: true })).toBe('COTAÇÃO 2 - GÁS - 04_2026 - 11.02.2026 - EEDCGB');
+            expect(getDocumentPrintTitle(contractProcess, 'todos', { isContract: true })).toBe('DOCUMENTAÇÃO COMPLETA - GÁS - 04_2026 - 11.02.2026 - EEDCGB');
+            expect(getDocumentPrintTitle(contractProcess, 'contrato', { isContract: true })).toBe('CONTRATO - GÁS - 04_2026 - 11.02.2026 - EEDCGB');
         });
     });
 

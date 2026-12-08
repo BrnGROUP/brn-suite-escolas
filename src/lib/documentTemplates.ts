@@ -176,7 +176,12 @@ export const validateContractData = (process: DocumentProcess) => {
     }
 };
 
-export const getDocumentBaseCSS = (customStyles: string = '', isLandscape: boolean = false, pageMargin: string = '') => {
+export const getDocumentBaseCSS = (
+    customStyles: string = '',
+    isLandscape: boolean = false,
+    pageMargin: string = '',
+    skipDefaultPageRule: boolean = false
+) => {
     const marginValue = pageMargin ? pageMargin : (isLandscape ? '1cm' : '0');
     return `<head>
     <meta charset="utf-8"/>
@@ -189,11 +194,11 @@ export const getDocumentBaseCSS = (customStyles: string = '', isLandscape: boole
             margin: 0;
             padding: 0;
         }
-        
+        ${skipDefaultPageRule ? '' : `@page { size: ${isLandscape ? 'A4 landscape' : 'A4 portrait'}; margin: ${marginValue}; }`}
+
         @media print {
             body { background: white !important; padding: 0 !important; margin: 0 !important; }
             .no-print { display: none !important; }
-            @page { size: ${isLandscape ? 'A4 landscape' : 'A4'}; margin: ${marginValue}; }
         }
 
         /* Native CSS Utilities replacing Tailwind CSS for absolute offline reliability */
@@ -262,6 +267,7 @@ export const getDocumentBaseCSS = (customStyles: string = '', isLandscape: boole
         .text-\\[9px\\] { font-size: 9px; }
         .text-\\[10px\\] { font-size: 10px; }
         .text-\\[12px\\] { font-size: 12px; }
+        .text-\\[13px\\] { font-size: 13px; }
         .text-\\[14px\\] { font-size: 14px; }
         
         .mt-auto { margin-top: auto; }
@@ -325,10 +331,10 @@ export const generateAtaHTML = (process: DocumentProcess) => {
         body { padding: 20px; }
         @media print {
             body { background: white !important; padding: 0 !important; margin: 0 !important; display: block !important; }
-            .print-container { box-shadow: none !important; border: none !important; width: 100% !important; padding: 1.5cm 2cm !important; margin: 0 !important; min-height: 0 !important; box-sizing: border-box !important; }
+            .print-container { box-shadow: none !important; border: none !important; width: 100% !important; padding: 2cm 2.2cm !important; margin: 0 !important; min-height: 0 !important; box-sizing: border-box !important; }
         }
-        .print-container { background: white; width: 210mm; margin: 0 auto; padding: 2cm; min-height: 297mm; }
-        .text-justified { line-height: 1.6; }
+        .print-container { background: white; width: 210mm; margin: 0 auto; padding: 2cm 2.2cm; }
+        .text-justified { text-align: justify; text-justify: inter-word; line-height: 1.65; }
     `;
 
     return `<!DOCTYPE html>
@@ -337,59 +343,50 @@ ${getDocumentBaseCSS(customStyles, false, '0')}
 <body class="flex flex-col items-center">
     <div class="print-container">
         <!-- Header -->
-        <div class="text-center mb-10 space-y-4">
-            <h2 class="text-[14px] font-bold uppercase">${(school?.conselho_escolar || `CONSELHO ESCOLAR DA ESCOLA ESTADUAL ${school?.name || 'UNIDADE EXECUTORA'}`).toUpperCase()}</h2>
-            <h1 class="text-[14px] font-bold uppercase leading-tight">
+        <div style="text-align: center; margin-bottom: 26px;">
+            <h2 style="font-size: 13px; font-weight: 700; text-transform: uppercase; margin: 0 0 14px 0; line-height: 1.4;">${(school?.conselho_escolar || `CONSELHO ESCOLAR DA ESCOLA ESTADUAL ${school?.name || 'UNIDADE EXECUTORA'}`).toUpperCase()}</h2>
+            <h1 style="font-size: 13px; font-weight: 700; text-transform: uppercase; margin: 0; line-height: 1.45;">
                 ATA DA ASSEMBLEIA GERAL EXTRAORDINÁRIA DA UNIDADE EXECUTORA CONSELHO ESCOLAR<br/>
                 DA ESCOLA ESTADUAL ${school?.name?.toUpperCase() || 'UNIDADE EXECUTORA'}
             </h1>
         </div>
 
         <!-- Paragraph 1 -->
-        <div class="text-justified text-[14px] mb-10">
+        <div class="text-justified" style="font-size: 13px; line-height: 1.65; margin-bottom: 30px;">
             Às ${meetingTime} horas do dia <strong>${docDate.getDate()} DE ${docDate.toLocaleString('pt-BR', { month: 'long' }).toUpperCase()} DE ${docDate.getFullYear()}</strong>, foi realizada pesquisa de preços para <strong>${entry?.description?.toUpperCase()}</strong>, com recursos oriundos do programa <strong>${program?.name || 'PNAE/FNDE'}</strong>${rubricName ? ` - <strong>${rubricName}</strong>` : ''}, entre as empresas:
         </div>
 
         <!-- Proponents Section -->
-        <div class="space-y-6 mb-12 text-[14px]">
+        <div style="display: flex; flex-direction: column; gap: 22px; margin-bottom: 32px; font-size: 13px; line-height: 1.55;">
             ${allQuotes.map((q: any, i: number) => `
             <div>
-                <p class="font-bold mb-1">${i + 1} - ${q.supplier_name?.toUpperCase()}</p>
-                <div class="ml-4 grid grid-cols-[60px_1fr] gap-x-2 leading-relaxed">
-                    <span class="font-medium text-gray-700">CNPJ:</span>
-                    <span>${formatCNPJ(q.supplier_cnpj)}</span>
-                    <span class="font-medium text-gray-700">VALOR:</span>
-                    <div>
-                        <span class="font-bold">${formatCurrency(q.total_value)}</span>
-                        <span class="ml-2 italic text-gray-600">(${numberToWords(q.total_value)})</span>
-                    </div>
-                </div>
+                <div style="margin: 0 0 2px 0;"><strong>${i + 1} -</strong> ${q.supplier_name?.toUpperCase()}</div>
+                <div style="padding-left: 6px; margin: 0 0 2px 0;"><strong>CNPJ:</strong> &nbsp;${formatCNPJ(q.supplier_cnpj)}</div>
+                <div style="margin: 0;"><strong>VALOR:</strong> &nbsp;<strong>${formatCurrency(q.total_value)}</strong> &nbsp;(${numberToWords(q.total_value)})</div>
             </div>`).join('')}
         </div>
 
         <!-- Paragraph 2 -->
-        <div class="text-justified text-[14px] mb-12">
+        <div class="text-justified" style="font-size: 13px; line-height: 1.65; margin-bottom: 24px;">
             Portanto, verificamos que o fornecedor <strong>${winnerQuote?.supplier_name?.toUpperCase()}</strong>, apresentou a melhor proposta, sendo assim autorizamos a aquisição dos itens ofertados, atendendo as normas do FNDE. Nada mais havendo a tratar, o Presidente, deu por encerrada a reunião. Eu, <strong>${(secretaryName || '____________________').toUpperCase()}</strong>, lavrei a presente ata que depois de lida e aprovada, será assinada por mim e pelos demais presentes.
         </div>
 
         <!-- Location and Date -->
-        <div class="text-center font-bold text-[14px] mb-16 uppercase">
+        <div style="text-align: center; font-size: 13px; margin-bottom: 24px; text-transform: uppercase;">
             ${school?.city?.toUpperCase() || 'ALAGOAS'}/AL, ${docDate.getDate()} DE ${docDate.toLocaleString('pt-BR', { month: 'long' }).toUpperCase()} DE ${docDate.getFullYear()}
         </div>
 
         <!-- Signatures Section -->
-        <div class="grid grid-cols-2 gap-x-20 mb-8 items-end">
-            <div class="text-center">
-                <p class="text-[14px] font-bold underline underline-offset-8 decoration-transparent">Primeiro Secretário:</p>
+        <div style="break-inside: avoid; page-break-inside: avoid; font-size: 13px;">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 40px; text-align: center; margin-bottom: 24px;">
+                <div><strong>Primeiro Secretário:</strong></div>
+                <div><strong>Presidente:</strong></div>
             </div>
-            <div class="text-center">
-                <p class="text-[14px] font-bold underline underline-offset-8 decoration-transparent">Presidente:</p>
-            </div>
-        </div>
 
-        <!-- Conselheiros Section -->
-        <div class="text-[14px] mb-10">
-            <p class="font-bold">Conselheiros:</p>
+            <!-- Conselheiros Section -->
+            <div style="padding-left: 10px;">
+                <strong>Conselheiros:</strong>
+            </div>
         </div>
 
         <!-- Subtle Footer Info -->
@@ -427,9 +424,11 @@ export const generateConsolidacaoHTML = (process: DocumentProcess) => {
     };
 
     const customStyles = `
-        body { padding: 5px; font-size: 7.5px; }
+        body { padding: 12px; font-size: 7.5px; }
         @media print { body { padding: 0; } }
         table { width: 100%; border-collapse: collapse; margin-bottom: 3px; }
+        thead { display: table-header-group; }
+        tr { break-inside: avoid; page-break-inside: avoid; }
         th, td { border: 1.5px solid black; padding: 1.5px 3px; }
         .bg-gray { background-color: #f3f3f3; }
         .font-bold { font-weight: bold; }
@@ -441,7 +440,7 @@ export const generateConsolidacaoHTML = (process: DocumentProcess) => {
 
     return `<!DOCTYPE html>
 <html lang="pt-BR">
-${getDocumentBaseCSS(customStyles, true, '0.5cm')}
+${getDocumentBaseCSS(customStyles, true, '1.5cm')}
 <body>
     <div class="w-full">
         <div class="flex justify-between items-end mb-2">
@@ -575,19 +574,21 @@ export const generateOrdemHTML = (process: DocumentProcess) => {
         category.includes('GAS')
     );
     const orderTitle = isService ? 'ORDEM DE SERVIÇO' : 'ORDEM DE COMPRA';
-    const items = (process.items || process.accountability_items || []).slice(0, 27);
+    const items = process.items || process.accountability_items || [];
     const docDate = getSchoolDayBefore(invoiceDate, 2);
     const dateText = docDate.toLocaleDateString('pt-BR');
 
     const rows = [...items];
-    while (rows.length < 27) rows.push({});
+    while (rows.length < 22) rows.push({});
 
     const customStyles = `
         * { box-sizing: border-box; }
         body { padding: 10px; font-size: 10px; }
         @media print { body { padding: 0; } }
         table { width: 100%; border-collapse: collapse; margin-bottom: -1px; table-layout: fixed; }
-        th, td { border: 1.5px solid black; padding: 4px 8px; height: 18px; word-wrap: break-word; overflow: hidden; }
+        thead { display: table-header-group; }
+        tr { break-inside: avoid; page-break-inside: avoid; }
+        th, td { border: 1.5px solid black; padding: 3px 6px; height: 18px; word-wrap: break-word; overflow: hidden; }
         .bg-gray { background-color: #f3f3f3; }
         .text-center { text-align: center; }
         .text-right { text-align: right; }
@@ -635,8 +636,8 @@ ${getDocumentBaseCSS(customStyles, false, '1.5cm 1cm 1.5cm 1cm')}
         <table>
             <thead class="bg-gray font-bold text-center uppercase">
                 <tr>
-                    <td width="5%">ITEM</td>
-                    <td width="50%">DESCRIÇÃO</td>
+                    <td width="6%">ITEM</td>
+                    <td width="49%">DESCRIÇÃO</td>
                     <td width="8%">UND.</td>
                     <td width="8%">QTD.</td>
                     <td width="14%">VALOR UNITÁRIO</td>
@@ -662,22 +663,24 @@ ${getDocumentBaseCSS(customStyles, false, '1.5cm 1cm 1.5cm 1cm')}
                 </tr>
             </tfoot>
         </table>
-        <table>
-            <tr>
-                <td class="font-bold text-center bg-gray" width="20%">NOME DO(A) RESPONSÁVEL</td>
-                <td>${(directorName || '---').toUpperCase()}</td>
-                <td class="font-bold text-center bg-gray" width="15%">FUNÇÃO</td>
-                <td class="text-center uppercase" width="25%">PRESIDENTE</td>
-            </tr>
-        </table>
-        <table>
-            <tr>
-                <td class="font-bold text-center bg-gray" width="20%">LOCAL E DATA</td>
-                <td>${school?.city?.toUpperCase() || 'ALAGOAS'}, ${dateText}</td>
-                <td class="font-bold text-center bg-gray" width="20%">ASSINATURA DO(A) RESPONSÁVEL</td>
-                <td class="h-10"></td>
-            </tr>
-        </table>
+        <div style="break-inside: avoid; page-break-inside: avoid;">
+            <table>
+                <tr>
+                    <td class="font-bold text-center bg-gray" width="20%">NOME DO(A) RESPONSÁVEL</td>
+                    <td>${(directorName || '---').toUpperCase()}</td>
+                    <td class="font-bold text-center bg-gray" width="15%">FUNÇÃO</td>
+                    <td class="text-center uppercase" width="25%">PRESIDENTE</td>
+                </tr>
+            </table>
+            <table>
+                <tr>
+                    <td class="font-bold text-center bg-gray" width="20%">LOCAL E DATA</td>
+                    <td>${school?.city?.toUpperCase() || 'ALAGOAS'}, ${dateText}</td>
+                    <td class="font-bold text-center bg-gray" width="20%">ASSINATURA DO(A) RESPONSÁVEL</td>
+                    <td class="h-10"></td>
+                </tr>
+            </table>
+        </div>
     </div>
 </body>
 </html>`;
@@ -808,18 +811,20 @@ export const generateCotacaoHTML = (process: DocumentProcess, supplierIdx: numbe
     if (!quote) return '<h1>Erro: Cotação não encontrada</h1>';
 
     const supplier = (quote as any).suppliers || (quote as any).supplier;
-    const items = (process.items || process.accountability_items || []).slice(0, 27);
+    const items = process.items || process.accountability_items || [];
     const quoteDate = getQuoteDate(invoiceDate);
     const dateText = quoteDate.toLocaleDateString('pt-BR');
 
     const rows = [...items];
-    while (rows.length < 27) rows.push({});
+    while (rows.length < 20) rows.push({});
 
     const customStyles = `
         * { box-sizing: border-box; }
         body { padding: 10px; font-size: 9px; }
         @media print { body { padding: 0; } }
         table { width: 100%; border-collapse: collapse; margin-bottom: -1px; table-layout: fixed; }
+        thead { display: table-header-group; }
+        tr { break-inside: avoid; page-break-inside: avoid; }
         th, td { border: 1px solid black; padding: 3px 6px; height: 18px; word-wrap: break-word; }
         .bg-gray { background-color: #f3f3f3; }
         .text-center { text-align: center; }
@@ -876,8 +881,8 @@ ${getDocumentBaseCSS(customStyles, false, '1.5cm 1cm 1.5cm 1cm')}
         <table class="mt-4">
             <thead class="bg-gray font-bold text-center">
                 <tr>
-                    <td width="5%">ITEM</td>
-                    <td width="50%">DESCRIÇÃO</td>
+                    <td width="6%">ITEM</td>
+                    <td width="49%">DESCRIÇÃO</td>
                     <td width="8%">UND.</td>
                     <td width="8%">QTD.</td>
                     <td width="15%">VALOR UNITÁRIO</td>
@@ -906,25 +911,28 @@ ${getDocumentBaseCSS(customStyles, false, '1.5cm 1cm 1.5cm 1cm')}
                 </tr>
             </tfoot>
         </table>
-        <div class="mt-6 text-center font-bold uppercase">
-            <span>DATA:</span> <span>${dateText}</span>
-        </div>
+        <div style="break-inside: avoid; page-break-inside: avoid;">
+            <div class="mt-4 text-center font-bold uppercase">
+                <span>DATA:</span> <span>${dateText}</span>
+            </div>
 
-        <div class="mt-2 flex justify-between items-end gap-4 relative min-h-[100px]">
-            <div class="space-y-1 font-bold text-[8px] leading-tight flex-1">
-                <p>Serão atendidas as seguintes condições:</p>
-                <p>Todos os itens da planilha deverão ser cotados;</p>
-                <p>Período de validade da proposta: 30 dias da catação;</p>
-                <p>Prazo máximo de entrega/execução: 02 dias a partir da ordem de compra/serviço pela Unidade Executora;</p>
-                <p>Recebimento mediante apresentação de nota fiscal e certidões;</p>
-                <p>Pagamento após conferência atesto da nota fiscal, mediante apresentação de recibo.</p>
+            <div class="mt-2 flex justify-between items-end gap-4 relative min-h-[90px]">
+                <div class="space-y-1 font-bold text-[8px] leading-tight flex-1">
+                    <p>Serão atendidas as seguintes condições:</p>
+                    <p>Todos os itens da planilha deverão ser cotados;</p>
+                    <p>Período de validade da proposta: 30 dias da catação;</p>
+                    <p>Prazo máximo de entrega/execução: 02 dias a partir da ordem de compra/serviço pela Unidade Executora;</p>
+                    <p>Recebimento mediante apresentação de nota fiscal e certidões;</p>
+                    <p>Pagamento após conferência atesto da nota fiscal, mediante apresentação de recibo.</p>
+                </div>
+                ${supplier?.stamp_url ? `
+                <div class="flex items-center justify-center min-w-[140px] h-[80px] mr-4 relative" style="z-index: 10;">
+                    <img src="${supplier.stamp_url}" class="rotate-[-3deg]" style="width: 170px; height: auto; display: block; pointer-events: none;" />
+                </div>
+                ` : ''}
             </div>
-            ${supplier?.stamp_url ? `
-            <div class="flex items-center justify-center min-w-[140px] h-[80px] mr-4 relative" style="z-index: 10;">
-                <img src="${supplier.stamp_url}" class="rotate-[-3deg]" style="width: 170px; height: auto; display: block; pointer-events: none;" />
-            </div>
-            ` : ''}
         </div>
+    </div>
 </body>
 </html>`;
 };
@@ -1562,6 +1570,8 @@ ${getDocumentBaseCSS(customStyles)}
 };
 
 export const generateAllDocumentsHTML = (process: DocumentProcess) => {
+    const { allQuotes } = extractDocumentData(process);
+
     const extractBody = (html: string) => {
         const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
         return bodyMatch ? bodyMatch[1] : html;
@@ -1571,70 +1581,235 @@ export const generateAllDocumentsHTML = (process: DocumentProcess) => {
     const ordem = extractBody(generateOrdemHTML(process));
     const consolidacao = extractBody(generateConsolidacaoHTML(process));
     const recibo = extractBody(generateReciboHTML(process));
-    const cotacao1 = extractBody(generateCotacaoHTML(process, 0));
-    const cotacao2 = extractBody(generateCotacaoHTML(process, 1));
-    const cotacao3 = extractBody(generateCotacaoHTML(process, 2));
+
+    const quoteSections: string[] = [];
+    const quoteCount = Math.min(allQuotes.length, 3);
+    for (let i = 0; i < quoteCount; i++) {
+        const breakClass = i > 0 ? ' break-before-page' : '';
+        quoteSections.push(`<div class="doc-cotacao${breakClass}">${extractBody(generateCotacaoHTML(process, i))}</div>`);
+    }
 
     const globalCSS = `
+    @page { size: A4 portrait; margin: 1.4cm 1cm; }
+    @page ata_page { size: A4 portrait; margin: 2cm 2.2cm; }
+    @page landscape_page { size: 297mm 210mm; margin: 1.5cm; }
+
     @media print {
-        .page-break { page-break-before: always !important; display: block; height: 0; }
-        @page { size: A4 portrait; margin: 0; }
-        @page landscape_page { size: A4 landscape; margin: 0; }
         body { padding: 0 !important; margin: 0 !important; }
+        .break-before-page { break-before: page; page-break-before: always; }
+        .doc-ata, .doc-ordem, .doc-recibo, .doc-cotacao {
+            padding: 0 !important;
+            margin: 0 !important;
+            max-width: none !important;
+            border: none !important;
+        }
+        .doc-consolidacao {
+            page: landscape_page;
+            width: 267mm !important;
+            max-width: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            border: none !important;
+        }
+        .doc-ata .print-container,
+        .doc-recibo .print-container {
+            padding: 0 !important;
+            margin: 0 !important;
+            width: 100% !important;
+            max-width: none !important;
+            min-height: 0 !important;
+            border: none !important;
+            box-shadow: none !important;
+        }
     }
-    
+
     * { box-sizing: border-box; }
     table { width: 100%; border-collapse: collapse; margin-bottom: -1px; table-layout: fixed; }
-    th, td { border: 1.5px solid black; padding: 4px 8px; word-wrap: break-word; overflow: hidden; }
+    thead { display: table-header-group; }
+    tr { break-inside: avoid; page-break-inside: avoid; }
+    th, td { border: 1.5px solid black; padding: 3px 6px; word-wrap: break-word; overflow: hidden; }
     .bg-gray { background-color: #f3f3f3; }
     .text-center { text-align: center; }
     .text-right { text-align: right; }
     .uppercase { text-transform: uppercase; }
     .font-bold { font-weight: bold; }
-    
+
     /* Ata */
-    .doc-ata { padding: 1.5cm 2cm; font-size: 14px; width: 100%; max-width: 210mm; margin: 0 auto; box-sizing: border-box; }
-    .doc-ata .text-justified { text-align: justify; text-justify: inter-word; line-height: 1.8; }
-    
-    /* Ordem - inner div is 190mm */
-    .doc-ordem { padding: 1.5cm 0; font-size: 10px; width: 100%; box-sizing: border-box; }
+    .doc-ata { page: ata_page; padding: 2cm 2.2cm; font-size: 13px; width: 100%; max-width: 210mm; margin: 0 auto; box-sizing: border-box; }
+    .doc-ata .print-container { padding: 0; margin: 0; width: 100%; min-height: 0; }
+    .doc-ata .text-justified { text-align: justify; text-justify: inter-word; line-height: 1.65; }
+
+    /* Ordem */
+    .doc-ordem { padding: 1.4cm 1cm; font-size: 10px; width: 100%; max-width: 210mm; margin: 0 auto; box-sizing: border-box; }
     .doc-ordem th, .doc-ordem td { height: 18px; }
-    
-    /* Consolidacao - rotated to landscape inside a portrait container */
-    .doc-consolidacao-container { width: 210mm; height: 297mm; position: relative; overflow: hidden; margin: 0 auto; }
-    .doc-consolidacao { position: absolute; top: 297mm; left: 0; width: 297mm; height: 210mm; transform: rotate(-90deg); transform-origin: top left; padding: 1cm; font-size: 7.5px; box-sizing: border-box; }
-    .doc-consolidacao th, .doc-consolidacao td { padding: 1.5px 3px; }
-    .doc-consolidacao .bloco-title { background: #eee; font-weight: bold; padding: 3px; border: 1.5px solid black; border-bottom: none; }
-    
-    /* Recibo - missing print-container styles */
-    .doc-recibo { padding: 0; width: 100%; box-sizing: border-box; }
-    .doc-recibo .print-container { padding: 1.5cm 2cm; width: 100%; max-width: 190mm; margin: 0 auto; box-sizing: border-box; border: none; }
+
+    /* Consolidacao - native A4 landscape with 267mm printable width (297mm - 30mm margins) and auto table layout */
+    .doc-consolidacao { page: landscape_page; width: 100%; max-width: 297mm; margin: 0 auto; padding: 1.5cm; font-size: 7.5px; box-sizing: border-box; }
+    .doc-consolidacao table { margin-bottom: 3px; table-layout: auto !important; width: 100%; }
+    .doc-consolidacao th, .doc-consolidacao td { padding: 2px 4px; overflow: visible; }
+    .doc-consolidacao .bloco-title { background: #eee; font-weight: bold; padding: 3px 5px; border: 1.5px solid black; border-bottom: none; }
+
+    /* Recibo */
+    .doc-recibo { page: ata_page; padding: 2cm 2.2cm; width: 100%; max-width: 210mm; margin: 0 auto; box-sizing: border-box; }
+    .doc-recibo .print-container { padding: 0; width: 100%; margin: 0 auto; box-sizing: border-box; border: none; min-height: 0; }
     .doc-recibo .text-justified { text-align: justify; text-justify: inter-word; line-height: 1.8; }
-    
-    /* Cotacao - inner div is 190mm */
-    .doc-cotacao { padding: 1.5cm 0; font-size: 9px; width: 100%; box-sizing: border-box; }
-    .doc-cotacao th, .doc-cotacao td { padding: 3px 6px; }
+
+    /* Cotacao */
+    .doc-cotacao { padding: 1.4cm 1cm; font-size: 9px; width: 100%; max-width: 210mm; margin: 0 auto; box-sizing: border-box; }
+    .doc-cotacao th, .doc-cotacao td { border-width: 1px; padding: 3px 6px; height: 18px; }
     `;
 
     return `<!DOCTYPE html>
 <html lang="pt-BR">
-${getDocumentBaseCSS(globalCSS, false, '0')}
+${getDocumentBaseCSS(globalCSS, false, '1.4cm 1cm', true)}
 <body class="bg-white text-black">
     <div class="doc-ata">${ata}</div>
-    <div class="page-break" style="page-break-before: always;"></div>
     <div class="doc-ordem">${ordem}</div>
-    <div class="page-break" style="page-break-before: always;"></div>
-    <div class="doc-consolidacao-container">
-        <div class="doc-consolidacao">${consolidacao}</div>
-    </div>
-    <div class="page-break" style="page-break-before: always;"></div>
+    <div class="doc-consolidacao">${consolidacao}</div>
     <div class="doc-recibo">${recibo}</div>
-    <div class="page-break" style="page-break-before: always;"></div>
-    <div class="doc-cotacao">${cotacao1}</div>
-    <div class="page-break" style="page-break-before: always;"></div>
-    <div class="doc-cotacao">${cotacao2}</div>
-    <div class="page-break" style="page-break-before: always;"></div>
-    <div class="doc-cotacao">${cotacao3}</div>
+    ${quoteSections.join('\n    ')}
+</body>
+</html>`;
+};
+
+export const generateAllContractDocumentsHTML = (process: DocumentProcess) => {
+    const { allQuotes, contract } = extractDocumentData(process);
+
+    const extractBody = (html: string) => {
+        const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+        return bodyMatch ? bodyMatch[1] : html;
+    };
+
+    const sections: string[] = [];
+
+    // 1. Cotações (1, 2 e 3) - default portrait @page; only break between consecutive quotes
+    const quoteCount = Math.min(allQuotes.length, 3);
+    for (let i = 0; i < quoteCount; i++) {
+        const breakClass = i > 0 ? ' break-before-page' : '';
+        sections.push(`<div class="doc-cotacao${breakClass}">${extractBody(generateCotacaoHTML(process, i))}</div>`);
+    }
+
+    // 2. Ata da Assembleia - named ata_page automatically starts a fresh page (single A4 page)
+    sections.push(`<div class="doc-ata">${extractBody(generateAtaHTML(process))}</div>`);
+
+    // 3. Consolidação - named landscape_page automatically starts a fresh landscape page with 1.5cm margins
+    sections.push(`<div class="doc-consolidacao">${extractBody(generateConsolidacaoHTML(process))}</div>`);
+
+    // 4. Ordem de Compra - returns to default portrait @page (automatically starts a fresh page)
+    sections.push(`<div class="doc-ordem">${extractBody(generateOrdemHTML(process))}</div>`);
+
+    // 5. Contrato (Aditivo / Gás / Serviço) - named contract_page automatically starts a fresh page (no blank page!)
+    let contractHtml = '';
+    if (contract?.terms_json?.is_aditivo) {
+        contractHtml = generateAditivoHTML(process);
+    } else if (contract?.category === 'GÁS') {
+        contractHtml = generateContratoGasHTML(process);
+    } else {
+        contractHtml = generateContratoServicoHTML(process);
+    }
+    sections.push(`<div class="doc-contrato">${extractBody(contractHtml)}</div>`);
+
+    const isAditivo = Boolean(contract?.terms_json?.is_aditivo);
+
+    const globalCSS = `
+    @page { size: A4 portrait; margin: 1.4cm 1cm; }
+    @page ata_page { size: A4 portrait; margin: 2cm 2.2cm; }
+    @page landscape_page { size: 297mm 210mm; margin: 1.5cm; }
+    @page contract_page { size: A4 portrait; margin: 2.0cm 2.0cm 2.0cm 2.5cm; }
+
+    @media print {
+        body { padding: 0 !important; margin: 0 !important; }
+        .break-before-page { break-before: page; page-break-before: always; }
+        .doc-cotacao, .doc-ata, .doc-ordem, .doc-contrato {
+            padding: 0 !important;
+            margin: 0 !important;
+            max-width: none !important;
+            border: none !important;
+        }
+        .doc-consolidacao {
+            page: landscape_page;
+            width: 267mm !important;
+            max-width: none !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            border: none !important;
+        }
+        .doc-ata .print-container,
+        .doc-contrato .print-container {
+            padding: 0 !important;
+            width: 100% !important;
+            max-width: none !important;
+            margin: 0 !important;
+            min-height: 0 !important;
+            box-shadow: none !important;
+            border: none !important;
+        }
+    }
+
+    * { box-sizing: border-box; }
+    .doc-ata table, .doc-ordem table, .doc-consolidacao table, .doc-cotacao table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-bottom: -1px;
+        table-layout: fixed;
+    }
+    .doc-ata thead, .doc-ordem thead, .doc-consolidacao thead, .doc-cotacao thead {
+        display: table-header-group;
+    }
+    .doc-ata tr, .doc-ordem tr, .doc-consolidacao tr, .doc-cotacao tr {
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+    .doc-ata th, .doc-ata td,
+    .doc-ordem th, .doc-ordem td,
+    .doc-consolidacao th, .doc-consolidacao td,
+    .doc-cotacao th, .doc-cotacao td {
+        border: 1.5px solid black;
+        padding: 3px 6px;
+        word-wrap: break-word;
+        overflow: hidden;
+    }
+    .bg-gray { background-color: #f3f3f3; }
+    .text-center { text-align: center; }
+    .text-right { text-align: right; }
+    .uppercase { text-transform: uppercase; }
+    .font-bold { font-weight: bold; }
+
+    /* Cotacao */
+    .doc-cotacao { padding: 1.4cm 1cm; font-size: 9px; width: 100%; max-width: 210mm; margin: 0 auto; box-sizing: border-box; }
+    .doc-cotacao th, .doc-cotacao td { border-width: 1px; padding: 3px 6px; height: 18px; }
+
+    /* Ata */
+    .doc-ata { page: ata_page; padding: 2cm 2.2cm; font-size: 13px; width: 100%; max-width: 210mm; margin: 0 auto; box-sizing: border-box; }
+    .doc-ata .print-container { padding: 0; margin: 0; width: 100%; min-height: 0; }
+    .doc-ata .text-justified { text-align: justify; text-justify: inter-word; line-height: 1.65; }
+
+    /* Consolidacao - native A4 landscape with 267mm printable width (297mm - 30mm margins) and auto table layout */
+    .doc-consolidacao { page: landscape_page; width: 100%; max-width: 297mm; margin: 0 auto; padding: 1.5cm; font-size: 7.5px; box-sizing: border-box; }
+    .doc-consolidacao table { margin-bottom: 3px; table-layout: auto !important; width: 100%; }
+    .doc-consolidacao th, .doc-consolidacao td { padding: 2px 4px; overflow: visible; }
+    .doc-consolidacao .bloco-title { background: #eee; font-weight: bold; padding: 3px 5px; border: 1.5px solid black; border-bottom: none; }
+
+    /* Ordem */
+    .doc-ordem { padding: 1.4cm 1cm; font-size: 10px; width: 100%; max-width: 210mm; margin: 0 auto; box-sizing: border-box; }
+    .doc-ordem th, .doc-ordem td { height: 18px; }
+
+    /* Contrato */
+    .doc-contrato { page: contract_page; font-size: 11px; line-height: 1.5; -webkit-print-color-adjust: exact; }
+    .doc-contrato .print-container { width: 210mm; margin: 0 auto; padding: 1.5cm 2.5cm; }
+    .doc-contrato .text-justified { text-align: justify; text-justify: inter-word; }
+    .doc-contrato .text-justified p { margin-bottom: 8px; text-align: justify; text-justify: inter-word; }
+    .doc-contrato h1 { font-size: ${isAditivo ? '16px' : '14px'}; font-weight: 700; text-align: center; text-transform: uppercase; margin-bottom: ${isAditivo ? '30px' : '20px'}; }
+    .doc-contrato .clause { margin-top: 18px; font-weight: 700; text-transform: uppercase; ${isAditivo ? 'text-decoration: underline;' : 'border-bottom: 1px solid black;'} display: block; margin-bottom: 10px; font-size: 11px; break-after: avoid; page-break-after: avoid; }
+    .doc-contrato .clause-block { break-inside: avoid; page-break-inside: avoid; margin-bottom: 14px; }
+    .doc-contrato .header-box { border-bottom: 1.5px solid black; padding-bottom: 10px; margin-bottom: 20px; text-align: center; }
+    `;
+
+    return `<!DOCTYPE html>
+<html lang="pt-BR">
+${getDocumentBaseCSS(globalCSS, false, '1.4cm 1cm', true)}
+<body class="bg-white text-black">
+${sections.join('\n')}
 </body>
 </html>`;
 };

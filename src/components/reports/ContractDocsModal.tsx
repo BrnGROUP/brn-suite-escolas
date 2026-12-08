@@ -3,7 +3,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { User, Supplier } from '../../types';
 import { useToast } from '../../context/ToastContext';
 import { useFileUpload } from '../../hooks/useFileUpload';
-import { formatCurrency, formatCNPJ, printDocument, getContractPrintTitle } from '../../lib/printUtils';
+import { formatCurrency, formatCNPJ, printDocument, getDocumentPrintTitle } from '../../lib/printUtils';
 import { 
   generateAtaHTML, 
   generateConsolidacaoHTML, 
@@ -11,7 +11,8 @@ import {
   generateCotacaoHTML,
   generateContratoServicoHTML,
   generateContratoGasHTML,
-  generateAditivoHTML
+  generateAditivoHTML,
+  generateAllContractDocumentsHTML
 } from '../../lib/documentTemplates';
 
 interface ContractDocsModalProps {
@@ -442,9 +443,11 @@ export const ContractDocsModal: React.FC<ContractDocsModalProps> = ({
         } else {
           html = generateContratoServicoHTML(pseudoProcess);
         }
+      } else if (type === 'todos') {
+        html = generateAllContractDocumentsHTML(pseudoProcess);
       }
 
-      const printTitle = type === 'contrato' ? getContractPrintTitle(pseudoProcess) : undefined;
+      const printTitle = getDocumentPrintTitle(pseudoProcess, type, { isContract: true });
       printDocument(html, printTitle);
     } catch (error: any) {
       addToast('Erro ao gerar documento: ' + error.message, 'error');
@@ -723,6 +726,19 @@ export const ContractDocsModal: React.FC<ContractDocsModalProps> = ({
                   <span className="text-[8px] font-black uppercase tracking-wider">Cotação Concorrente 2</span>
                 </button>
               </div>
+              <button
+                type="button"
+                onClick={() => handlePrintDoc('todos')}
+                className="w-full py-3.5 px-5 bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/25 hover:border-cyan-400/50 text-cyan-400 rounded-2xl transition-all flex flex-col sm:flex-row items-center justify-center gap-1.5 sm:gap-3"
+              >
+                <span className="flex items-center gap-2 text-xs font-black uppercase tracking-widest">
+                  <span className="material-symbols-outlined text-lg">print</span>
+                  Imprimir Todos de Uma Vez
+                </span>
+                <span className="text-[9px] font-bold uppercase tracking-wider text-cyan-300/70">
+                  Cotações (1, 2 e 3) • Ata • Consolidação • Ordem • Contrato
+                </span>
+              </button>
             </section>
 
             {/* 4. Anexos de Certidões e CNPJ (File Attachments) */}
