@@ -170,6 +170,10 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" />
     
     <style>
+        * {
+            box-sizing: border-box;
+        }
+
         body { 
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; 
             background-color: #f8fafc;
@@ -186,15 +190,28 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
 
         .print-container {
             background-color: #ffffff;
+            width: 100%;
             max-width: 210mm;
             margin: 2rem auto;
-            padding: 3rem;
+            padding: 2.5rem;
             box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.05), 0 2px 30px -4px rgba(0, 0, 0, 0.05);
             border: 1px solid #e2e8f0;
             border-radius: 24px;
             min-height: 297mm;
             position: relative;
             box-sizing: border-box;
+        }
+
+        .report-table {
+            width: 100%;
+            table-layout: fixed;
+            border-collapse: collapse;
+        }
+
+        .report-table th,
+        .report-table td {
+            overflow-wrap: break-word;
+            word-break: break-word;
         }
         
         @media print {
@@ -246,6 +263,7 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
         .flex { display: flex; }
         .flex-col { flex-direction: column; }
         .flex-row { flex-direction: row; }
+        .flex-wrap { flex-wrap: wrap; }
         .justify-between { justify-content: space-between; }
         .justify-center { justify-content: center; }
         .justify-end { justify-content: flex-end; }
@@ -253,14 +271,20 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
         .items-end { align-items: flex-end; }
         .items-start { align-items: flex-start; }
         .inline-flex { display: inline-flex; }
+        .block { display: block; }
         .flex-shrink-0 { flex-shrink: 0; }
         .flex-1 { flex: 1 1 0%; }
+        .min-w-0 { min-width: 0; }
+        .overflow-hidden { overflow: hidden; }
+        .break-words { overflow-wrap: break-word; word-break: break-word; }
         
         .gap-1 { gap: 0.25rem; }
+        .gap-1\\.5 { gap: 0.375rem; }
         .gap-2 { gap: 0.5rem; }
         .gap-3 { gap: 0.75rem; }
         .gap-4 { gap: 1rem; }
         .gap-6 { gap: 1.5rem; }
+        .gap-10 { gap: 2.5rem; }
         
         .grid { display: grid; }
         .grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -319,19 +343,23 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
         .pl-4 { padding-left: 1rem; }
         .pr-4 { padding-right: 1rem; }
         
+        .p-3 { padding: 0.75rem; }
         .p-4 { padding: 1rem; }
         .p-6 { padding: 1.5rem; }
         .p-12 { padding: 3rem; }
         .py-1 { padding-top: 0.25rem; padding-bottom: 0.25rem; }
         .py-2 { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+        .py-3 { padding-top: 0.75rem; padding-bottom: 0.75rem; }
         .py-4 { padding-top: 1rem; padding-bottom: 1rem; }
         .py-5 { padding-top: 1.25rem; padding-bottom: 1.25rem; }
         .px-3 { padding-left: 0.75rem; padding-right: 0.75rem; }
         .px-4 { padding-left: 1rem; padding-right: 1rem; }
         .px-6 { padding-left: 1.5rem; padding-right: 1.5rem; }
+        .px-8 { padding-left: 2rem; padding-right: 2rem; }
         .pb-2 { padding-bottom: 0.5rem; }
         .pb-6 { padding-bottom: 1.5rem; }
         .pb-20 { padding-bottom: 5rem; }
+        .pt-4 { padding-top: 1rem; }
         .pt-10 { padding-top: 2.5rem; }
         
         .border-b { border-bottom: 1px solid #e2e8f0; }
@@ -364,7 +392,10 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
         .text-slate-600 { color: #475569; }
         .text-orange-600 { color: #ea580c; }
         .text-blue-600 { color: #2563eb; }
+        .text-primary { color: #137fec; }
         .text-red-600 { color: #dc2626; }
+        .text-slate-700 { color: #334155; }
+        .text-slate-900 { color: #0f172a; }
         
         .rounded-lg { border-radius: 0.5rem; }
         .rounded-xl { border-radius: 0.75rem; }
@@ -411,6 +442,9 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
         .break-all { word-break: break-all; }
         .font-mono { font-family: monospace; }
         
+        .space-y-1 > * + * { margin-top: 0.25rem; }
+        .space-y-2 > * + * { margin-top: 0.5rem; }
+        .space-y-3 > * + * { margin-top: 0.75rem; }
         .space-y-4 > * + * { margin-top: 1rem; }
         .space-y-12 > * + * { margin-top: 3rem; }
         .divide-y > * + * { border-top: 1px solid #f1f5f9; }
@@ -434,7 +468,7 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
     </style>
 </head>
 <body class="p-4 md:p-12">
-    <div class="print-container bg-white max-w-[210mm] mx-auto p-12 shadow-[0_0_50px_rgba(0,0,0,0.05)] border border-slate-100 min-h-[297mm] relative overflow-hidden">
+    <div class="print-container bg-white max-w-[210mm] mx-auto shadow-[0_0_50px_rgba(0,0,0,0.05)] border border-slate-100 min-h-[297mm] relative overflow-hidden">
         
         <div class="absolute top-0 right-0 w-64 h-64 bg-slate-50 rounded-full -mr-32 -mt-32 z-0 opacity-50"></div>
 
@@ -559,14 +593,14 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
         const schoolBalance = school.previousBalance + school.credits - school.debits;
         return `
             <div class="mb-12 ${schoolIdx > 0 ? 'page-break mt-12' : ''}">
-                <div class="flex items-center justify-between mb-8 no-break bg-slate-50/50 p-6 rounded-[2rem] border border-slate-100">
-                    <div class="flex items-center gap-4">
+                <div class="flex items-center justify-between gap-4 mb-8 no-break bg-slate-50/50 p-6 rounded-[2rem] border border-slate-100">
+                    <div class="flex items-center gap-4 min-w-0">
                         <div class="w-14 h-14 bg-slate-900 rounded-2xl flex items-center justify-center text-white font-black text-2xl shadow-lg ring-4 ring-slate-100 uppercase flex-shrink-0">
                             ${school.name.charAt(0)}
                         </div>
-                        <div>
-                            <h2 class="text-lg font-black text-slate-900 uppercase tracking-tighter">${(school.conselho_escolar || `CONSELHO ESCOLAR DA ESCOLA ESTADUAL ${school.name}`).toUpperCase()}</h2>
-                            <div class="flex gap-3 mt-1">
+                        <div class="min-w-0">
+                            <h2 class="text-lg font-black text-slate-900 uppercase tracking-tighter break-words">${(school.conselho_escolar || `CONSELHO ESCOLAR DA ESCOLA ESTADUAL ${school.name}`).toUpperCase()}</h2>
+                            <div class="flex gap-3 mt-1 flex-wrap">
                                 <span class="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Unidade Executora</span>
                                 <div class="w-1 h-1 rounded-full bg-slate-300 mt-1.5"></div>
                                 <span class="text-[9px] font-bold text-slate-400 uppercase tracking-widest">${Object.keys(school.programs).length} Programas Ativos</span>
@@ -600,30 +634,44 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
                                 </div>
                             </div>
                             
-                            <div class="bg-white border border-slate-100 rounded-[1.5rem] overflow-hidden shadow-sm">
-                                <table class="w-full text-left text-[11px] border-collapse">
+                            <div class="w-full bg-white border border-slate-100 rounded-[1.5rem] overflow-hidden shadow-sm">
+                                <table class="report-table w-full text-left text-[11px] border-collapse">
+                                    <colgroup>
+                                        ${isLivroCaixa ? `
+                                            <col style="width: 13%;" />
+                                            <col style="width: 39%;" />
+                                            <col style="width: 16%;" />
+                                            <col style="width: 16%;" />
+                                            <col style="width: 16%;" />
+                                        ` : `
+                                            <col style="width: 13%;" />
+                                            <col style="width: 55%;" />
+                                            <col style="width: 14%;" />
+                                            <col style="width: 18%;" />
+                                        `}
+                                    </colgroup>
                                     <thead>
                                         <tr class="bg-slate-50/50 text-slate-400 uppercase font-black text-[9px] tracking-[0.15em] border-b border-slate-100">
-                                            <th class="px-6 py-4">Data</th>
-                                            <th class="px-4 py-4">${isLivroCaixa ? 'Histórico / Documento' : 'Ficha / Fornecedor / Rubrica'}</th>
+                                            <th class="px-3 py-4">Data</th>
+                                            <th class="px-3 py-4">${isLivroCaixa ? 'Histórico / Documento' : 'Ficha / Fornecedor / Rubrica'}</th>
                                             ${isLivroCaixa ? `
-                                                <th class="px-4 py-4 text-right">Entradas</th>
-                                                <th class="px-4 py-4 text-right">Saídas</th>
-                                                <th class="px-6 py-4 text-right">Saldo</th>
+                                                <th class="px-3 py-4 text-right">Entradas</th>
+                                                <th class="px-3 py-4 text-right">Saídas</th>
+                                                <th class="px-3 py-4 text-right">Saldo</th>
                                             ` : `
-                                                <th class="px-4 py-4">Natureza</th>
-                                                <th class="px-6 py-4 text-right">Valor</th>
+                                                <th class="px-3 py-4">Natureza</th>
+                                                <th class="px-3 py-4 text-right">Valor</th>
                                             `}
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-slate-50">
                                         ${isLivroCaixa ? `
                                             <tr class="bg-slate-50/20 italic">
-                                                <td class="px-6 py-4 text-slate-400 font-bold">-</td>
-                                                <td class="px-4 py-4 font-black text-slate-600">SALDO ANTERIOR / REPROGRAMADO</td>
-                                                <td class="px-4 py-4 text-right">-</td>
-                                                <td class="px-4 py-4 text-right">-</td>
-                                                <td class="px-6 py-4 text-right font-black text-slate-900">${formatCurrency(progData.previousBalance)}</td>
+                                                <td class="px-3 py-4 text-slate-400 font-bold">-</td>
+                                                <td class="px-3 py-4 font-black text-slate-600">SALDO ANTERIOR / REPROGRAMADO</td>
+                                                <td class="px-3 py-4 text-right">-</td>
+                                                <td class="px-3 py-4 text-right">-</td>
+                                                <td class="px-3 py-4 text-right font-black text-slate-900 whitespace-nowrap">${formatCurrency(progData.previousBalance)}</td>
                                             </tr>
                                         ` : ''}
                                         ${sortedEntries.map(e => {
@@ -637,15 +685,15 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
 
                 return `
                                             <tr class="hover:bg-slate-50/30 transition-colors">
-                                                <td class="px-6 py-5 font-bold text-slate-400 whitespace-nowrap">${new Date(displayDate).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</td>
-                                                <td class="px-4 py-5">
-                                                    <div class="flex items-center gap-2">
+                                                <td class="px-3 py-4 font-bold text-slate-400 whitespace-nowrap">${new Date(displayDate).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</td>
+                                                <td class="px-3 py-4 min-w-0">
+                                                    <div class="flex items-center gap-2 flex-wrap">
                                                         ${options.showStatusBadges ? `
-                                                            <span class="badge ${(e.is_reconciled || e.status === 'Conciliado' || e.status === 'CONCILIADO') ? 'bg-emerald-50 text-emerald-600' : 'bg-yellow-50 text-yellow-600'}">
+                                                            <span class="badge flex-shrink-0 ${(e.is_reconciled || e.status === 'Conciliado' || e.status === 'CONCILIADO') ? 'bg-emerald-50 text-emerald-600' : 'bg-yellow-50 text-yellow-600'}">
                                                                 ${(e.is_reconciled || e.status === 'Conciliado' || e.status === 'CONCILIADO') ? 'CONCIL' : 'PEND'}
                                                             </span>
                                                         ` : ''}
-                                                        <span class="font-black text-slate-900 uppercase text-[11px] tracking-tight">${e.description}</span>
+                                                        <span class="font-black text-slate-900 uppercase text-[11px] tracking-tight break-words">${e.description}</span>
                                                     </div>
                                                     <div class="mt-1 flex gap-2 flex-wrap items-center">
                                                         <span class="text-[9px] text-slate-400 font-bold uppercase italic">${e.supplier || 'Geral'}</span>
@@ -666,20 +714,20 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
                                                     </div>
                                                 </td>
                                                 ${isLivroCaixa ? `
-                                                    <td class="px-4 py-5 text-right font-black ${e.type === 'Entrada' ? (rawVal < 0 ? 'text-red-600' : 'text-emerald-600') : 'text-slate-300'} whitespace-nowrap">
+                                                    <td class="px-3 py-4 text-right font-black ${e.type === 'Entrada' ? (rawVal < 0 ? 'text-red-600' : 'text-emerald-600') : 'text-slate-300'} whitespace-nowrap">
                                                         ${e.type === 'Entrada' ? formatCurrency(rawVal) : '<span class="opacity-20">-</span>'}
                                                     </td>
-                                                    <td class="px-4 py-5 text-right font-black ${e.type === 'Saída' ? 'text-red-600' : 'text-slate-300'} whitespace-nowrap">
+                                                    <td class="px-3 py-4 text-right font-black ${e.type === 'Saída' ? 'text-red-600' : 'text-slate-300'} whitespace-nowrap">
                                                         ${e.type === 'Saída' ? formatCurrency(val) : '<span class="opacity-20">-</span>'}
                                                     </td>
-                                                    <td class="px-6 py-5 text-right font-black text-slate-900 underline decoration-slate-200 decoration-2 underline-offset-4 whitespace-nowrap">
+                                                    <td class="px-3 py-4 text-right font-black text-slate-900 underline decoration-slate-200 decoration-2 underline-offset-4 whitespace-nowrap">
                                                         ${formatCurrency(currentRollingBalance)}
                                                     </td>
                                                 ` : `
-                                                    <td class="px-4 py-5 font-bold uppercase text-[9px] tracking-widest">
+                                                    <td class="px-3 py-4 font-bold uppercase text-[9px] tracking-widest">
                                                         <span class="${e.nature === 'Capital' ? 'text-orange-600' : 'text-blue-600'}">${e.nature}</span>
                                                     </td>
-                                                    <td class="px-6 py-5 text-right font-black ${(rawVal < 0 || e.type === 'Saída') ? 'text-red-600 bg-red-50/20' : 'text-emerald-600'} whitespace-nowrap">
+                                                    <td class="px-3 py-4 text-right font-black ${(rawVal < 0 || e.type === 'Saída') ? 'text-red-600 bg-red-50/20' : 'text-emerald-600'} whitespace-nowrap">
                                                         <div class="flex items-center justify-end gap-1">
                                                             <span class="text-[10px] opacity-70 mb-0.5">${(rawVal < 0 || e.type === 'Saída') ? '-' : '+'}</span>
                                                             <span>${formatCurrency(val)}</span>

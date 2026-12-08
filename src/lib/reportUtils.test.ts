@@ -249,5 +249,21 @@ describe('generateRelatorioGerencialHTML', () => {
     expect(indexTarde).toBeGreaterThan(-1);
     expect(indexCedo).toBeLessThan(indexTarde);
   });
+
+  it('should include fixed table layout, colgroup, flex-wrap and overflow-hidden CSS in Livro Caixa report to prevent horizontal overflow', async () => {
+    const html = await generateRelatorioGerencialHTML(
+      sampleEntries,
+      {},
+      {},
+      sampleReprogrammed,
+      { ...defaultOptions, reportMode: 'livro_caixa' }
+    );
+
+    expect(html).toContain('table-layout: fixed;');
+    expect(html).toContain('.overflow-hidden { overflow: hidden; }');
+    expect(html).toContain('.flex-wrap { flex-wrap: wrap; }');
+    expect(html).toContain('<colgroup>');
+    expect(html).toContain('class="report-table w-full');
+  });
 });
 
