@@ -1,6 +1,6 @@
 
 import React, { useMemo, useState } from 'react';
-import { supabase } from '../lib/supabaseClient';
+import { supabase, fetchAllRows } from '../lib/supabaseClient';
 import { generateRelatorioGerencialHTML, generateLivroTomboHTML, generateLivroTomboCSV } from '../lib/reportUtils';
 import { TransactionStatus, User, UserRole } from '../types';
 import { usePermissions, useAccessibleSchools } from '../hooks/usePermissions';
@@ -76,11 +76,10 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
         () => filterOperationalSchools(accessibleSchools),
         [accessibleSchools]
     );
-    const filterableSchools = useMemo(() => {
-        const dropdownFilter: SchoolStatusFilter =
-            filters.schoolStatus === 'ativa' ? 'operacional' : filters.schoolStatus;
-        return filterSchoolsByStatus(accessibleSchools, dropdownFilter);
-    }, [accessibleSchools, filters.schoolStatus]);
+    const filterableSchools = useMemo(
+        () => filterSchoolsByStatus(accessibleSchools, filters.schoolStatus),
+        [accessibleSchools, filters.schoolStatus]
+    );
 
     const { addToast } = useToast();
 
@@ -199,22 +198,25 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
             );
 
             if (filtersChanged) {
-                // Fetch specific data for report to avoid affecting main list UI
-                let query = supabase
-                    .from('financial_entries')
-                    .select('*, schools(name, inep), programs(name), rubrics(name), suppliers(name)')
-                    .order('date', { ascending: true });
+                // Fetch specific data for report (paginated past 1000-row limit) to avoid affecting main list UI
+                const data = await fetchAllRows((from, to) => {
+                    let query = supabase
+                        .from('financial_entries')
+                        .select('*, schools(name, inep), programs(name), rubrics(name), suppliers(name)')
+                        .order('date', { ascending: true })
+                        .order('id', { ascending: true })
+                        .range(from, to);
 
-                if (options.filterSchool) query = query.eq('school_id', options.filterSchool);
-                if (options.filterProgram) query = query.eq('program_id', options.filterProgram);
-                if (options.filterStartDate) query = query.gte('date', options.filterStartDate);
-                if (options.filterEndDate) query = query.lte('date', options.filterEndDate);
+                    if (options.filterSchool) query = query.eq('school_id', options.filterSchool);
+                    if (options.filterProgram) query = query.eq('program_id', options.filterProgram);
+                    if (options.filterStartDate) query = query.gte('date', options.filterStartDate);
+                    if (options.filterEndDate) query = query.lte('date', options.filterEndDate);
 
-                const { data, error } = await query;
-                if (error) throw error;
+                    return query;
+                });
 
                 // Format for consistency and enforce school status scope
-                exportEntries = (data || [])
+                exportEntries = data
                     .filter((e: any) => accessibleSchools.length === 0 || exportIncludedIds.has(e.school_id))
                     .map(e => ({
                         ...e,

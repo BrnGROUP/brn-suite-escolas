@@ -29,7 +29,6 @@ const FilterBar: React.FC<FilterBarProps> = ({
     auxData,
     onPrintReport
 }) => {
-    const [schoolSearch, setSchoolSearch] = React.useState('');
     const [supplierSearch, setSupplierSearch] = React.useState('');
     const [selectedPeriod, setSelectedPeriod] = React.useState('');
 
@@ -45,19 +44,9 @@ const FilterBar: React.FC<FilterBarProps> = ({
             nature: '',
             search: ''
         });
-        setSchoolSearch('');
         setSupplierSearch('');
         setSelectedPeriod('');
     };
-
-    const filteredSchools = React.useMemo(() => {
-        if (!schoolSearch) return auxData.schools;
-        const s = schoolSearch.toLowerCase().trim();
-        return auxData.schools.filter((school: any) =>
-            school.id === filters.school ||
-            school.name.toLowerCase().includes(s)
-        );
-    }, [auxData.schools, schoolSearch, filters.school]);
 
     const filteredSuppliers = React.useMemo(() => {
         if (!supplierSearch) return auxData.suppliers;
@@ -174,27 +163,18 @@ const FilterBar: React.FC<FilterBarProps> = ({
                             ))}
                         </select>
                     </div>
-                    <div className="flex flex-col gap-2 relative">
-                        <div className="flex justify-between items-end px-1">
-                            <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Unidade Escolar</label>
-                            <div className="relative w-32">
-                                <input
-                                    type="text"
-                                    placeholder="Buscar..."
-                                    value={schoolSearch}
-                                    onChange={e => setSchoolSearch(e.target.value)}
-                                    className="w-full bg-[#1c2936]/50 border border-white/5 rounded-lg h-6 px-2 pl-6 text-[10px] text-white outline-none focus:border-primary transition-colors placeholder:text-slate-600"
-                                />
-                                <span className="material-symbols-outlined absolute left-1.5 top-1 text-[12px] text-slate-500">search</span>
-                            </div>
-                        </div>
-                        <select title="Filtrar por Unidade Escolar" aria-label="Filtrar por Unidade Escolar"
+                    <div className="flex flex-col gap-2">
+                        <label htmlFor="entries_school_filter" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Escola</label>
+                        <select
+                            id="entries_school_filter"
+                            title="Filtrar por Escola"
+                            aria-label="Filtrar por Escola"
                             value={filters.school}
                             onChange={e => setFilters({ ...filters, school: e.target.value })}
                             className="w-full bg-[#1c2936] text-white text-xs h-10 px-3 rounded-xl border border-white/10 outline-none focus:border-primary"
                         >
-                            <option value="">Todas as Escolas</option>
-                            {filteredSchools.map((s: any, i: number) => {
+                            <option value="">Todas as Escolas ({SCHOOL_STATUS_FILTER_OPTIONS.find(o => o.value === (filters.schoolStatus || 'ativa'))?.label})</option>
+                            {auxData.schools.map((s: any, i: number) => {
                                 const st = getSchoolStatus(s);
                                 const suffix = st === 'isolada' ? ' [Isolada]' : st === 'inativa' ? ' [Inativa]' : '';
                                 return <option key={s.id || `school-${i}`} value={s.id}>{s.name}{suffix}</option>;

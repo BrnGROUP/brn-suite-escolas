@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { supabase } from '../lib/supabaseClient';
+import { supabase, fetchAllRows } from '../lib/supabaseClient';
 import { User, UserRole, TransactionStatus } from '../types';
 import { useToast } from '../context/ToastContext';
 import { calculateFinancialStats } from '../lib/financialCalculations';
@@ -59,39 +59,68 @@ export const useDashboard = (user: User) => {
     });
 
     // 3. Raw Data for Calculations (Entries, Processes, Reprogrammed, Uploads)
-    // We fetch broadly based on role, then filter in memory for quick dashboard interactions
+    // We fetch broadly based on role (paginating past PostgREST's 1000-row cap), then filter in memory
     const { data: rawData = { entries: [], processes: [], reprogrammed: [], uploads: [] }, isLoading } = useQuery({
         queryKey: ['dashboard_data', user.id, user.role, user.schoolId, user.assignedSchools],
         queryFn: async () => {
-            // Base queries
-            let entriesQ = supabase.from('financial_entries').select('*');
-            let processesQ = supabase.from('accountability_processes').select('financial_entry_id');
-            let reprogQ = supabase.from('reprogrammed_balances').select('*');
-            let uploadsQ = supabase.from('bank_statement_uploads').select('*');
+            const isRestrictedSingle =
+                user.role !== UserRole.ADMIN &&
+                user.role !== UserRole.OPERADOR &&
+                (user.role === UserRole.DIRETOR || user.role === UserRole.CLIENTE);
+            const isRestrictedGee =
+                user.role !== UserRole.ADMIN &&
+                user.role !== UserRole.OPERADOR &&
+                user.role === UserRole.TECNICO_GEE;
 
-            // Apply Role Restrictions
-            if (user.role !== UserRole.ADMIN && user.role !== UserRole.OPERADOR) {
-                if (user.role === UserRole.DIRETOR || user.role === UserRole.CLIENTE) {
-                    const sid = user.schoolId || '';
-                    entriesQ = entriesQ.eq('school_id', sid);
-                    processesQ = processesQ.eq('school_id', sid);
-                    reprogQ = reprogQ.eq('school_id', sid);
-                    uploadsQ = uploadsQ.eq('school_id', sid);
-                } else if (user.role === UserRole.TECNICO_GEE) {
-                    const sids = user.assignedSchools || [];
-                    if (sids.length > 0) {
-                        entriesQ = entriesQ.in('school_id', sids);
-                        processesQ = processesQ.in('school_id', sids);
-                        reprogQ = reprogQ.in('school_id', sids);
-                        uploadsQ = uploadsQ.in('school_id', sids);
-                    } else {
-                        // Assigned user with no schools
-                        return { entries: [], processes: [], reprogrammed: [], uploads: [] };
-                    }
-                }
+            if (isRestrictedGee && (!user.assignedSchools || user.assignedSchools.length === 0)) {
+                return { entries: [], processes: [], reprogrammed: [], uploads: [] };
             }
 
-            const [e, p, r, u] = await Promise.all([entriesQ, processesQ, reprogQ, uploadsQ]);
+            const applyRoleFilter = (q: any) => {
+                if (isRestrictedSingle) return q.eq('school_id', user.schoolId || '');
+                if (isRestrictedGee) return q.in('school_id', user.assignedSchools || []);
+                return q;
+            };
+
+            const [entries, processes, reprogrammed, uploads] = await Promise.all([
+                fetchAllRows((from, to) =>
+                    applyRoleFilter(
+                        supabase
+                            .from('financial_entries')
+                            .select('*')
+                            .order('date', { ascending: false })
+                            .order('id', { ascending: true })
+                            .range(from, to)
+                    )
+                ),
+                fetchAllRows((from, to) =>
+                    applyRoleFilter(
+                        supabase
+                            .from('accountability_processes')
+                            .select('financial_entry_id')
+                            .order('id', { ascending: true })
+                            .range(from, to)
+                    )
+                ),
+                fetchAllRows((from, to) =>
+                    applyRoleFilter(
+                        supabase
+                            .from('reprogrammed_balances')
+                            .select('*')
+                            .order('id', { ascending: true })
+                            .range(from, to)
+                    )
+                ),
+                fetchAllRows((from, to) =>
+                    applyRoleFilter(
+                        supabase
+                            .from('bank_statement_uploads')
+                            .select('*')
+                            .order('id', { ascending: true })
+                            .range(from, to)
+                    )
+                )
+            ]);
 
             // Check for monthly reminders trigger (Admin side effect)
             if (user.role === UserRole.ADMIN) {
@@ -102,10 +131,10 @@ export const useDashboard = (user: User) => {
             }
 
             return {
-                entries: e.data || [],
-                processes: p.data || [],
-                reprogrammed: r.data || [],
-                uploads: u.data || []
+                entries,
+                processes,
+                reprogrammed,
+                uploads
             };
         },
         staleTime: 1000 * 60 * 5 // 5 minutes

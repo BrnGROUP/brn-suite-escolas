@@ -89,11 +89,10 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
     () => filterOperationalSchools(accessibleSchools),
     [accessibleSchools]
   );
-  const filterableSchools = useMemo(() => {
-    const dropdownFilter: SchoolStatusFilter =
-      filters.schoolStatus === 'ativa' ? 'operacional' : filters.schoolStatus;
-    return filterSchoolsByStatus(accessibleSchools, dropdownFilter);
-  }, [accessibleSchools, filters.schoolStatus]);
+  const filterableSchools = useMemo(
+    () => filterSchoolsByStatus(accessibleSchools, filters.schoolStatus),
+    [accessibleSchools, filters.schoolStatus]
+  );
 
   const handlePrint = (process: AccountabilityProcess, type: string) => {
     try {
@@ -584,7 +583,7 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
                 onChange={(e) => setFilters({ ...filters, schoolId: e.target.value })}
                 className="w-full h-11 bg-black/40 border border-white/10 rounded-xl px-4 text-xs text-white outline-none focus:border-primary transition-all"
             >
-                <option value="">Todas as Escolas</option>
+                <option value="">Todas as Escolas ({SCHOOL_STATUS_FILTER_OPTIONS.find(o => o.value === filters.schoolStatus)?.label})</option>
                 {filterableSchools.map(s => {
                     const st = getSchoolStatus(s);
                     const suffix = st === 'isolada' ? ' [Isolada]' : st === 'inativa' ? ' [Inativa]' : '';

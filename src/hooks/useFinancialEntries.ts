@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { supabase } from '../lib/supabaseClient';
+import { supabase, fetchAllRows } from '../lib/supabaseClient';
 import { TransactionStatus, TransactionNature, User, UserRole } from '../types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { calculateFinancialStats, filterReprogrammedBalances } from '../lib/financialCalculations';
@@ -57,75 +57,88 @@ export function useFinancialEntries(user: User, filters: any = {}) {
     // Query for Reprogrammed Balances
     const { data: reprogrammedBalances = [] } = useQuery({
         queryKey: ['reprogrammed_balances'],
-        queryFn: async () => {
-            const { data, error } = await supabase.from('reprogrammed_balances').select(`
-                *, schools(name), programs(name), rubrics(name)
-            `).order('period', { ascending: false });
-            if (error) throw error;
-            return data || [];
-        }
+        queryFn: async () =>
+            fetchAllRows((from, to) =>
+                supabase
+                    .from('reprogrammed_balances')
+                    .select('*, schools(name), programs(name), rubrics(name)')
+                    .order('period', { ascending: false })
+                    .order('id', { ascending: true })
+                    .range(from, to)
+            )
     });
 
-    // Main Query for Financial Entries
+    // Main Query for Financial Entries (paginated to prevent Supabase 1000-row truncation)
     const { data: allEntries = [], isLoading: loading, refetch: refreshQuery } = useQuery({
         queryKey: ['financial_entries', user.id, { ...filters, search: undefined, schoolStatus: undefined }],
         queryFn: async () => {
-            let q = supabase.from('financial_entries').select(`
-                *, 
-                schools(name, inep), 
-                programs(name), 
-                rubrics(name), 
-                suppliers(name),
-                bank_accounts(agency, account_number),
-                payment_methods(name)
-            `).order('date', { ascending: false });
+            if (
+                user.role !== UserRole.ADMIN &&
+                user.role !== UserRole.OPERADOR &&
+                user.role === UserRole.TECNICO_GEE &&
+                (!user.assignedSchools || user.assignedSchools.length === 0)
+            ) {
+                return [];
+            }
 
-            // Role-based security filters
-            if (user.role !== UserRole.ADMIN && user.role !== UserRole.OPERADOR) {
-                if (user.role === UserRole.DIRETOR || user.role === UserRole.CLIENTE) {
-                    q = q.eq('school_id', user.schoolId);
-                } else if (user.role === UserRole.TECNICO_GEE) {
-                    if (user.assignedSchools && user.assignedSchools.length > 0) {
-                        q = q.in('school_id', user.assignedSchools);
-                    } else {
-                        return [];
+            const data = await fetchAllRows((from, to) => {
+                let q = supabase
+                    .from('financial_entries')
+                    .select(`
+                        *, 
+                        schools(name, inep), 
+                        programs(name), 
+                        rubrics(name), 
+                        suppliers(name),
+                        bank_accounts(agency, account_number),
+                        payment_methods(name)
+                    `)
+                    .order('date', { ascending: false })
+                    .order('id', { ascending: true })
+                    .range(from, to);
+
+                // Role-based security filters
+                if (user.role !== UserRole.ADMIN && user.role !== UserRole.OPERADOR) {
+                    if (user.role === UserRole.DIRETOR || user.role === UserRole.CLIENTE) {
+                        q = q.eq('school_id', user.schoolId);
+                    } else if (user.role === UserRole.TECNICO_GEE) {
+                        q = q.in('school_id', user.assignedSchools || []);
                     }
                 }
-            }
 
-            // UI Filter logic
-            if (filters.school) q = q.eq('school_id', filters.school);
-            if (filters.program) q = q.eq('program_id', filters.program);
-            if (filters.rubric) {
-                if (filters.rubric === 'none') {
-                    q = q.is('rubric_id', null);
-                } else {
-                    q = q.eq('rubric_id', filters.rubric);
+                // UI Filter logic
+                if (filters.school) q = q.eq('school_id', filters.school);
+                if (filters.program) q = q.eq('program_id', filters.program);
+                if (filters.rubric) {
+                    if (filters.rubric === 'none') {
+                        q = q.is('rubric_id', null);
+                    } else {
+                        q = q.eq('rubric_id', filters.rubric);
+                    }
                 }
-            }
-            if (filters.supplier) q = q.eq('supplier_id', filters.supplier);
-            if (filters.startDate) q = q.gte('date', filters.startDate);
-            if (filters.endDate) q = q.lte('date', filters.endDate);
-            if (filters.nature) q = q.eq('nature', filters.nature);
+                if (filters.supplier) q = q.eq('supplier_id', filters.supplier);
+                if (filters.startDate) q = q.gte('date', filters.startDate);
+                if (filters.endDate) q = q.lte('date', filters.endDate);
+                if (filters.nature) q = q.eq('nature', filters.nature);
 
-            if (filters.quick === 'pending') q = q.eq('status', TransactionStatus.PENDENTE);
-            if (filters.quick === 'paid') q = q.eq('status', TransactionStatus.PAGO);
-            if (filters.quick === 'repasses') q = q.eq('category', 'Repasse / Crédito');
-            if (filters.quick === 'tarifas') q = q.eq('category', 'Tarifa Bancária');
-            if (filters.quick === 'rendimentos') q = q.eq('category', 'Rendimento de Aplicação');
-            if (filters.quick === 'entradas') q = q.eq('type', 'Entrada');
-            if (filters.quick === 'saidas') q = q.eq('type', 'Saída');
-            if (filters.quick === 'prestacao_contas' || filters.quick === 'missing_info') {
-                q = q.eq('type', 'Saída')
-                    .neq('category', 'Tarifa Bancária')
-                    .neq('category', 'Aplicação Financeira')
-                    .neq('category', 'Impostos / Tributos');
-            }
+                if (filters.quick === 'pending') q = q.eq('status', TransactionStatus.PENDENTE);
+                if (filters.quick === 'paid') q = q.eq('status', TransactionStatus.PAGO);
+                if (filters.quick === 'repasses') q = q.eq('category', 'Repasse / Crédito');
+                if (filters.quick === 'tarifas') q = q.eq('category', 'Tarifa Bancária');
+                if (filters.quick === 'rendimentos') q = q.eq('category', 'Rendimento de Aplicação');
+                if (filters.quick === 'entradas') q = q.eq('type', 'Entrada');
+                if (filters.quick === 'saidas') q = q.eq('type', 'Saída');
+                if (filters.quick === 'prestacao_contas' || filters.quick === 'missing_info') {
+                    q = q.eq('type', 'Saída')
+                        .neq('category', 'Tarifa Bancária')
+                        .neq('category', 'Aplicação Financeira')
+                        .neq('category', 'Impostos / Tributos');
+                }
 
-            const { data, error } = await q;
-            if (error) throw error;
+                return q;
+            });
 
-            return (data || []).map((i: any) => {
+            return data.map((i: any) => {
                 const ba = Array.isArray(i.bank_accounts) ? i.bank_accounts[0] : i.bank_accounts;
                 return {
                     ...i,
@@ -318,6 +331,7 @@ export function useFinancialEntries(user: User, filters: any = {}) {
         fetchReprogrammedBalances: () => queryClient.invalidateQueries({ queryKey: ['reprogrammed_balances'] }),
         refresh: () => {
              queryClient.invalidateQueries({ queryKey: ['financial_entries'] });
+             queryClient.invalidateQueries({ queryKey: ['dashboard_data'] });
              queryClient.invalidateQueries({ queryKey: ['reprogrammed_balances'] });
              queryClient.invalidateQueries({ queryKey: ['available_entries'] });
              queryClient.invalidateQueries({ queryKey: ['accountability_processes'] });

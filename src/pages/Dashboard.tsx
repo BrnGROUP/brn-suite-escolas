@@ -32,11 +32,10 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
   } = useDashboard(user);
 
   const accessibleSchools = useAccessibleSchools(user, availableOptions.schools);
-  const selectableSchools = useMemo(() => {
-    const dropdownFilter: SchoolStatusFilter =
-      filters.schoolStatus === 'ativa' ? 'operacional' : filters.schoolStatus;
-    return filterSchoolsByStatus(accessibleSchools, dropdownFilter);
-  }, [accessibleSchools, filters.schoolStatus]);
+  const selectableSchools = useMemo(
+    () => filterSchoolsByStatus(accessibleSchools, filters.schoolStatus),
+    [accessibleSchools, filters.schoolStatus]
+  );
   const [showFilters, setShowFilters] = useState(false);
 
   return (
@@ -108,17 +107,17 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
 
         {/* Collapsible Filters Area */}
         {showFilters && (
-          <div className="bg-[#111a22] border border-surface-border rounded-2xl p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 items-end animate-in fade-in slide-in-from-top-4">
+          <div className="bg-[#111a22] border border-surface-border rounded-2xl p-4 md:p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 items-end animate-in fade-in slide-in-from-top-4">
             {!user.schoolId && (
-              <div className="flex flex-col gap-1.5 w-full">
-                <label htmlFor="dash_status_filter" className="text-text-secondary text-xs font-semibold uppercase tracking-wider">Status das Escolas</label>
+              <div className="flex flex-col gap-2 w-full">
+                <label htmlFor="dash_status_filter" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Status das Escolas</label>
                 <select
                   id="dash_status_filter"
                   title="Filtrar por Status das Escolas"
                   aria-label="Filtrar por Status das Escolas"
                   value={filters.schoolStatus}
                   onChange={(e) => setFilters(prev => ({ ...prev, schoolStatus: e.target.value as SchoolStatusFilter, schoolId: '' }))}
-                  className="bg-background-dark text-white border border-border-dark rounded-lg px-3 py-2 text-xs focus:border-primary outline-none"
+                  className="w-full bg-[#1c2936] text-white text-xs h-10 px-3 rounded-xl border border-white/10 outline-none focus:border-primary"
                 >
                   {SCHOOL_STATUS_FILTER_OPTIONS.map(opt => (
                     <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -127,10 +126,10 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
               </div>
             )}
 
-            <div className="flex flex-col gap-1.5 w-full">
-              <label htmlFor="dash_school_filter" className="text-text-secondary text-xs font-semibold uppercase tracking-wider">Escola</label>
+            <div className="flex flex-col gap-2 w-full">
+              <label htmlFor="dash_school_filter" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Escola</label>
               {user.schoolId ? (
-                <div className="text-white font-bold capitalize px-3 py-2 bg-background-dark rounded border border-border-dark truncate text-xs">
+                <div className="text-white font-bold capitalize h-10 px-3 flex items-center bg-[#1c2936] rounded-xl border border-white/10 truncate text-xs">
                   {availableOptions.schools.find(s => s.id === user.schoolId)?.name || 'Minha Escola'}
                 </div>
               ) : (
@@ -140,7 +139,7 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
                   aria-label="Filtrar por Escola"
                   value={filters.schoolId}
                   onChange={(e) => setFilters(prev => ({ ...prev, schoolId: e.target.value }))}
-                  className="bg-background-dark text-white border border-border-dark rounded-lg px-3 py-2 text-xs focus:border-primary outline-none"
+                  className="w-full bg-[#1c2936] text-white text-xs h-10 px-3 rounded-xl border border-white/10 outline-none focus:border-primary"
                 >
                   <option value="">Todas as Escolas ({SCHOOL_STATUS_FILTER_OPTIONS.find(o => o.value === filters.schoolStatus)?.label})</option>
                   {selectableSchools.map(s => {
@@ -154,15 +153,15 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
               )}
             </div>
 
-            <div className="flex flex-col gap-1.5 w-full">
-              <label htmlFor="dash_program_filter" className="text-text-secondary text-xs font-semibold uppercase tracking-wider">Conta / Programa</label>
+            <div className="flex flex-col gap-2 w-full">
+              <label htmlFor="dash_program_filter" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Conta / Programa</label>
               <select
                 id="dash_program_filter"
                 title="Filtrar por Conta/Programa"
                 aria-label="Filtrar por Conta/Programa"
                 value={filters.program}
                 onChange={(e) => setFilters(prev => ({ ...prev, program: e.target.value, rubric: '' }))}
-                className="bg-background-dark text-white border border-border-dark rounded-lg px-3 py-2 text-xs focus:border-primary outline-none"
+                className="w-full bg-[#1c2936] text-white text-xs h-10 px-3 rounded-xl border border-white/10 outline-none focus:border-primary"
               >
                 <option value="">Todas</option>
                 {availableOptions.programs.map(p => (
@@ -171,15 +170,15 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
               </select>
             </div>
 
-            <div className="flex flex-col gap-1.5 w-full">
-              <label htmlFor="dash_rubric_filter" className="text-text-secondary text-xs font-semibold uppercase tracking-wider">Rubrica</label>
+            <div className="flex flex-col gap-2 w-full">
+              <label htmlFor="dash_rubric_filter" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Rubrica</label>
               <select
                 id="dash_rubric_filter"
                 title="Filtrar por Rubrica"
                 aria-label="Filtrar por Rubrica"
                 value={filters.rubric}
                 onChange={(e) => setFilters(prev => ({ ...prev, rubric: e.target.value }))}
-                className="bg-background-dark text-white border border-border-dark rounded-lg px-3 py-2 text-xs focus:border-primary outline-none"
+                className="w-full bg-[#1c2936] text-white text-xs h-10 px-3 rounded-xl border border-white/10 outline-none focus:border-primary"
               >
                 <option value="">Todas</option>
                 <option value="none">Nenhuma / Natureza Direta</option>
@@ -195,15 +194,15 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
               </select>
             </div>
 
-            <div className="flex flex-col gap-1.5 w-full">
-              <label htmlFor="dash_nature_filter" className="text-text-secondary text-xs font-semibold uppercase tracking-wider">Natureza</label>
+            <div className="flex flex-col gap-2 w-full">
+              <label htmlFor="dash_nature_filter" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Natureza</label>
               <select
                 id="dash_nature_filter"
                 title="Filtrar por Natureza"
                 aria-label="Filtrar por Natureza"
                 value={filters.nature}
                 onChange={(e) => setFilters(prev => ({ ...prev, nature: e.target.value }))}
-                className="bg-background-dark text-white border border-border-dark rounded-lg px-3 py-2 text-xs focus:border-primary outline-none"
+                className="w-full bg-[#1c2936] text-white text-xs h-10 px-3 rounded-xl border border-white/10 outline-none focus:border-primary"
               >
                 <option value="">Todas</option>
                 <option value="Custeio">Custeio</option>
@@ -215,7 +214,7 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
               <Button
                 variant="secondary"
                 size="sm"
-                className="w-full text-xs"
+                className="w-full h-10 text-xs rounded-xl"
                 onClick={() => setFilters({ schoolId: user.schoolId || '', schoolStatus: 'ativa', program: '', rubric: '', nature: '', supplier: '' })}
               >
                 Limpar Filtros
