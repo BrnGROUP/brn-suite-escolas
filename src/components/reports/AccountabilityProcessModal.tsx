@@ -55,6 +55,8 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
     setProcessStatus,
     isContractBased,
     setIsContractBased,
+    isChamadaPublica,
+    setIsChamadaPublica,
     discount,
     setDiscount,
     checklist,
@@ -104,33 +106,33 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
     const isOk = Math.abs(remaining) < 0.01;
 
     return (
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3 md:gap-4 bg-white/[0.02] p-4 md:p-6 rounded-2xl md:rounded-3xl border border-white/5 shadow-2xl">
-        <div className="flex flex-col gap-1.5 p-3 bg-black/20 rounded-xl md:rounded-2xl border border-white/5">
-          <span className="text-[8px] uppercase font-black text-slate-500 tracking-widest leading-none">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3 bg-white/[0.02] p-3.5 sm:p-5 rounded-2xl md:rounded-3xl border border-white/5 shadow-2xl">
+        <div className="flex flex-col gap-1.5 p-3 bg-black/20 rounded-xl md:rounded-2xl border border-white/5 min-w-0">
+          <span className="text-[8px] uppercase font-black text-slate-500 tracking-widest leading-none truncate">
             {selectedEntry ? (batchSiblings.length > 0 ? 'Valor Original' : 'Lançamento') : 'Valor Contrato'}
           </span>
-          <span className="text-[11px] md:text-[13px] font-bold text-white whitespace-nowrap">{formatCurrency(target)}</span>
+          <span className="text-xs sm:text-[13px] font-bold text-white whitespace-nowrap">{formatCurrency(target)}</span>
           {batchSiblings.length > 0 && <span className="text-[7px] text-cyan-400 font-bold">Inclui saldo de split</span>}
         </div>
-        <div className="flex flex-col gap-1.5 p-3 bg-black/20 rounded-xl md:rounded-2xl border border-white/5">
-          <span className="text-[8px] uppercase font-black text-slate-500 tracking-widest leading-none">Soma Itens</span>
-          <span className="text-[11px] md:text-[13px] font-bold text-white whitespace-nowrap">{formatCurrency(subtotal)}</span>
+        <div className="flex flex-col gap-1.5 p-3 bg-black/20 rounded-xl md:rounded-2xl border border-white/5 min-w-0">
+          <span className="text-[8px] uppercase font-black text-slate-500 tracking-widest leading-none truncate">Soma Itens</span>
+          <span className="text-xs sm:text-[13px] font-bold text-white whitespace-nowrap">{formatCurrency(subtotal)}</span>
         </div>
-        <div className="flex flex-col gap-1.5 p-3 bg-amber-500/5 rounded-xl md:rounded-2xl border border-amber-500/10">
-          <span className="text-[8px] uppercase font-black text-amber-500/70 tracking-widest leading-none">Desconto</span>
-          <span className="text-[11px] md:text-[13px] font-bold text-amber-500">
+        <div className="flex flex-col gap-1.5 p-3 bg-amber-500/5 rounded-xl md:rounded-2xl border border-amber-500/10 min-w-0">
+          <span className="text-[8px] uppercase font-black text-amber-500/70 tracking-widest leading-none truncate">Desconto</span>
+          <span className="text-xs sm:text-[13px] font-bold text-amber-500 whitespace-nowrap">
             {discount > 0 ? `– ${formatCurrency(discount)}` : 'R$ 0,00'}
           </span>
         </div>
-        <div className="flex flex-col gap-1.5 p-3 bg-primary/5 rounded-xl md:rounded-2xl border border-primary/10">
-          <span className="text-[8px] uppercase font-black text-primary/70 tracking-widest leading-none">Líquido</span>
-          <span className={`text-[11px] md:text-[13px] font-bold ${isOk ? 'text-green-400' : 'text-primary'}`}>{formatCurrency(totalAfterDiscount)}</span>
+        <div className="flex flex-col gap-1.5 p-3 bg-primary/5 rounded-xl md:rounded-2xl border border-primary/10 min-w-0">
+          <span className="text-[8px] uppercase font-black text-primary/70 tracking-widest leading-none truncate">Líquido</span>
+          <span className={`text-xs sm:text-[13px] font-bold whitespace-nowrap ${isOk ? 'text-green-400' : 'text-primary'}`}>{formatCurrency(totalAfterDiscount)}</span>
         </div>
-        <div className={`flex flex-col gap-1.5 p-3 rounded-xl md:rounded-2xl border col-span-2 md:col-span-1 transition-all ${isOk ? 'bg-green-500/10 border-green-500/20' : 'bg-red-500/5 border-red-500/10'}`}>
-          <span className={`text-[8px] uppercase font-black tracking-widest leading-none ${isOk ? 'text-green-500' : 'text-red-400'}`}>Pendente</span>
-          <div className="flex items-center justify-between">
-            <span className={`text-[11px] md:text-[13px] font-black ${isOk ? 'text-green-400' : 'text-red-400'}`}>{formatCurrency(remaining)}</span>
-            {isOk && <span className="material-symbols-outlined text-green-500 text-sm">verified</span>}
+        <div className={`flex flex-col gap-1.5 p-3 rounded-xl md:rounded-2xl border col-span-2 sm:col-span-2 lg:col-span-1 min-w-0 transition-all ${isOk ? 'bg-green-500/10 border-green-500/20' : 'bg-red-500/5 border-red-500/10'}`}>
+          <span className={`text-[8px] uppercase font-black tracking-widest leading-none truncate ${isOk ? 'text-green-500' : 'text-red-400'}`}>Pendente</span>
+          <div className="flex items-center justify-between gap-2">
+            <span className={`text-xs sm:text-[13px] font-black whitespace-nowrap ${isOk ? 'text-green-400' : 'text-red-400'}`}>{formatCurrency(remaining)}</span>
+            {isOk && <span className="material-symbols-outlined text-green-500 text-sm shrink-0">verified</span>}
           </div>
         </div>
       </div>
@@ -158,72 +160,74 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
 
   return (
     <>
-    <div className="fixed inset-0 z-[100] flex items-start justify-center p-0 md:p-8 bg-black/95 backdrop-blur-xl overflow-y-auto pt-0 md:pt-20">
-      <div className="w-full max-w-7xl bg-[#0a0f14] border-x md:border border-white/10 rounded-none md:rounded-[40px] shadow-2xl flex flex-col animate-in zoom-in-95 duration-300 relative min-h-screen md:min-h-0">
+    <div className="fixed inset-0 z-[100] flex items-start justify-center p-0 sm:p-4 lg:p-6 bg-black/95 backdrop-blur-xl overflow-y-auto sm:pt-8 lg:pt-12">
+      <div className="w-full max-w-[1360px] bg-[#0a0f14] border-x sm:border border-white/10 rounded-none sm:rounded-3xl lg:rounded-[36px] shadow-2xl flex flex-col animate-in zoom-in-95 duration-300 relative min-h-screen sm:min-h-0 overflow-x-clip">
         {/* Header */}
-        <div className="p-4 md:p-8 lg:p-10 border-b border-white/5 flex flex-col md:flex-row justify-between items-start md:items-center gap-6 bg-[#0a0f14] rounded-t-none md:rounded-t-[40px] sticky top-0 z-20">
-          <div className="flex flex-col gap-1 w-full md:w-auto">
-            <h2 className="text-xl md:text-3xl font-black text-white flex items-center gap-3">
-              <span className="material-symbols-outlined text-primary text-2xl md:text-3xl">assignment_turned_in</span>
+        <div className="p-4 sm:p-6 lg:px-8 lg:py-6 border-b border-white/5 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-[#0a0f14] rounded-t-none sm:rounded-t-3xl lg:rounded-t-[36px] sticky top-0 z-20">
+          <div className="flex flex-col gap-1 w-full sm:w-auto min-w-0">
+            <h2 className="text-xl sm:text-2xl lg:text-3xl font-black text-white flex items-center gap-2.5 sm:gap-3">
+              <span className="material-symbols-outlined text-primary text-2xl sm:text-3xl shrink-0">assignment_turned_in</span>
               <span className="truncate">{editingId ? 'Editar Processo' : 'Novo Processo'}</span>
             </h2>
-            <p className="text-[8px] md:text-xs text-slate-500 uppercase font-black tracking-widest md:tracking-[0.2em]">Fluxo: Lançamento • Cotações • Checklist</p>
+            <p className="text-[9px] sm:text-[11px] text-slate-500 uppercase font-black tracking-widest sm:tracking-[0.2em] truncate">
+              {isChamadaPublica ? 'Fluxo: Lançamento • Chamada Pública • Checklist' : 'Fluxo: Lançamento • Cotações • Checklist'}
+            </p>
           </div>
-          <div className="flex items-center gap-2 md:gap-4 w-full md:w-auto">
-            <button onClick={onClose} className="flex-1 md:flex-none h-10 md:h-14 px-4 md:px-8 rounded-xl md:rounded-2xl text-slate-400 font-bold hover:bg-white/5 transition-all text-[10px] md:text-sm uppercase tracking-widest">Descartar</button>
-            <button onClick={handleSave} disabled={loading} className="flex-[2] md:flex-none h-10 md:h-14 px-4 md:px-12 rounded-xl md:rounded-2xl bg-primary text-white font-black text-[10px] md:text-sm uppercase tracking-widest shadow-2xl shadow-primary/30 hover:bg-primary-hover active:scale-95 transition-all disabled:opacity-50">
+          <div className="flex items-center gap-2 sm:gap-3 w-full sm:w-auto shrink-0">
+            <button onClick={onClose} className="flex-1 sm:flex-none h-10 sm:h-12 px-4 sm:px-6 rounded-xl sm:rounded-2xl text-slate-400 font-bold hover:bg-white/5 transition-all text-[10px] sm:text-xs uppercase tracking-widest whitespace-nowrap">Descartar</button>
+            <button onClick={handleSave} disabled={loading} className="flex-[2] sm:flex-none h-10 sm:h-12 px-4 sm:px-8 rounded-xl sm:rounded-2xl bg-primary text-white font-black text-[10px] sm:text-xs uppercase tracking-widest shadow-2xl shadow-primary/30 hover:bg-primary-hover active:scale-95 transition-all disabled:opacity-50 whitespace-nowrap">
               {loading ? 'Sincronizando...' : 'Finalizar Processo'}
             </button>
           </div>
         </div>
 
-        <div className="flex-1 p-4 md:p-8 lg:p-10 space-y-6 md:space-y-10">
+        <div className="flex-1 p-4 sm:p-6 lg:p-8 space-y-6 lg:space-y-8 min-w-0">
           <ValueCounter />
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 xl:gap-8 items-start">
             {/* Section 1 & 3 */}
-            <div className="space-y-10">
-              <section className="bg-white/[0.02] p-5 md:p-8 rounded-2xl md:rounded-[36px] border border-white/5 shadow-2xl space-y-6 md:space-y-8">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
-                  <div className="md:col-span-2">
-                    <label htmlFor="entry_select" className="text-[8px] md:text-[10px] font-black uppercase text-primary tracking-widest md:tracking-[0.25em] mb-3 block opacity-60">1. Lançamento Base</label>
-                    <button id="entry_select" onClick={() => setShowEntryModal(true)} className="w-full bg-black/40 border border-white/10 rounded-xl md:rounded-2xl h-12 md:h-14 px-4 md:px-5 flex items-center justify-between hover:border-primary/40 hover:bg-black/60 transition-all group/btn">
+            <div className="xl:col-span-5 space-y-6 min-w-0">
+              <section className="bg-white/[0.02] p-4 sm:p-6 rounded-2xl md:rounded-3xl border border-white/5 shadow-2xl space-y-4 sm:space-y-5">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 sm:gap-4">
+                  <div className="sm:col-span-8 min-w-0">
+                    <label htmlFor="entry_select" className="text-[9px] sm:text-[10px] font-black uppercase text-primary tracking-widest sm:tracking-[0.2em] mb-2 block opacity-70">1. Lançamento Base</label>
+                    <button id="entry_select" onClick={() => setShowEntryModal(true)} className="w-full bg-black/40 border border-white/10 rounded-xl h-12 px-3.5 sm:px-4 flex items-center justify-between gap-2 hover:border-primary/40 hover:bg-black/60 transition-all group/btn min-w-0">
                       <span className={`text-[11px] truncate uppercase tracking-tight ${selectedEntry || linkedContract ? 'text-white font-black' : 'text-slate-600 italic font-bold'}`}>
                         {selectedEntry ? selectedEntry.description : linkedContract ? `COTAÇÃO INICIAL: ${linkedContract.description.substring(0, 30)}...` : 'Selecionar...'}
                       </span>
-                      <span className="material-symbols-outlined text-primary/30 group-hover/btn:text-primary transition-all text-sm">receipt</span>
+                      <span className="material-symbols-outlined text-primary/40 group-hover/btn:text-primary transition-all text-base shrink-0">receipt</span>
                     </button>
                   </div>
-                  <div>
-                    <label htmlFor="process_status" className="text-[8px] md:text-[10px] font-black uppercase text-slate-500 tracking-widest md:tracking-[0.25em] mb-3 block opacity-60">Status</label>
-                    <select title="Selecionar Status do Processo" aria-label="Selecionar Status do Processo" id="process_status" value={processStatus} onChange={e => setProcessStatus(e.target.value as any)} className="w-full bg-black/40 border border-white/10 rounded-xl md:rounded-2xl h-12 md:h-14 px-4 md:px-5 text-white text-[11px] font-black focus:border-primary outline-none transition-all">
+                  <div className="sm:col-span-4 min-w-0">
+                    <label htmlFor="process_status" className="text-[9px] sm:text-[10px] font-black uppercase text-slate-500 tracking-widest sm:tracking-[0.2em] mb-2 block opacity-70">Status</label>
+                    <select title="Selecionar Status do Processo" aria-label="Selecionar Status do Processo" id="process_status" value={processStatus} onChange={e => setProcessStatus(e.target.value as any)} className="w-full bg-black/40 border border-white/10 rounded-xl h-12 px-3 text-white text-[11px] font-black focus:border-primary outline-none transition-all">
                       <option value="Em Andamento">Em Andamento</option>
                       <option value="Concluído">Concluído</option>
                     </select>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6 items-end">
-                  <div className="md:col-span-2">
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 sm:gap-4 items-end">
+                  <div className="sm:col-span-8 min-w-0">
                     {(selectedEntry || linkedContract) && (
-                      <div className="h-12 md:h-14 px-4 md:px-5 bg-primary/5 border border-primary/10 rounded-xl md:rounded-2xl flex items-center gap-3">
-                        <div className="w-8 h-8 md:w-10 md:h-10 rounded-lg md:rounded-xl bg-primary/10 flex items-center justify-center text-primary shrink-0">
-                          <span className="material-symbols-outlined text-sm md:text-[18px] font-black">verified</span>
-                        </div>
-                        <div className="truncate">
-                          <span className="text-[7px] font-black text-primary/60 uppercase tracking-widest block mb-0.5">Vencedor</span>
-                          <span className="text-[10px] md:text-[12px] font-black text-white uppercase truncate block">
+                      <>
+                        <span className="text-[9px] sm:text-[10px] font-black uppercase text-primary/70 tracking-widest sm:tracking-[0.2em] mb-2 block">Fornecedor Vencedor</span>
+                        <div className="h-12 px-3.5 bg-primary/5 border border-primary/15 rounded-xl flex items-center gap-2.5 min-w-0">
+                          <div className="w-8 h-8 rounded-lg bg-primary/15 flex items-center justify-center text-primary shrink-0">
+                            <span className="material-symbols-outlined text-[16px] font-black">verified</span>
+                          </div>
+                          <span className="text-[11px] font-black text-white uppercase truncate block min-w-0">
                             {(selectedEntry as any)?.suppliers?.name || linkedContract?.suppliers?.name || 'N/A'}
                           </span>
                         </div>
-                      </div>
+                      </>
                     )}
                   </div>
-                  <div>
-                    <label htmlFor="discount_input" className="text-[8px] md:text-[10px] font-black uppercase text-amber-500/70 tracking-widest md:tracking-[0.25em] mb-3 block">Desconto (R$)</label>
+                  <div className="sm:col-span-4 min-w-0">
+                    <label htmlFor="discount_input" className="text-[9px] sm:text-[10px] font-black uppercase text-amber-500/70 tracking-widest sm:tracking-[0.2em] mb-2 block">Desconto (R$)</label>
                     <div className="relative">
-                      <span className="absolute left-4 top-1/2 -translate-y-1/2 text-amber-500/40 font-black text-[10px]">R$</span>
-                      <input id="discount_input" type="number" step="any" value={discount} onChange={e => setDiscount(Number(e.target.value))} className="w-full bg-black/40 border border-amber-500/20 rounded-xl md:rounded-2xl h-12 md:h-14 pl-10 pr-5 text-amber-500 text-[12px] md:text-[13px] font-black focus:border-amber-500 outline-none transition-all" />
+                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-amber-500/50 font-black text-[10px]">R$</span>
+                      <input id="discount_input" type="number" step="any" value={discount} onChange={e => setDiscount(Number(e.target.value))} className="w-full bg-black/40 border border-amber-500/20 rounded-xl h-12 pl-9 pr-3 text-amber-500 text-xs font-black focus:border-amber-500 outline-none transition-all" />
                     </div>
                   </div>
                 </div>
@@ -271,13 +275,41 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                   </div>
                 )}
 
-                <div className="flex items-center gap-3 p-4 bg-primary/5 border border-white/5 rounded-2xl cursor-pointer hover:bg-primary/10 transition-all mt-4" onClick={() => setIsContractBased(!isContractBased)}>
-                  <div className={`w-10 h-5 rounded-full relative transition-all ${isContractBased ? 'bg-primary shadow-[0_0_15px_rgba(var(--primary-rgb),0.5)]' : 'bg-slate-700'}`}>
+                <div
+                  className="flex items-center gap-3 p-4 bg-primary/5 border border-white/5 rounded-2xl cursor-pointer hover:bg-primary/10 transition-all mt-4"
+                  onClick={() => {
+                    const next = !isContractBased;
+                    setIsContractBased(next);
+                    if (next) setIsChamadaPublica(false);
+                  }}
+                >
+                  <div className={`w-10 h-5 rounded-full relative transition-all shrink-0 ${isContractBased ? 'bg-primary shadow-[0_0_15px_rgba(var(--primary-rgb),0.5)]' : 'bg-slate-700'}`}>
                     <div className={`absolute top-1 w-3 h-3 bg-white rounded-full transition-all ${isContractBased ? 'left-6' : 'left-1'}`} />
                   </div>
                   <div className="flex flex-col">
                     <span className="text-[10px] font-black text-white uppercase tracking-widest leading-none mb-1">Serviço Recorrente (Contrato)</span>
                     <span className="text-[8px] text-slate-500 font-bold uppercase">Dispensar cotações mensais para este fornecedor</span>
+                  </div>
+                </div>
+
+                <div
+                  className={`flex items-center gap-3 p-4 border rounded-2xl cursor-pointer transition-all mt-3 ${
+                    isChamadaPublica
+                      ? 'bg-emerald-500/10 border-emerald-500/30 hover:bg-emerald-500/15'
+                      : 'bg-primary/5 border-white/5 hover:bg-primary/10'
+                  }`}
+                  onClick={() => {
+                    const next = !isChamadaPublica;
+                    setIsChamadaPublica(next);
+                    if (next) setIsContractBased(false);
+                  }}
+                >
+                  <div className={`w-10 h-5 rounded-full relative transition-all shrink-0 ${isChamadaPublica ? 'bg-emerald-500 shadow-[0_0_15px_rgba(16,185,129,0.5)]' : 'bg-slate-700'}`}>
+                    <div className={`absolute top-1 w-3 h-3 bg-white rounded-full transition-all ${isChamadaPublica ? 'left-6' : 'left-1'}`} />
+                  </div>
+                  <div className="flex flex-col">
+                    <span className="text-[10px] font-black text-white uppercase tracking-widest leading-none mb-1">Chamada Pública (Agricultura Familiar)</span>
+                    <span className="text-[8px] text-slate-500 font-bold uppercase">Dispensar concorrentes e aplicar fundamentação da Chamada Pública</span>
                   </div>
                 </div>
 
@@ -355,15 +387,18 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                 checklist={checklist}
                 setChecklist={setChecklist}
                 isContractBased={isContractBased}
+                isChamadaPublica={isChamadaPublica}
                 selectedEntry={selectedEntry}
               />
             </div>
 
             {/* Items Section */}
-            <section className="space-y-6 md:space-y-8">
-              <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                <h4 className="text-[10px] md:text-[12px] font-black uppercase text-white tracking-widest md:tracking-[0.2em]">2. Itens e Cotações</h4>
-                <div className="flex gap-2 w-full md:w-auto">
+            <section className="xl:col-span-7 space-y-5 min-w-0">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap justify-between items-start sm:items-center gap-3">
+                <h4 className="text-[11px] sm:text-xs font-black uppercase text-white tracking-widest sm:tracking-[0.18em]">
+                  {isChamadaPublica ? '2. Itens da Chamada Pública' : '2. Itens e Cotações'}
+                </h4>
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                   <input
                     type="file"
                     accept=".xml"
@@ -375,12 +410,25 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                   />
                   <button
                     onClick={() => xmlInputRef.current?.click()}
-                    className="flex-1 md:flex-none h-10 md:h-12 px-4 md:px-6 rounded-xl bg-orange-500/10 text-orange-500 text-[8px] md:text-[10px] font-black uppercase tracking-widest border border-orange-500/20 hover:bg-orange-500 hover:text-white transition-all flex items-center gap-2"
+                    className="flex-1 sm:flex-none h-10 px-3.5 rounded-xl bg-orange-500/10 text-orange-400 text-[10px] font-black uppercase tracking-wider border border-orange-500/25 hover:bg-orange-500 hover:text-white transition-all flex items-center justify-center gap-1.5 whitespace-nowrap"
                   >
-                    <span className="material-symbols-outlined text-sm">xml</span> Nota XML
+                    <span className="material-symbols-outlined text-[16px] shrink-0">upload_file</span>
+                    <span>Nota XML</span>
                   </button>
-                  <button onClick={() => setShowImportModal(true)} className="flex-1 md:flex-none h-10 md:h-12 px-4 md:px-6 rounded-xl bg-emerald-500/10 text-emerald-500 text-[8px] md:text-[10px] font-black uppercase tracking-widest border border-emerald-500/20 hover:bg-emerald-500 hover:text-white transition-all">Planilha</button>
-                  <button onClick={handleAddItem} className="flex-1 md:flex-none h-10 md:h-12 px-4 md:px-6 rounded-xl bg-primary/10 text-primary text-[8px] md:text-[10px] font-black uppercase tracking-widest border border-primary/20 hover:bg-primary hover:text-white transition-all">Novo Item</button>
+                  <button
+                    onClick={() => setShowImportModal(true)}
+                    className="flex-1 sm:flex-none h-10 px-3.5 rounded-xl bg-emerald-500/10 text-emerald-400 text-[10px] font-black uppercase tracking-wider border border-emerald-500/25 hover:bg-emerald-500 hover:text-white transition-all flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    <span className="material-symbols-outlined text-[16px] shrink-0">table_view</span>
+                    <span>Planilha</span>
+                  </button>
+                  <button
+                    onClick={handleAddItem}
+                    className="flex-1 sm:flex-none h-10 px-3.5 rounded-xl bg-primary/15 text-primary text-[10px] font-black uppercase tracking-wider border border-primary/30 hover:bg-primary hover:text-white transition-all flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  >
+                    <span className="material-symbols-outlined text-[16px] shrink-0">add</span>
+                    <span>Novo Item</span>
+                  </button>
                 </div>
               </div>
 
@@ -390,6 +438,7 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                 competitorQuotes={competitorQuotes}
                 setCompetitorQuotes={setCompetitorQuotes}
                 isContractBased={isContractBased}
+                isChamadaPublica={isChamadaPublica}
                 handleRemoveItem={handleRemoveItem}
                 setShowSupplierModal={setShowSupplierModal}
               />
@@ -397,8 +446,8 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
           </div>
 
           {/* Attachments */}
-          <div className="flex flex-col lg:grid lg:grid-cols-2 gap-6 md:gap-10 pb-20 md:pb-0">
-            <section className="bg-white/[0.02] p-5 md:p-8 rounded-2xl md:rounded-[36px] border border-white/5 shadow-2xl space-y-6 md:space-y-8">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 xl:gap-8 pb-6">
+            <section className="bg-white/[0.02] p-4 sm:p-6 rounded-2xl md:rounded-3xl border border-white/5 shadow-2xl space-y-5 min-w-0">
               <h4 className="text-[10px] md:text-[12px] font-black uppercase text-white tracking-widest md:tracking-[0.2em] flex items-center gap-3"><span className="material-symbols-outlined text-primary text-lg">cloud_upload</span> 4. Anexos Técnicos</h4>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 md:gap-3">
                 {ACCOUNTABILITY_DOC_CATEGORIES.map(cat => (
@@ -549,8 +598,8 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
               </div>
             </section>
 
-            <section className="bg-white/[0.02] p-8 rounded-[36px] border border-white/5 border-dashed shadow-2xl space-y-8 opacity-60">
-              <h4 className="text-[12px] font-black uppercase text-slate-400 tracking-[0.2em] flex items-center gap-3"><span className="material-symbols-outlined">history_edu</span> Anexos Financeiros</h4>
+            <section className="bg-white/[0.02] p-4 sm:p-6 rounded-2xl md:rounded-3xl border border-white/5 border-dashed shadow-2xl space-y-5 opacity-60 min-w-0">
+              <h4 className="text-[11px] sm:text-xs font-black uppercase text-slate-400 tracking-widest sm:tracking-[0.2em] flex items-center gap-3"><span className="material-symbols-outlined">history_edu</span> Anexos Financeiros</h4>
               <div className="space-y-3">
                 {selectedEntry?.attachments?.map((att: any) => (
                   <div key={att.id} className="flex items-center justify-between p-4 bg-black/40 rounded-2xl border border-white/5">

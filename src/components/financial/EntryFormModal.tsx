@@ -52,6 +52,8 @@ const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
         setTotalValue,
         mainDescription,
         setMainDescription,
+        notes,
+        setNotes,
         selectedSupplierId,
         setSelectedSupplierId,
         supplierSearch,
@@ -175,6 +177,8 @@ const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
                             filteredSuppliers={filteredSuppliers}
                             mainDescription={mainDescription}
                             setMainDescription={setMainDescription}
+                            notes={notes}
+                            setNotes={setNotes}
                             isBankOp={isBankOp}
                             selectedBankAccountId={selectedBankAccountId}
                             setSelectedBankAccountId={setSelectedBankAccountId}

@@ -31,6 +31,16 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
     onManageDocs,
     onConciliate
 }) => {
+    const [notePreviewEntry, setNotePreviewEntry] = React.useState<FinancialEntryExtended | null>(null);
+
+    React.useEffect(() => {
+        if (!notePreviewEntry) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setNotePreviewEntry(null);
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [notePreviewEntry]);
 
     if (loading) {
         return (
@@ -95,6 +105,17 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
                                             {entry.description}
                                             {entry.attachments && entry.attachments.length > 0 && (
                                                 <span className="material-symbols-outlined text-[16px] text-primary shrink-0">attachment</span>
+                                            )}
+                                            {entry.notes?.trim() && (
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => { e.stopPropagation(); setNotePreviewEntry(entry); }}
+                                                    title={entry.notes.trim()}
+                                                    aria-label="Ver observação/aviso do lançamento"
+                                                    className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-400 hover:bg-amber-500 hover:text-black transition-all shrink-0"
+                                                >
+                                                    <span className="material-symbols-outlined text-[15px]">notification_important</span>
+                                                </button>
                                             )}
                                         </h4>
                                     </div>
@@ -234,6 +255,17 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
                                                     {entry.attachments && entry.attachments.length > 0 && (
                                                         <span className="material-symbols-outlined text-[16px] text-primary shrink-0" title={`${entry.attachments.length} anexo(s)`}>attachment</span>
                                                     )}
+                                                    {entry.notes?.trim() && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={(e) => { e.stopPropagation(); setNotePreviewEntry(entry); }}
+                                                            title={entry.notes.trim()}
+                                                            aria-label="Ver observação/aviso do lançamento"
+                                                            className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-400 hover:bg-amber-500 hover:text-black transition-all shrink-0"
+                                                        >
+                                                            <span className="material-symbols-outlined text-[15px]">notification_important</span>
+                                                        </button>
+                                                    )}
                                                 </span>
                                                 <div className="flex items-center gap-2 flex-wrap">
                                                     <span className="text-[10px] text-slate-500 font-medium flex items-center gap-1">
@@ -324,6 +356,80 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
                     </tbody>
                 </table>
             </div>
+
+            {notePreviewEntry && (
+                <div
+                    className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150"
+                    onClick={() => setNotePreviewEntry(null)}
+                >
+                    <div
+                        className="w-full max-w-lg bg-[#0f172a] border border-amber-500/30 rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="flex items-center justify-between p-5 border-b border-white/5 bg-amber-500/[0.06]">
+                            <div className="flex items-center gap-3 min-w-0">
+                                <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 flex items-center justify-center shrink-0">
+                                    <span className="material-symbols-outlined text-[22px]">notification_important</span>
+                                </div>
+                                <div className="min-w-0">
+                                    <h3 className="text-sm font-black text-white uppercase tracking-wider">Observação / Aviso</h3>
+                                    <p className="text-xs text-slate-400 truncate">{notePreviewEntry.description}</p>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setNotePreviewEntry(null)}
+                                aria-label="Fechar observação"
+                                className="w-9 h-9 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white flex items-center justify-center transition-all shrink-0"
+                            >
+                                <span className="material-symbols-outlined text-[18px]">close</span>
+                            </button>
+                        </div>
+
+                        <div className="p-5 flex flex-col gap-4">
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                                <span className="px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 font-bold text-slate-300">
+                                    {notePreviewEntry.school}
+                                </span>
+                                <span className="px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 font-bold text-blue-400">
+                                    {notePreviewEntry.program}
+                                </span>
+                                <span className="px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 font-mono">
+                                    {new Date((notePreviewEntry.payment_date || notePreviewEntry.invoice_date || notePreviewEntry.date) + 'T12:00:00').toLocaleDateString('pt-BR')}
+                                </span>
+                            </div>
+
+                            <div className="bg-[#111a22] border border-amber-500/20 rounded-2xl p-4 text-sm text-slate-100 leading-relaxed whitespace-pre-wrap break-words max-h-[50vh] overflow-y-auto">
+                                {notePreviewEntry.notes}
+                            </div>
+
+                            <div className="flex justify-end gap-2 pt-1">
+                                <button
+                                    type="button"
+                                    onClick={() => setNotePreviewEntry(null)}
+                                    className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-xs font-bold transition-all"
+                                >
+                                    Fechar
+                                </button>
+                                {canEdit && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            const target = notePreviewEntry;
+                                            setNotePreviewEntry(null);
+                                            onEdit(target);
+                                        }}
+                                        className="px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover text-white text-xs font-bold flex items-center gap-1.5 transition-all"
+                                    >
+                                        <span className="material-symbols-outlined text-[16px]">edit</span>
+                                        Editar Lançamento
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };

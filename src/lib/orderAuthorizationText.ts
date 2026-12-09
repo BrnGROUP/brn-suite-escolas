@@ -327,6 +327,7 @@ interface ExtractedOrderContext {
     createdDate: string | null;
     isConcludedOrLocked: boolean;
     isAlreadyCelebratedContract: boolean;
+    isChamadaPublicaFlag: boolean;
     isServiceLegacyFlag: boolean;
     hasChecklistSelection: boolean;
     persistedText: string | null;
@@ -430,6 +431,8 @@ const extractOrderContext = (
             contract?.contract_number
     );
 
+    const isChamadaPublicaFlag = Boolean(rawProcess?.is_chamada_publica);
+
     const terms = contract?.terms_json || {};
     const contextText = normalizeIdentifierText(
         [
@@ -468,6 +471,7 @@ const extractOrderContext = (
         createdDate,
         isConcludedOrLocked,
         isAlreadyCelebratedContract,
+        isChamadaPublicaFlag,
         isServiceLegacyFlag,
         hasChecklistSelection,
         persistedText,
@@ -621,6 +625,24 @@ export const identifyOrderProgram = (
 
 const isChamadaPublica = (contextText: string): boolean =>
     contextText.includes('CHAMADA PUBLICA') || contextText.includes('AGRICULTURA FAMILIAR');
+
+export const isChamadaPublicaEntry = (entry?: any, process?: any): boolean => {
+    if (process?.is_chamada_publica) return true;
+    const rawEntry = entry || process?.financial_entry || (Array.isArray(process?.financial_entries) ? process.financial_entries[0] : process?.financial_entries);
+    const contextText = normalizeIdentifierText(
+        [
+            rawEntry?.rubrics?.name,
+            rawEntry?.rubric,
+            rawEntry?.description,
+            rawEntry?.category,
+            process?.description,
+            process?.acquisition_procedure,
+        ]
+            .filter(Boolean)
+            .join(' ')
+    );
+    return isChamadaPublica(contextText);
+};
 
 const isEscolaTecRubric = (contextText: string): boolean =>
     contextText.includes('ESCOLA TEC') ||
@@ -1451,7 +1473,7 @@ export const resolveOrdemAuthorizationText = (
             };
         }
 
-        if (isChamadaPublica(ctx.contextText)) {
+        if (ctx.isChamadaPublicaFlag || isChamadaPublica(ctx.contextText)) {
             const pnae = selectPnaeProductText(ctx.actDate, true);
             return {
                 text: pnae.text,

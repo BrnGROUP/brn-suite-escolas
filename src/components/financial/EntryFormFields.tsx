@@ -31,6 +31,8 @@ interface EntryFormFieldsProps {
     filteredSuppliers: any[];
     mainDescription: string;
     setMainDescription: (val: string) => void;
+    notes: string;
+    setNotes: (val: string) => void;
     isBankOp: boolean;
     selectedBankAccountId: string;
     setSelectedBankAccountId: (val: string) => void;
@@ -82,6 +84,8 @@ export const EntryFormFields: React.FC<EntryFormFieldsProps> = ({
     filteredSuppliers,
     mainDescription,
     setMainDescription,
+    notes,
+    setNotes,
     isBankOp,
     selectedBankAccountId,
     setSelectedBankAccountId,
@@ -410,6 +414,21 @@ export const EntryFormFields: React.FC<EntryFormFieldsProps> = ({
                     </div>
                 </>
             )}
+
+            <div className="flex flex-col gap-2">
+                <label htmlFor="entry_notes" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1 flex items-center gap-1.5">
+                    <span className={`material-symbols-outlined text-[14px] ${notes.trim() ? 'text-amber-400' : 'text-slate-500'}`}>notification_important</span>
+                    Observações / Avisos (Opcional)
+                </label>
+                <textarea
+                    id="entry_notes"
+                    rows={3}
+                    value={notes}
+                    onChange={e => setNotes(e.target.value)}
+                    placeholder="Ex: Aguardando retificação da nota fiscal, pendência de certidão ou aviso importante sobre este lançamento..."
+                    className={`bg-[#1e293b] rounded-xl px-4 py-3 text-sm text-white outline-none border transition-colors resize-y leading-relaxed placeholder:text-slate-500 ${notes.trim() ? 'border-amber-500/40 focus:border-amber-400' : 'border-white/5 focus:border-cyan-500'}`}
+                />
+            </div>
         </div>
     );
 };

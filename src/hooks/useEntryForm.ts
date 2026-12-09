@@ -49,6 +49,7 @@ export const useEntryForm = ({
     const [selectedProgramId, setSelectedProgramId] = React.useState('');
     const [totalValue, setTotalValue] = React.useState('');
     const [mainDescription, setMainDescription] = React.useState('');
+    const [notes, setNotes] = React.useState('');
     const [selectedSupplierId, setSelectedSupplierId] = React.useState('');
     const [supplierSearch, setSupplierSearch] = React.useState('');
     const [schoolSearch, setSchoolSearch] = React.useState('');
@@ -123,6 +124,7 @@ export const useEntryForm = ({
         setDate(new Date().toISOString().split('T')[0] || '');
         setTotalValue('');
         setMainDescription('');
+        setNotes('');
         setSelectedSupplierId('');
         setSelectedSchoolId(user.schoolId || '');
         setSupplierSearch('');
@@ -266,6 +268,7 @@ export const useEntryForm = ({
                     setSelectedSupplierId(first.supplier_id || '');
                     const descParts = first.description.split(' - ');
                     setMainDescription(descParts[0]);
+                    setNotes(first.notes || '');
                     setSplitItems(entries.map((e: any) => ({
                         id: e.id,
                         rubricId: e.rubric_id || '',
@@ -314,6 +317,7 @@ export const useEntryForm = ({
                     setDate(data.date);
                     setTotalValue(Math.abs(data.value).toString());
                     setMainDescription(data.description);
+                    setNotes(data.notes || '');
                     setSelectedSupplierId(data.supplier_id || '');
                     setStatus(data.status);
                     setInvoiceDate(data.invoice_date || '');
@@ -476,6 +480,7 @@ export const useEntryForm = ({
                         auth_number: customPaymentLabel ? `${customPaymentLabel}|||${authNumber}` : (authNumber || null),
                         payment_date: paymentDate || null,
                         attachments,
+                        notes: notes.trim() || null,
                         batch_id: batchId,
                         contract_id: selectedContractId || null,
                         is_reconciled: orig ? (orig.is_reconciled ?? false) : false,
@@ -527,6 +532,7 @@ export const useEntryForm = ({
                     auth_number: customPaymentLabel ? `${customPaymentLabel}|||${authNumber}` : (authNumber || null),
                     payment_date: paymentDate || null,
                     attachments,
+                    notes: notes.trim() || null,
                     batch_id: null,
                     contract_id: selectedContractId || null,
                     created_by_name: editingId ? undefined : user.name,
@@ -542,7 +548,7 @@ export const useEntryForm = ({
                 if (savedId) {
                     const changes: any = {};
                     if (editingId && originalData) {
-                        const fields = ['description', 'value', 'status', 'date', 'category', 'nature', 'rubric_id', 'supplier_id', 'bank_account_id', 'payment_method_id', 'invoice_date', 'document_number', 'auth_number', 'payment_date'];
+                        const fields = ['description', 'notes', 'value', 'status', 'date', 'category', 'nature', 'rubric_id', 'supplier_id', 'bank_account_id', 'payment_method_id', 'invoice_date', 'document_number', 'auth_number', 'payment_date'];
                         fields.forEach(f => {
                             if (JSON.stringify(originalData[f]) !== JSON.stringify(payload[f as keyof typeof payload])) {
                                 changes[f] = { old: originalData[f], new: (payload as any)[f] };
@@ -743,6 +749,8 @@ export const useEntryForm = ({
         setTotalValue,
         mainDescription,
         setMainDescription,
+        notes,
+        setNotes,
         selectedSupplierId,
         setSelectedSupplierId,
         supplierSearch,

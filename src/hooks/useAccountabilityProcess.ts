@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabaseClient';
 import { User, FinancialEntry, AccountabilityItem, AccountabilityQuoteItem, Supplier } from '../types';
 import { useToast } from '../context/ToastContext';
 import { parseInvoiceXML } from '../lib/xmlParser';
+import { isChamadaPublicaEntry } from '../lib/orderAuthorizationText';
 import { useFileUpload } from './useFileUpload';
 
 interface UseAccountabilityProcessProps {
@@ -35,6 +36,7 @@ export const useAccountabilityProcess = ({
   const [selectedEntry, setSelectedEntry] = useState<FinancialEntry | null>(null);
   const [processStatus, setProcessStatus] = useState<'Em Andamento' | 'Concluído'>('Em Andamento');
   const [isContractBased, setIsContractBased] = useState(false);
+  const [isChamadaPublica, setIsChamadaPublica] = useState(false);
   const [discount, setDiscount] = useState(0);
   const [checklist, setChecklist] = useState<{ id: string; label: string; checked: boolean }[]>([
     { id: 'quotations', label: '3 Orçamentos anexados', checked: false },
@@ -77,6 +79,7 @@ export const useAccountabilityProcess = ({
     setBatchSiblings([]);
     setProcessStatus('Em Andamento');
     setIsContractBased(false);
+    setIsChamadaPublica(false);
     setDiscount(0);
     setProcessAttachments([]);
     setChecklist([
@@ -139,6 +142,11 @@ export const useAccountabilityProcess = ({
               items: alignedItems
             };
           });
+
+        const detectedChamadaPublica =
+          Boolean(process.is_chamada_publica) ||
+          (!process.is_contract_based && competitors.length === 0 && isChamadaPublicaEntry(entry, process));
+        setIsChamadaPublica(detectedChamadaPublica);
 
         setCompetitorQuotes(competitors);
 
@@ -203,9 +211,15 @@ export const useAccountabilityProcess = ({
         .then(({ data }) => {
           setLinkedContract(data);
           setIsContractBased(true);
+          setIsChamadaPublica(false);
         });
     } else {
       setLinkedContract(null);
+      if (!editingId && selectedEntry) {
+        const detected = isChamadaPublicaEntry(selectedEntry);
+        setIsChamadaPublica(detected);
+        if (detected) setIsContractBased(false);
+      }
     }
 
     if (selectedEntry?.batch_id) {
@@ -309,10 +323,11 @@ export const useAccountabilityProcess = ({
   const handleSave = async () => {
     if (!selectedEntry && !linkedContract) return;
 
+    const skipCompetitors = isContractBased || isChamadaPublica;
     const winningSupplierId = selectedEntry?.supplier_id || linkedContract?.supplier_id;
-    if (!isContractBased) {
+    if (!skipCompetitors) {
       if (competitorQuotes.some(q => !q.supplier_id)) {
-        return addToast('Selecione os 2 fornecedores proponentes (ou ative Serviço sob Contrato).', 'warning');
+        return addToast('Selecione os 2 fornecedores proponentes (ou ative Serviço sob Contrato / Chamada Pública).', 'warning');
       }
 
       const c1 = competitorQuotes[0]?.supplier_id;
@@ -357,6 +372,7 @@ export const useAccountabilityProcess = ({
           .update({
             status: processStatus,
             is_contract_based: isContractBased,
+            is_chamada_publica: isChamadaPublica,
             discount,
             checklist,
             attachments: processAttachments,
@@ -380,6 +396,7 @@ export const useAccountabilityProcess = ({
             school_id: selectedEntry?.school_id || linkedContract?.school_id,
             status: processStatus,
             is_contract_based: isContractBased,
+            is_chamada_publica: isChamadaPublica,
             discount,
             checklist,
             contract_id: linkedContract?.id || selectedEntry?.contract_id || null,
@@ -427,7 +444,7 @@ export const useAccountabilityProcess = ({
       const { error: winItemsErr } = await supabase.from('accountability_quote_items').insert(winQItems);
       if (winItemsErr) throw winItemsErr;
 
-      if (!isContractBased) {
+      if (!skipCompetitors) {
         for (const comp of competitorQuotes) {
           const totalVal = comp.items.reduce((acc, curr) => acc + (curr.quantity || 0) * (curr.unit_price || 0), 0);
           const { data: q, error: qe } = await supabase
@@ -673,6 +690,8 @@ export const useAccountabilityProcess = ({
     setProcessStatus,
     isContractBased,
     setIsContractBased,
+    isChamadaPublica,
+    setIsChamadaPublica,
     discount,
     setDiscount,
     checklist,

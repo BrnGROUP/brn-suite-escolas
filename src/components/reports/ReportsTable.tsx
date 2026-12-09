@@ -2,6 +2,7 @@
 import React from 'react';
 import { AccountabilityProcess } from '../../types';
 import { formatCurrency } from '../../lib/printUtils';
+import { isChamadaPublicaEntry } from '../../lib/orderAuthorizationText';
 
 interface ReportsTableProps {
     processes: AccountabilityProcess[];
@@ -22,6 +23,7 @@ const ReportsTable: React.FC<ReportsTableProps> = ({ processes, onEdit, onDelete
             ) : processes.map(process => {
                 const entry = (process as any).financial_entries;
                 const isAwardProcess = !entry && process.contract_id;
+                const isChamadaPublica = isChamadaPublicaEntry(entry, process);
                 const schoolName = entry?.schools?.name || (process as any).schools?.name || '---';
                 const description = entry?.description || (process as any).description || (isAwardProcess ? 'Documentação Inicial de Contrato' : 'Processo sem descrição');
                 const supplierName = entry?.suppliers?.name || (process as any).accountability_quotes?.find((q: any) => q.is_winner)?.supplier_name || '---';
@@ -43,6 +45,11 @@ const ReportsTable: React.FC<ReportsTableProps> = ({ processes, onEdit, onDelete
                                     {isAwardProcess && (
                                         <span className="text-[8px] bg-primary/20 text-primary px-2 py-0.5 rounded border border-primary/20 font-black uppercase whitespace-nowrap flex items-center gap-1">
                                             <span className="material-symbols-outlined text-[10px]">history_edu</span> Cotação de Contrato
+                                        </span>
+                                    )}
+                                    {isChamadaPublica && (
+                                        <span className="text-[8px] bg-emerald-500/15 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/25 font-black uppercase whitespace-nowrap flex items-center gap-1">
+                                            <span className="material-symbols-outlined text-[10px]">agriculture</span> Chamada Pública
                                         </span>
                                     )}
                                     <span className="text-[9px] bg-white/5 text-slate-400 px-2 py-0.5 rounded border border-white/10 font-black uppercase whitespace-nowrap">{entry?.nature || 'LICITAÇÃO'}</span>

@@ -110,6 +110,7 @@ export interface FinancialEntry {
     logs?: any[];
     is_locked?: boolean;
     locked_by_closure_id?: string;
+    notes?: string | null;
 }
 
 export interface Alert {
@@ -194,6 +195,7 @@ export interface AccountabilityProcess {
     status: 'Em Andamento' | 'Concluído';
     description?: string;
     is_contract_based?: boolean;
+    is_chamada_publica?: boolean;
     contract_id?: string;
     discount?: number;
     checklist?: { id: string, label: string, checked: boolean }[];

@@ -10,6 +10,7 @@ interface ProcessChecklistProps {
   checklist: ChecklistItem[];
   setChecklist: (nc: ChecklistItem[]) => void;
   isContractBased: boolean;
+  isChamadaPublica?: boolean;
   selectedEntry: any;
 }
 
@@ -17,16 +18,18 @@ export const ProcessChecklist: React.FC<ProcessChecklistProps> = ({
   checklist,
   setChecklist,
   isContractBased,
+  isChamadaPublica = false,
   selectedEntry
 }) => {
   return (
-    <section className="bg-white/[0.02] p-5 md:p-8 rounded-2xl md:rounded-[36px] border border-white/5 shadow-2xl space-y-4 md:space-y-6">
-      <label className="text-[8px] md:text-[10px] font-black uppercase text-primary tracking-widest md:tracking-[0.25em] mb-2 block opacity-60">
+    <section className="bg-white/[0.02] p-4 sm:p-6 rounded-2xl md:rounded-3xl border border-white/5 shadow-2xl space-y-4">
+      <label className="text-[9px] sm:text-[10px] font-black uppercase text-primary tracking-widest sm:tracking-[0.2em] mb-1 block opacity-70">
         3. Checklist
       </label>
       <div className="grid grid-cols-1 gap-2.5">
         {checklist.map((item, idx) => {
           if (isContractBased && item.id === 'quotations') return null;
+          if (isChamadaPublica && (item.id === 'quotations' || item.id === 'winner_price')) return null;
           // Hide Invoice/Payment items for initial Contract Cotação (Award) processes
           if (!selectedEntry && (item.id === 'invoice' || item.id === 'payment_proof')) return null;
 
@@ -70,6 +73,14 @@ export const ProcessChecklist: React.FC<ProcessChecklistProps> = ({
             <span className="material-symbols-outlined text-emerald-500">contract</span>
             <span className="text-[10px] font-black text-emerald-400 uppercase tracking-widest">
               Disposto sob Contrato Vigente
+            </span>
+          </div>
+        )}
+        {isChamadaPublica && (
+          <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-2xl flex items-center gap-3">
+            <span className="material-symbols-outlined text-emerald-500">agriculture</span>
+            <span className="text-[10px] font-black text-emerald-400 uppercase tracking-widest">
+              Aquisição via Chamada Pública (Sem Concorrentes)
             </span>
           </div>
         )}

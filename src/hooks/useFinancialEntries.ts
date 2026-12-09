@@ -38,6 +38,7 @@ export interface FinancialEntryExtended {
     contract_id?: string;
     is_locked?: boolean;
     locked_by_closure_id?: string;
+    notes?: string | null;
 }
 
 export function useFinancialEntries(user: User, filters: any = {}) {
@@ -152,7 +153,8 @@ export function useFinancialEntries(user: User, filters: any = {}) {
                     is_reconciled: i.is_reconciled,
                     bank_transaction_ref: i.bank_transaction_ref,
                     is_locked: i.is_locked,
-                    locked_by_closure_id: i.locked_by_closure_id
+                    locked_by_closure_id: i.locked_by_closure_id,
+                    notes: i.notes || null
                 };
             }) as FinancialEntryExtended[];
         },
@@ -192,13 +194,18 @@ export function useFinancialEntries(user: User, filters: any = {}) {
             });
         }
 
+        if (filters.quick === 'with_notes') {
+            result = result.filter((entry) => Boolean(entry.notes && entry.notes.trim().length > 0));
+        }
+
         if (filters.search) {
             const searchLower = filters.search.toLowerCase().trim();
             const searchDigits = searchLower.replace(/\D/g, '');
 
             result = result.filter((entry) => {
-                // Check description, document number, auth number, category, status, payment method
+                // Check description, notes, document number, auth number, category, status, payment method
                 if (entry.description?.toLowerCase().includes(searchLower)) return true;
+                if (entry.notes?.toLowerCase().includes(searchLower)) return true;
                 if (entry.document_number?.toLowerCase().includes(searchLower)) return true;
                 if (entry.auth_number?.toLowerCase().includes(searchLower)) return true;
                 if (entry.category?.toLowerCase().includes(searchLower)) return true;

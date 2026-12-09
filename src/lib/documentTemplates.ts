@@ -1,5 +1,5 @@
 import { formatCurrency, numberToWords, numberToWordsPure, getSchoolDayBefore, getQuoteDate, formatCNPJ, escapeHtml, escapeHtmlDeep } from './printUtils';
-import { getOrdemAuthorizationText, CustomOrderAuthorizationRule } from './orderAuthorizationText';
+import { getOrdemAuthorizationText, isChamadaPublicaEntry, CustomOrderAuthorizationRule } from './orderAuthorizationText';
 
 export interface OrderTemplateOptions {
     customRules?: CustomOrderAuthorizationRule[];
@@ -19,6 +19,7 @@ export interface DocumentProcess {
     discount?: number;
     category?: string;
     monthly_value?: number;
+    is_chamada_publica?: boolean;
 }
 
 const getForoByCity = (city: string = '') => {
@@ -1576,23 +1577,34 @@ ${getDocumentBaseCSS(customStyles)}
 };
 
 export const generateAllDocumentsHTML = (process: DocumentProcess, options?: OrderTemplateOptions) => {
-    const { allQuotes } = extractDocumentData(process);
+    const { allQuotes, entry } = extractDocumentData(process);
+    const isChamadaPublica = isChamadaPublicaEntry(entry, process);
 
     const extractBody = (html: string) => {
         const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
         return bodyMatch ? bodyMatch[1] : html;
     };
 
-    const ata = extractBody(generateAtaHTML(process));
     const ordem = extractBody(generateOrdemHTML(process, options));
-    const consolidacao = extractBody(generateConsolidacaoHTML(process));
     const recibo = extractBody(generateReciboHTML(process));
 
-    const quoteSections: string[] = [];
-    const quoteCount = Math.min(allQuotes.length, 3);
-    for (let i = 0; i < quoteCount; i++) {
-        const breakClass = i > 0 ? ' break-before-page' : '';
-        quoteSections.push(`<div class="doc-cotacao${breakClass}">${extractBody(generateCotacaoHTML(process, i))}</div>`);
+    const bodySections: string[] = [];
+    if (isChamadaPublica) {
+        bodySections.push(`<div class="doc-ordem">${ordem}</div>`);
+        bodySections.push(`<div class="doc-recibo">${recibo}</div>`);
+    } else {
+        const ata = extractBody(generateAtaHTML(process));
+        const consolidacao = extractBody(generateConsolidacaoHTML(process));
+        bodySections.push(`<div class="doc-ata">${ata}</div>`);
+        bodySections.push(`<div class="doc-ordem">${ordem}</div>`);
+        bodySections.push(`<div class="doc-consolidacao">${consolidacao}</div>`);
+        bodySections.push(`<div class="doc-recibo">${recibo}</div>`);
+
+        const quoteCount = Math.min(allQuotes.length, 3);
+        for (let i = 0; i < quoteCount; i++) {
+            const breakClass = i > 0 ? ' break-before-page' : '';
+            bodySections.push(`<div class="doc-cotacao${breakClass}">${extractBody(generateCotacaoHTML(process, i))}</div>`);
+        }
     }
 
     const globalCSS = `
@@ -1669,11 +1681,7 @@ export const generateAllDocumentsHTML = (process: DocumentProcess, options?: Ord
 <html lang="pt-BR">
 ${getDocumentBaseCSS(globalCSS, false, '1.4cm 1cm', true)}
 <body class="bg-white text-black">
-    <div class="doc-ata">${ata}</div>
-    <div class="doc-ordem">${ordem}</div>
-    <div class="doc-consolidacao">${consolidacao}</div>
-    <div class="doc-recibo">${recibo}</div>
-    ${quoteSections.join('\n    ')}
+    ${bodySections.join('\n    ')}
 </body>
 </html>`;
 };

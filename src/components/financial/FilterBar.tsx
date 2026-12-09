@@ -114,6 +114,13 @@ const FilterBar: React.FC<FilterBarProps> = ({
                     Sem Dados/Comprovante
                 </button>
                 <button
+                    onClick={() => setQuickFilter('with_notes')}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all border flex items-center gap-1.5 ${quickFilter === 'with_notes' ? 'bg-amber-500 text-black border-amber-500 shadow-lg shadow-amber-500/20' : 'bg-amber-500/5 text-amber-400 border-amber-500/20 hover:bg-amber-500/10'}`}
+                >
+                    <span className="material-symbols-outlined text-[15px]">notification_important</span>
+                    Com Avisos
+                </button>
+                <button
                     onClick={() => setQuickFilter('repasses')}
                     className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${quickFilter === 'repasses' ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-emerald-500/5 text-emerald-500 border-emerald-500/20 hover:bg-emerald-500/10'}`}
                 >
