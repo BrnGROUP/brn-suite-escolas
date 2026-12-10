@@ -30,6 +30,7 @@ export const useSupplierSettings = () => {
   const [cities, setCities] = useState<string[]>([]);
   const [loadingCities, setLoadingCities] = useState(false);
   const citiesCacheRef = useRef<Record<string, string[]>>({});
+  const inFlightCitiesRef = useRef<Record<string, Promise<string[]>>>({});
 
   // Queries
   const { data: suppliers = [], isLoading: loadingSuppliers } = useQuery({
@@ -151,22 +152,34 @@ export const useSupplierSettings = () => {
       return cached;
     }
 
-    setLoadingCities(true);
-    try {
-      const res = await fetch(
-        `https://servicodados.ibge.gov.br/api/v1/localidades/estados/${cleanUf}/municipios`
-      );
-      const data = await res.json();
-      const sorted: string[] = Array.isArray(data) ? data.map((c: any) => c.nome).sort() : [];
-      citiesCacheRef.current[cleanUf] = sorted;
-      setCities(sorted);
-      return sorted;
-    } catch (err: any) {
-      console.error('Erro ao buscar cidades:', err);
-      return [];
-    } finally {
-      setLoadingCities(false);
+    if (inFlightCitiesRef.current[cleanUf]) {
+      const pending = await inFlightCitiesRef.current[cleanUf];
+      setCities(pending);
+      return pending;
     }
+
+    setLoadingCities(true);
+    const requestPromise = (async () => {
+      try {
+        const res = await fetch(
+          `https://servicodados.ibge.gov.br/api/v1/localidades/estados/${cleanUf}/municipios`
+        );
+        const data = await res.json();
+        const sorted: string[] = Array.isArray(data) ? data.map((c: any) => c.nome).sort() : [];
+        citiesCacheRef.current[cleanUf] = sorted;
+        setCities(sorted);
+        return sorted;
+      } catch (err: any) {
+        console.error('Erro ao buscar cidades:', err);
+        return [];
+      } finally {
+        delete inFlightCitiesRef.current[cleanUf];
+        setLoadingCities(false);
+      }
+    })();
+
+    inFlightCitiesRef.current[cleanUf] = requestPromise;
+    return requestPromise;
   };
 
   const handleStampUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {

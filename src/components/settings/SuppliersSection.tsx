@@ -26,6 +26,7 @@ const SuppliersSection: React.FC<SuppliersSectionProps> = ({
 }) => {
     const [searchTerm, setSearchTerm] = useState('');
     const [isFetchingCep, setIsFetchingCep] = useState(false);
+    const [cepError, setCepError] = useState<string | null>(null);
     const lookupRequestIdRef = useRef(0);
 
     useEffect(() => {
@@ -41,18 +42,24 @@ const SuppliersSection: React.FC<SuppliersSectionProps> = ({
         return [newSupplier.city, ...cities];
     }, [cities, newSupplier.city]);
 
-    const handleCepChange = async (rawValue: string) => {
-        const formatted = formatCEP(rawValue);
-        const cleanCep = formatted.replace(/\D/g, '');
-        setNewSupplier((prev: any) => ({ ...prev, cep: formatted }));
+    const selectedCityValue = useMemo(() => {
+        if (!newSupplier.city) return '';
+        return findMatchingCity(newSupplier.city, cityOptions);
+    }, [cityOptions, newSupplier.city]);
 
+    const lookupCep = async (cleanCep: string) => {
         if (cleanCep.length !== 8) return;
 
         const reqId = ++lookupRequestIdRef.current;
         setIsFetchingCep(true);
+        setCepError(null);
         try {
             const result = await fetchAddressByCEP(cleanCep);
-            if (!result || lookupRequestIdRef.current !== reqId) return;
+            if (lookupRequestIdRef.current !== reqId) return;
+            if (!result) {
+                setCepError('CEP não encontrado');
+                return;
+            }
 
             setNewSupplier((prev: any) => ({
                 ...prev,
@@ -76,9 +83,27 @@ const SuppliersSection: React.FC<SuppliersSectionProps> = ({
         }
     };
 
+    const handleCepChange = async (rawValue: string) => {
+        const formatted = formatCEP(rawValue);
+        const cleanCep = formatted.replace(/\D/g, '');
+        setCepError(null);
+        setNewSupplier((prev: any) => ({ ...prev, cep: formatted }));
+
+        if (cleanCep.length !== 8) return;
+        await lookupCep(cleanCep);
+    };
+
+    const handleCepBlur = async () => {
+        const cleanCep = (newSupplier.cep || '').replace(/\D/g, '');
+        if (cleanCep.length === 8 && (!newSupplier.uf || !newSupplier.city) && !isFetchingCep) {
+            await lookupCep(cleanCep);
+        }
+    };
+
     const handleUfChange = (uf: string) => {
         lookupRequestIdRef.current++;
         setIsFetchingCep(false);
+        setCepError(null);
         setNewSupplier((prev: any) => ({ ...prev, uf, city: '' }));
     };
 
@@ -197,13 +222,16 @@ const SuppliersSection: React.FC<SuppliersSectionProps> = ({
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                         <div className="flex flex-col gap-1">
                             <label htmlFor="sup_cep" className="text-xs text-slate-400">
-                                CEP {isFetchingCep && <span className="text-[10px] text-primary animate-pulse font-bold">(Buscando...)</span>}
+                                CEP{' '}
+                                {isFetchingCep && <span className="text-[10px] text-primary animate-pulse font-bold">(Buscando...)</span>}
+                                {!isFetchingCep && cepError && <span className="text-[10px] text-amber-400 font-bold">({cepError})</span>}
                             </label>
                             <input
                                 id="sup_cep"
                                 type="text"
                                 value={newSupplier.cep}
                                 onChange={e => handleCepChange(e.target.value)}
+                                onBlur={handleCepBlur}
                                 placeholder="00.000-000"
                                 className="bg-surface-dark border border-surface-border rounded px-3 py-2 text-sm text-white focus:border-primary outline-none"
                             />
@@ -282,7 +310,7 @@ const SuppliersSection: React.FC<SuppliersSectionProps> = ({
                                 title="Selecione a Cidade"
                                 aria-label="Selecione a Cidade"
                                 id="sup_city"
-                                value={newSupplier.city}
+                                value={selectedCityValue}
                                 onChange={e => handleCityChange(e.target.value)}
                                 className="bg-surface-dark border border-surface-border rounded px-3 py-2 text-sm text-white focus:border-primary outline-none"
                                 disabled={!newSupplier.uf || loadingCities}
