@@ -2,6 +2,17 @@ import * as React from 'react';
 import { TransactionStatus, User, UserRole } from '../../types';
 import { ENTRY_CATEGORIES, EXIT_CATEGORIES } from '../../lib/constants';
 import CurrencyInput from '../common/CurrencyInput';
+import { ExistingEntrySnapshot } from '../../lib/entryDuplicateCheck';
+
+const formatShortDate = (raw?: string | null): string => {
+    if (!raw) return '—';
+    const match = String(raw).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!match) return raw;
+    return `${match[3]}/${match[2]}/${match[1]}`;
+};
+
+const formatBRL = (value: number): string =>
+    new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Math.abs(Number(value) || 0));
 
 interface EntryFormFieldsProps {
     user: User;
@@ -50,6 +61,10 @@ interface EntryFormFieldsProps {
     setInvoiceDate: (val: string) => void;
     paymentDate: string;
     setPaymentDate: (val: string) => void;
+    inlineDocWarning?: ExistingEntrySnapshot | null;
+    inlineAuthWarning?: ExistingEntrySnapshot | null;
+    onDocumentNumberBlur?: () => void;
+    onAuthNumberBlur?: () => void;
     auxData: {
         bankAccounts: any[];
         paymentMethods: any[];
@@ -103,6 +118,10 @@ export const EntryFormFields: React.FC<EntryFormFieldsProps> = ({
     setInvoiceDate,
     paymentDate,
     setPaymentDate,
+    inlineDocWarning,
+    inlineAuthWarning,
+    onDocumentNumberBlur,
+    onAuthNumberBlur,
     auxData
 }) => {
     const { bankAccounts, paymentMethods } = auxData;
@@ -364,9 +383,18 @@ export const EntryFormFields: React.FC<EntryFormFieldsProps> = ({
                                 id="document_number" 
                                 type="text" 
                                 value={documentNumber} 
-                                onChange={e => setDocumentNumber(e.target.value)} 
-                                className="bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border border-white/5 focus:border-cyan-500" 
+                                onChange={e => setDocumentNumber(e.target.value)}
+                                onBlur={onDocumentNumberBlur}
+                                className={`bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border transition-colors ${inlineDocWarning ? 'border-amber-500/70 focus:border-amber-400' : 'border-white/5 focus:border-cyan-500'}`} 
                             />
+                            {inlineDocWarning && (
+                                <div role="status" className="flex items-start gap-1.5 text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5 leading-snug">
+                                    <span className="material-symbols-outlined text-[15px] text-amber-400 shrink-0 mt-0.5">warning</span>
+                                    <span>
+                                        NF já lançada nesta escola em <strong>{formatShortDate(inlineDocWarning.invoice_date || inlineDocWarning.date)}</strong> ({formatBRL(inlineDocWarning.value)} • {inlineDocWarning.status}).
+                                    </span>
+                                </div>
+                            )}
                         </div>
                         <div className="flex flex-col gap-2">
                             <label htmlFor="custom_payment_label" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Rótulo do Nº (Opcional)</label>
@@ -385,9 +413,18 @@ export const EntryFormFields: React.FC<EntryFormFieldsProps> = ({
                                 id="auth_number" 
                                 type="text" 
                                 value={authNumber} 
-                                onChange={e => setAuthNumber(e.target.value)} 
-                                className="bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border border-white/5 focus:border-cyan-500" 
+                                onChange={e => setAuthNumber(e.target.value)}
+                                onBlur={onAuthNumberBlur}
+                                className={`bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border transition-colors ${inlineAuthWarning ? 'border-amber-500/70 focus:border-amber-400' : 'border-white/5 focus:border-cyan-500'}`} 
                             />
+                            {inlineAuthWarning && (
+                                <div role="status" className="flex items-start gap-1.5 text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5 leading-snug">
+                                    <span className="material-symbols-outlined text-[15px] text-amber-400 shrink-0 mt-0.5">warning</span>
+                                    <span>
+                                        Nº de pagamento já usado nesta escola em <strong>{formatShortDate(inlineAuthWarning.payment_date || inlineAuthWarning.date)}</strong> ({formatBRL(inlineAuthWarning.value)}{inlineAuthWarning.supplier_name ? ` • ${inlineAuthWarning.supplier_name}` : ''}).
+                                    </span>
+                                </div>
+                            )}
                         </div>
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

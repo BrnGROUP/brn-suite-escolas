@@ -54,7 +54,7 @@ export const useReconciliationMutations = ({
         const reconciledValue = Number((isNegative ? -Math.abs(splitInfo.value) : Math.abs(splitInfo.value)).toFixed(2));
         const diffValue = Math.abs(Number(original.value)) - Math.abs(splitInfo.value);
         const remainingValue = Number((isNegative ? -Math.abs(diffValue) : Math.abs(diffValue)).toFixed(2));
-        // 1. Create the "remaining balance" entry
+        // 1. Create the "remaining balance" entry (clear payment_date/auth_number so balance does not inherit old payment ref)
         const { error: insertError } = await supabase
           .from('financial_entries')
           .insert({
@@ -64,6 +64,8 @@ export const useReconciliationMutations = ({
             is_reconciled: false,
             reconciled_at: null,
             bank_transaction_ref: null,
+            auth_number: null,
+            payment_date: null,
             status: TransactionStatus.PENDENTE,
             description: `[SALDO] ${original.description}`,
             batch_id: null, // Force to null so it's a standalone entry, not grouped in Rateio

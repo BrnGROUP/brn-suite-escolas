@@ -5,6 +5,17 @@ import { EntryFormFields } from './EntryFormFields';
 import { SplitModeSection } from './SplitModeSection';
 import { AttachmentSection } from './AttachmentSection';
 import { AuditLogTab } from './AuditLogTab';
+import { stripPaymentLabelPrefix } from '../../lib/entryDuplicateCheck';
+
+const formatDateBR = (raw?: string | null): string => {
+    if (!raw) return '—';
+    const match = String(raw).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!match) return raw;
+    return `${match[3]}/${match[2]}/${match[1]}`;
+};
+
+const formatCurrencyBR = (value: number): string =>
+    new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Math.abs(Number(value) || 0));
 
 interface EntryFormModalProps {
     isOpen: boolean;
@@ -20,24 +31,15 @@ interface EntryFormModalProps {
 const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
     const { isOpen, onClose, editingId, editingBatchId } = props;
 
-    // Close on Escape key press
-    React.useEffect(() => {
-        const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') {
-                onClose();
-            }
-        };
-        if (isOpen) {
-            window.addEventListener('keydown', handleKeyDown);
-        }
-        return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [isOpen, onClose]);
-
 
     const {
         activeTab,
         setActiveTab,
         isUploading,
+        isSaving,
+        inlineDocWarning,
+        inlineAuthWarning,
+        duplicateAlert,
         type,
         setType,
         category,
@@ -102,8 +104,29 @@ const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
         filteredSuppliers,
         handleFileUpload,
         removeAttachment,
-        handleSave
+        checkDocumentNumberBlur,
+        checkAuthNumberBlur,
+        handleSave,
+        confirmDuplicateSave,
+        cancelDuplicateSave
     } = useEntryForm(props);
+
+    // Close duplicate popup first, or main modal on Escape key press
+    React.useEffect(() => {
+        const handleKeyDown = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                if (duplicateAlert) {
+                    cancelDuplicateSave();
+                } else {
+                    onClose();
+                }
+            }
+        };
+        if (isOpen) {
+            window.addEventListener('keydown', handleKeyDown);
+        }
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [isOpen, onClose, duplicateAlert, cancelDuplicateSave]);
 
     if (!isOpen) return null;
 
@@ -196,6 +219,10 @@ const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
                             setPaymentDate={setPaymentDate}
                             customPaymentLabel={customPaymentLabel}
                             setCustomPaymentLabel={setCustomPaymentLabel}
+                            inlineDocWarning={inlineDocWarning}
+                            inlineAuthWarning={inlineAuthWarning}
+                            onDocumentNumberBlur={checkDocumentNumberBlur}
+                            onAuthNumberBlur={checkAuthNumberBlur}
                             auxData={props.auxData}
                         />
 
@@ -273,20 +300,123 @@ const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
                 <div className="p-6 md:p-8 border-t border-white/5 flex justify-end gap-3 bg-cyan-500/5 shrink-0">
                     <button 
                         type="button"
-                        onClick={onClose} 
-                        className="px-6 py-3 rounded-xl text-slate-400 hover:bg-white/5 font-bold transition-all"
+                        onClick={onClose}
+                        disabled={isSaving}
+                        className="px-6 py-3 rounded-xl text-slate-400 hover:bg-white/5 font-bold transition-all disabled:opacity-50"
                     >
                         Cancelar
                     </button>
                     <button 
                         type="button"
-                        onClick={handleSave} 
-                        className="px-10 py-3 bg-cyan-500 hover:bg-cyan-600 text-white rounded-xl font-bold shadow-lg shadow-cyan-500/20 transition-all active:scale-95"
+                        onClick={handleSave}
+                        disabled={isSaving}
+                        className="px-10 py-3 bg-cyan-500 hover:bg-cyan-600 text-white rounded-xl font-bold shadow-lg shadow-cyan-500/20 transition-all active:scale-95 disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-2"
                     >
-                        Salvar Lançamento
+                        {isSaving && <span className="material-symbols-outlined text-base animate-spin">sync</span>}
+                        {isSaving ? 'Salvando...' : 'Salvar Lançamento'}
                     </button>
                 </div>
             </div>
+
+            {duplicateAlert && duplicateAlert.matches.length > 0 && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-labelledby="dup_alert_title"
+                    className="fixed inset-0 z-[130] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-150"
+                    onClick={cancelDuplicateSave}
+                >
+                    <div
+                        className="w-full max-w-2xl bg-[#0f172a] border border-white/15 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+                        onClick={e => e.stopPropagation()}
+                    >
+                        <div className={`px-6 py-5 border-b flex items-start gap-3 ${duplicateAlert.severity === 'block' ? 'bg-red-500/10 border-red-500/25' : 'bg-amber-500/10 border-amber-500/25'}`}>
+                            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${duplicateAlert.severity === 'block' ? 'bg-red-500/20 text-red-400' : 'bg-amber-500/20 text-amber-400'}`}>
+                                <span className="material-symbols-outlined text-2xl">
+                                    {duplicateAlert.severity === 'block' ? 'block' : 'warning'}
+                                </span>
+                            </div>
+                            <div className="min-w-0 flex-1">
+                                <h4 id="dup_alert_title" className="text-base font-black text-white">
+                                    {duplicateAlert.severity === 'block'
+                                        ? 'Lançamento Duplicado Bloqueado'
+                                        : 'Possível Duplicidade Encontrada'}
+                                </h4>
+                                <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                                    {duplicateAlert.severity === 'block'
+                                        ? 'Já existe um lançamento idêntico registrado nesta escola. Revise o registro existente antes de prosseguir.'
+                                        : 'Encontramos lançamento(s) com referências iguais ou muito semelhantes nesta escola. Confira os dados abaixo e decida se deseja continuar ou cancelar.'}
+                                </p>
+                            </div>
+                        </div>
+
+                        <div className="p-5 overflow-y-auto space-y-3 custom-scrollbar">
+                            {duplicateAlert.matches.map((match, idx) => {
+                                const ex = match.existing;
+                                const cleanAuth = stripPaymentLabelPrefix(ex.auth_number);
+                                return (
+                                    <div
+                                        key={`${ex.id}-${idx}`}
+                                        className={`rounded-xl p-4 border space-y-3 ${match.severity === 'block' ? 'bg-red-500/5 border-red-500/25' : 'bg-[#111a22] border-amber-500/25'}`}
+                                    >
+                                        <div className="flex items-start justify-between gap-2">
+                                            <span className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded ${match.severity === 'block' ? 'bg-red-500/20 text-red-300' : 'bg-amber-500/20 text-amber-300'}`}>
+                                                {match.severity === 'block' ? 'Duplicidade Exata' : 'Atenção — Conferir'}
+                                            </span>
+                                            <span className="text-xs font-black text-white whitespace-nowrap">
+                                                {formatCurrencyBR(ex.value)}
+                                            </span>
+                                        </div>
+
+                                        <p className="text-xs text-slate-300 leading-snug">{match.reasonLabel}</p>
+
+                                        <div className="bg-black/30 rounded-lg p-3 border border-white/5 space-y-2 text-xs">
+                                            <div className="font-bold text-white uppercase break-words">{ex.description || 'Sem descrição'}</div>
+                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-[11px] text-slate-400">
+                                                {ex.supplier_name && (
+                                                    <div><span className="text-slate-500 font-bold">Fornecedor:</span> <span className="text-slate-200">{ex.supplier_name}</span></div>
+                                                )}
+                                                {ex.program_name && (
+                                                    <div><span className="text-slate-500 font-bold">Programa:</span> <span className="text-slate-200">{ex.program_name}</span></div>
+                                                )}
+                                                <div><span className="text-slate-500 font-bold">Nº Documento (NF):</span> <span className="text-slate-200 font-mono">{ex.document_number || '—'}</span></div>
+                                                <div><span className="text-slate-500 font-bold">Nº Pagamento:</span> <span className="text-slate-200 font-mono">{cleanAuth || '—'}</span></div>
+                                                <div><span className="text-slate-500 font-bold">Data da Nota:</span> <span className="text-slate-200">{formatDateBR(ex.invoice_date)}</span></div>
+                                                <div><span className="text-slate-500 font-bold">Data Pagto / Lanç.:</span> <span className="text-slate-200">{formatDateBR(ex.payment_date || ex.date)}</span></div>
+                                                <div><span className="text-slate-500 font-bold">Status:</span> <span className="text-slate-200">{ex.status}</span></div>
+                                                {ex.batch_id && (
+                                                    <div><span className="text-cyan-400 font-bold">Lançamento em Rateio</span></div>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        <div className="px-6 py-4 border-t border-white/10 bg-black/30 flex flex-col-reverse sm:flex-row justify-end gap-2.5">
+                            <button
+                                type="button"
+                                onClick={cancelDuplicateSave}
+                                disabled={isSaving}
+                                className="px-5 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 font-bold text-xs uppercase tracking-wider transition-all"
+                            >
+                                {duplicateAlert.severity === 'block' ? 'Voltar e Revisar' : 'Cancelar'}
+                            </button>
+                            {duplicateAlert.severity === 'warn' && (
+                                <button
+                                    type="button"
+                                    onClick={confirmDuplicateSave}
+                                    disabled={isSaving}
+                                    className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-xs uppercase tracking-wider shadow-lg shadow-amber-500/20 transition-all disabled:opacity-50"
+                                >
+                                    {isSaving ? 'Salvando...' : 'Continuar e Salvar Mesmo Assim'}
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };

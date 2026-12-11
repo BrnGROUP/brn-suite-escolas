@@ -5,6 +5,15 @@ import { useToast } from '../context/ToastContext';
 import { useFileUpload } from './useFileUpload';
 import { ENTRY_CATEGORIES, EXIT_CATEGORIES } from '../lib/constants';
 import { updateContractStatusFromEntries } from '../lib/contractStatusHelper';
+import {
+    DuplicateCheckResult,
+    ExistingEntrySnapshot,
+    evaluateDuplicateRisk,
+    findInlineInvoiceMatches,
+    findInlinePaymentMatches,
+    normalizeAuthNumber,
+    normalizeDocumentNumber,
+} from '../lib/entryDuplicateCheck';
 
 export interface SplitItem {
     id: string;
@@ -38,6 +47,12 @@ export const useEntryForm = ({
 }: UseEntryFormProps) => {
     // UI States
     const [activeTab, setActiveTab] = React.useState<'dados' | 'historico'>('dados');
+    const [isSaving, setIsSaving] = React.useState(false);
+    const isSavingRef = React.useRef(false);
+    const [inlineDocWarning, setInlineDocWarning] = React.useState<ExistingEntrySnapshot | null>(null);
+    const [inlineAuthWarning, setInlineAuthWarning] = React.useState<ExistingEntrySnapshot | null>(null);
+    const [duplicateAlert, setDuplicateAlert] = React.useState<DuplicateCheckResult | null>(null);
+    const schoolEntriesCacheRef = React.useRef<{ schoolId: string; rows: ExistingEntrySnapshot[]; fetchedAt: number } | null>(null);
     const { addToast } = useToast();
     const { uploadFile, isUploading } = useFileUpload({ bucket: 'documents', compress: true });
 
@@ -148,7 +163,92 @@ export const useEntryForm = ({
         setSingleNature(TransactionNature.CUSTEIO);
         setActiveTab('dados');
         setSelectedContractId('');
+        setInlineDocWarning(null);
+        setInlineAuthWarning(null);
+        setDuplicateAlert(null);
+        schoolEntriesCacheRef.current = null;
     }, [user.schoolId]);
+
+    const fetchSchoolEntriesForDuplicateCheck = React.useCallback(async (schoolId: string, forceFresh = false): Promise<ExistingEntrySnapshot[]> => {
+        if (!schoolId) return [];
+        const cached = schoolEntriesCacheRef.current;
+        if (!forceFresh && cached && cached.schoolId === schoolId && Date.now() - cached.fetchedAt < 15000) {
+            return cached.rows;
+        }
+        try {
+            const { data, error } = await supabase
+                .from('financial_entries')
+                .select('id, school_id, supplier_id, batch_id, type, date, invoice_date, payment_date, value, status, description, document_number, auth_number, schools(name), programs(name), suppliers(name)')
+                .eq('school_id', schoolId);
+
+            if (error || !Array.isArray(data)) return [];
+
+            const mapped: ExistingEntrySnapshot[] = data.map((row: any) => ({
+                id: row.id,
+                school_id: row.school_id,
+                school_name: row.schools?.name || undefined,
+                program_name: row.programs?.name || undefined,
+                supplier_id: row.supplier_id || null,
+                supplier_name: row.suppliers?.name || undefined,
+                batch_id: row.batch_id || null,
+                type: row.type,
+                date: row.date,
+                invoice_date: row.invoice_date || null,
+                payment_date: row.payment_date || null,
+                value: Number(row.value) || 0,
+                status: row.status,
+                description: row.description || '',
+                document_number: row.document_number || null,
+                auth_number: row.auth_number || null,
+            }));
+
+            schoolEntriesCacheRef.current = { schoolId, rows: mapped, fetchedAt: Date.now() };
+            return mapped;
+        } catch {
+            return [];
+        }
+    }, []);
+
+    React.useEffect(() => {
+        setInlineDocWarning(null);
+    }, [documentNumber, selectedSchoolId, selectedSupplierId]);
+
+    React.useEffect(() => {
+        setInlineAuthWarning(null);
+    }, [authNumber, customPaymentLabel, selectedSchoolId]);
+
+    const checkDocumentNumberBlur = React.useCallback(async () => {
+        if (!selectedSchoolId || !selectedSupplierId || !normalizeDocumentNumber(documentNumber)) {
+            setInlineDocWarning(null);
+            return;
+        }
+        const rows = await fetchSchoolEntriesForDuplicateCheck(selectedSchoolId, false);
+        const matches = findInlineInvoiceMatches(
+            selectedSchoolId,
+            selectedSupplierId,
+            documentNumber,
+            rows,
+            editingId,
+            editingBatchId
+        );
+        setInlineDocWarning(matches[0] || null);
+    }, [selectedSchoolId, selectedSupplierId, documentNumber, editingId, editingBatchId, fetchSchoolEntriesForDuplicateCheck]);
+
+    const checkAuthNumberBlur = React.useCallback(async () => {
+        if (!selectedSchoolId || !normalizeAuthNumber(authNumber)) {
+            setInlineAuthWarning(null);
+            return;
+        }
+        const rows = await fetchSchoolEntriesForDuplicateCheck(selectedSchoolId, false);
+        const matches = findInlinePaymentMatches(
+            selectedSchoolId,
+            authNumber,
+            rows,
+            editingId,
+            editingBatchId
+        );
+        setInlineAuthWarning(matches[0] || null);
+    }, [selectedSchoolId, authNumber, editingId, editingBatchId, fetchSchoolEntriesForDuplicateCheck]);
 
     const fetchLinkedStatement = React.useCallback(async (accId?: string, entryDateStr?: string) => {
         const targetAccId = accId || selectedBankAccountId;
@@ -398,7 +498,9 @@ export const useEntryForm = ({
     };
 
     // Save handling
-    const handleSave = async () => {
+    const executeSave = async (bypassWarnings = false) => {
+        if (isSavingRef.current) return;
+
         const finalDate = isSimplified ? date : (paymentDate || invoiceDate);
         if (!finalDate) {
             addToast(isSimplified ? 'Preencha a Data do lançamento.' : 'Preencha a Data da Nota ou a Data do Pagamento.', 'warning');
@@ -430,7 +532,45 @@ export const useEntryForm = ({
             }
         }
 
+        isSavingRef.current = true;
+        setIsSaving(true);
+
         try {
+            const formattedAuthValue = customPaymentLabel ? `${customPaymentLabel}|||${authNumber}` : (authNumber || null);
+
+            // Check for duplicates scoped to the same school before persisting
+            const freshSchoolRows = await fetchSchoolEntriesForDuplicateCheck(selectedSchoolId, true);
+            const dupCheck = evaluateDuplicateRisk(
+                {
+                    schoolId: selectedSchoolId,
+                    supplierId: selectedSupplierId || null,
+                    type,
+                    value: valNum,
+                    date: finalDate,
+                    invoiceDate: invoiceDate || null,
+                    paymentDate: paymentDate || null,
+                    documentNumber: documentNumber || null,
+                    authNumber: formattedAuthValue,
+                    status,
+                    editingId,
+                    editingBatchId,
+                },
+                freshSchoolRows
+            );
+
+            if (dupCheck.severity === 'block') {
+                setDuplicateAlert(dupCheck);
+                return;
+            }
+
+            if (dupCheck.severity === 'warn' && !bypassWarnings) {
+                setDuplicateAlert(dupCheck);
+                return;
+            }
+
+            setDuplicateAlert(null);
+            const duplicateBypassSuffix = bypassWarnings ? ' (Confirmado pelo usuário após alerta de possível duplicidade)' : '';
+
             const batchId = editingBatchId || (isSplitMode ? (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16); })) : null);
             let originalData: any = null;
             let originalEntries: any[] = [];
@@ -477,7 +617,7 @@ export const useEntryForm = ({
                         payment_method_id: selectedPaymentMethodId || null,
                         invoice_date: invoiceDate || null,
                         document_number: documentNumber || null,
-                        auth_number: customPaymentLabel ? `${customPaymentLabel}|||${authNumber}` : (authNumber || null),
+                        auth_number: formattedAuthValue,
                         payment_date: paymentDate || null,
                         attachments,
                         notes: notes.trim() || null,
@@ -499,9 +639,9 @@ export const useEntryForm = ({
                         entry_id: savedEntries[0].id,
                         user_name: user.name,
                         action: editingBatchId ? 'UPDATE' : 'CREATE',
-                        details: editingBatchId 
+                        details: (editingBatchId 
                             ? `${hasLockedOriginal ? 'ADMIN BYPASS: ' : ''}Edição de lote (rateio) - ID Lote: ${batchId}` 
-                            : `Criação de lote (rateio) - ID Lote: ${batchId}`
+                            : `Criação de lote (rateio) - ID Lote: ${batchId}`) + duplicateBypassSuffix
                     }).select();
                 }
             } else {
@@ -529,7 +669,7 @@ export const useEntryForm = ({
                     payment_method_id: selectedPaymentMethodId || null,
                     invoice_date: invoiceDate || null,
                     document_number: documentNumber || null,
-                    auth_number: customPaymentLabel ? `${customPaymentLabel}|||${authNumber}` : (authNumber || null),
+                    auth_number: formattedAuthValue,
                     payment_date: paymentDate || null,
                     attachments,
                     notes: notes.trim() || null,
@@ -561,9 +701,9 @@ export const useEntryForm = ({
                         user_name: user.name,
                         action: editingId ? 'UPDATE' : 'CREATE',
                         changes: editingId ? (Object.keys(changes).length > 0 ? changes : null) : null,
-                        details: editingId 
+                        details: (editingId 
                             ? `${isLockedOriginal ? 'ADMIN BYPASS: ' : ''}Alteração de dados cadastrais` 
-                            : 'Criação do lançamento'
+                            : 'Criação do lançamento') + duplicateBypassSuffix
                     }).select();
                 }
             }
@@ -576,13 +716,21 @@ export const useEntryForm = ({
                 await updateContractStatusFromEntries(originalData.contract_id);
             }
 
+            schoolEntriesCacheRef.current = null;
             onSave();
             addToast('Lançamento salvo com sucesso!', 'success');
             onClose();
         } catch (err: any) {
             addToast(`Erro ao salvar: ${err.message}`, 'error');
+        } finally {
+            isSavingRef.current = false;
+            setIsSaving(false);
         }
     };
+
+    const handleSave = () => executeSave(false);
+    const confirmDuplicateSave = () => executeSave(true);
+    const cancelDuplicateSave = () => setDuplicateAlert(null);
 
     // Trigger loads
     React.useEffect(() => {
@@ -733,6 +881,10 @@ export const useEntryForm = ({
         activeTab,
         setActiveTab,
         isUploading,
+        isSaving,
+        inlineDocWarning,
+        inlineAuthWarning,
+        duplicateAlert,
 
         // Form States
         type,
@@ -804,6 +956,10 @@ export const useEntryForm = ({
         // Actions
         handleFileUpload,
         removeAttachment,
-        handleSave
+        checkDocumentNumberBlur,
+        checkAuthNumberBlur,
+        handleSave,
+        confirmDuplicateSave,
+        cancelDuplicateSave
     };
 };
