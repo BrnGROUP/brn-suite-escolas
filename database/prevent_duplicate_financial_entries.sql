@@ -51,7 +51,7 @@ DECLARE
   v_has_dup BOOLEAN := FALSE;
 BEGIN
   -- Never block reversed entries
-  IF LOWER(COALESCE(NEW.status, '')) LIKE '%estornado%' THEN
+  IF LOWER(COALESCE(NEW.status::text, '')) LIKE '%estornado%' THEN
     RETURN NEW;
   END IF;
 
@@ -84,7 +84,7 @@ BEGIN
       FROM public.financial_entries fe
       WHERE fe.id IS DISTINCT FROM NEW.id
         AND (NEW.batch_id IS NULL OR fe.batch_id IS DISTINCT FROM NEW.batch_id)
-        AND LOWER(COALESCE(fe.status, '')) NOT LIKE '%estornado%'
+        AND LOWER(COALESCE(fe.status::text, '')) NOT LIKE '%estornado%'
         AND COALESCE(fe.description, '') NOT LIKE '[SALDO]%'
         AND fe.school_id = NEW.school_id
         AND fe.supplier_id = NEW.supplier_id
@@ -115,7 +115,7 @@ BEGIN
       FROM public.financial_entries fe
       WHERE fe.id IS DISTINCT FROM NEW.id
         AND (NEW.batch_id IS NULL OR fe.batch_id IS DISTINCT FROM NEW.batch_id)
-        AND LOWER(COALESCE(fe.status, '')) NOT LIKE '%estornado%'
+        AND LOWER(COALESCE(fe.status::text, '')) NOT LIKE '%estornado%'
         AND fe.school_id = NEW.school_id
         AND fe.supplier_id = NEW.supplier_id
         AND public.normalize_financial_ref(fe.auth_number, TRUE) = v_auth
