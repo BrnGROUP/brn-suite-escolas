@@ -23,6 +23,7 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
     const [showIgnored, setShowIgnored] = useState(false);
 
     const ignoredCount = transactions.filter(t => t.status === 'ignored').length;
+    const reviewCount = transactions.filter(t => t.status === 'review').length;
     const visibleTransactions = showIgnored
         ? transactions
         : transactions.filter(t => t.status !== 'ignored');
@@ -51,6 +52,12 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                 <span className="material-symbols-outlined text-[14px]">done_all</span>
                                 Conciliar {transactions.filter(t => t.status === 'matched').length}
                             </button>
+                        )}
+                        {reviewCount > 0 && (
+                            <span className="text-[9px] md:text-[10px] bg-amber-500/15 text-amber-400 border border-amber-500/30 px-3 py-1.5 rounded-full font-black uppercase tracking-widest flex items-center gap-1.5 justify-center">
+                                <span className="material-symbols-outlined text-[14px]">rule</span>
+                                {reviewCount} p/ Conferir
+                            </span>
                         )}
                         {ignoredCount > 0 && (
                             <button
@@ -157,13 +164,15 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                     <td className="px-6 py-4">
                                         {bt.status === 'reconciled' && matchedEntry ? (
                                             <div className="flex flex-col gap-2 bg-emerald-500/10 border border-emerald-500/20 p-3 rounded-2xl relative group/card overflow-hidden">
-                                                <div className="absolute top-0 right-0 p-1 bg-emerald-500/20 text-[8px] font-black text-emerald-400 uppercase tracking-tighter rounded-bl-lg">Conciliado</div>
+                                                <div className="absolute top-0 right-0 px-1.5 py-0.5 bg-emerald-500/20 text-[8px] font-black text-emerald-400 uppercase tracking-tighter rounded-bl-lg">
+                                                    {String(matchedEntry.status || '').toLowerCase().includes('estornado') ? 'Conciliado (Estornado)' : 'Conciliado'}
+                                                </div>
                                                 <div className="flex items-center gap-2">
                                                     <div className="w-6 h-6 rounded-lg bg-emerald-500/20 flex items-center justify-center text-emerald-400">
                                                         <span className="material-symbols-outlined text-[14px]">verified</span>
                                                     </div>
                                                     <div className="flex flex-col min-w-0">
-                                                        <span className="text-[10px] text-white font-black truncate max-w-[150px]">{matchedEntry.description}</span>
+                                                        <span className="text-[10px] text-white font-black truncate max-w-[180px]">{matchedEntry.description}</span>
                                                         <span className="text-[8px] text-emerald-500/60 font-black uppercase tracking-widest mt-0.5">Lançamento no Sistema</span>
                                                     </div>
                                                 </div>
@@ -182,22 +191,42 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                             </div>
                                         ) : bt.status === 'matched' && matchedEntry ? (
                                             <div className="flex flex-col gap-2 bg-emerald-500/5 border border-emerald-500/20 p-3 rounded-2xl relative group/card overflow-hidden">
-                                                <div className="absolute top-0 right-0 p-1 bg-emerald-500 text-[8px] font-black text-white uppercase tracking-tighter rounded-bl-lg transform translate-x-1 -translate-y-1 group-hover/card:translate-x-0 group-hover/card:translate-y-0 transition-transform">95% Match</div>
-                                                <div className="flex items-center gap-2">
-                                                    <div className="w-6 h-6 rounded-lg bg-emerald-500/20 flex items-center justify-center text-emerald-400">
+                                                <div className="absolute top-0 right-0 px-2 py-0.5 bg-emerald-600 text-[8px] font-black text-white uppercase tracking-tighter rounded-bl-lg">
+                                                    {bt.match_reason || 'Correspondência'}
+                                                </div>
+                                                <div className="flex items-center gap-2 pr-16">
+                                                    <div className="w-6 h-6 rounded-lg bg-emerald-500/20 flex items-center justify-center text-emerald-400 shrink-0">
                                                         <span className="material-symbols-outlined text-[14px]">account_balance_wallet</span>
                                                     </div>
-                                                    <span className="text-[10px] text-emerald-400 font-bold uppercase truncate max-w-[150px]">{matchedEntry.description}</span>
+                                                    <span className="text-[10px] text-emerald-400 font-bold uppercase truncate max-w-[180px]">{matchedEntry.description}</span>
                                                 </div>
                                                 <div className="flex justify-between items-center text-[9px]">
                                                     <span className="text-slate-500 flex items-center gap-1">
                                                         <span className="material-symbols-outlined text-[10px]">calendar_today</span>
-                                                        {new Date(matchedEntry.date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}
+                                                        {new Date(matchedEntry.payment_date || matchedEntry.date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}
                                                     </span>
                                                     <span className="text-emerald-500 font-black">
                                                         {Number(matchedEntry.value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                                                     </span>
                                                 </div>
+                                            </div>
+                                        ) : bt.status === 'review' ? (
+                                            <div className={`flex flex-col gap-1.5 p-3 rounded-2xl border ${bt.review_reason === 'reversed_only' ? 'bg-red-500/10 border-red-500/30' : 'bg-amber-500/10 border-amber-500/30'}`}>
+                                                <div className="flex items-center gap-2">
+                                                    <span className={`material-symbols-outlined text-base shrink-0 ${bt.review_reason === 'reversed_only' ? 'text-red-400' : 'text-amber-400'}`}>
+                                                        {bt.review_reason === 'reversed_only' ? 'history' : 'rule'}
+                                                    </span>
+                                                    <span className={`text-[10px] font-black uppercase tracking-wide ${bt.review_reason === 'reversed_only' ? 'text-red-300' : 'text-amber-300'}`}>
+                                                        {bt.review_reason === 'reversed_only'
+                                                            ? 'Conferir (Estornado)'
+                                                            : `Conferir (Empate • ${bt.candidate_entry_ids?.length || 2} candidatos)`}
+                                                    </span>
+                                                </div>
+                                                <span className="text-[9px] text-slate-300 leading-snug">
+                                                    {bt.review_reason === 'reversed_only'
+                                                        ? 'Apenas lançamento Estornado compatível. Confirme se este valor realmente saiu no extrato.'
+                                                        : 'Mais de um lançamento compatível. Escolha qual corresponde a esta movimentação.'}
+                                                </span>
                                             </div>
                                         ) : (
                                             <div className="flex items-center gap-2 text-amber-500/50 italic p-3 border border-dashed border-amber-500/20 rounded-2xl">
@@ -237,20 +266,36 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                                         >
                                                             Confirmar Lançamento
                                                         </button>
+                                                    ) : bt.status === 'review' ? (
+                                                        <button
+                                                            onClick={() => onManualMatchStart(bt)}
+                                                            className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 whitespace-nowrap"
+                                                        >
+                                                            {bt.review_reason === 'reversed_only' ? 'Conferir / Vincular' : 'Escolher Lançamento'}
+                                                        </button>
                                                     ) : (
                                                         <button
                                                             onClick={() => onQuickCreateStart(bt)}
-                                                            className="px-4 py-2 bg-indigo-500/10 hover:bg-indigo-500 hover:text-white text-indigo-400 border border-indigo-500/20 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap"
+                                                            className="px-4 py-2 bg-cyan-500/10 hover:bg-cyan-500 hover:text-white text-cyan-400 border border-cyan-500/25 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all whitespace-nowrap"
                                                         >
                                                             Criar Novo Lançamento
                                                         </button>
                                                     )}
-                                                    <button
-                                                        onClick={() => onManualMatchStart(bt)}
-                                                        className="px-4 py-1 text-slate-500 hover:text-white text-[9px] font-black uppercase tracking-widest transition-all"
-                                                    >
-                                                        Vincular Manualmente
-                                                    </button>
+                                                    {bt.status === 'review' ? (
+                                                        <button
+                                                            onClick={() => onQuickCreateStart(bt)}
+                                                            className="px-4 py-1 text-slate-500 hover:text-white text-[9px] font-black uppercase tracking-widest transition-all"
+                                                        >
+                                                            Criar Novo Lançamento
+                                                        </button>
+                                                    ) : (
+                                                        <button
+                                                            onClick={() => onManualMatchStart(bt)}
+                                                            className="px-4 py-1 text-slate-500 hover:text-white text-[9px] font-black uppercase tracking-widest transition-all"
+                                                        >
+                                                            Vincular Manualmente
+                                                        </button>
+                                                    )}
                                                 </>
                                             )}
                                         </div>
@@ -335,6 +380,11 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                     </div>
                                 ) : bt.status === 'matched' && matchedEntry ? (
                                     <div className="bg-emerald-500/5 border border-emerald-500/20 p-3 rounded-xl relative overflow-hidden">
+                                        {bt.match_reason && (
+                                            <span className="inline-block mb-1.5 px-2 py-0.5 bg-emerald-600/80 text-[8px] font-black text-white uppercase rounded">
+                                                {bt.match_reason}
+                                            </span>
+                                        )}
                                         <div className="flex items-center gap-3">
                                             <div className="w-8 h-8 rounded-lg bg-emerald-500/20 flex items-center justify-center text-emerald-400 shrink-0">
                                                 <span className="material-symbols-outlined text-[18px]">account_balance_wallet</span>
@@ -342,11 +392,25 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                             <div className="flex-1 min-w-0">
                                                 <span className="text-[10px] text-emerald-400 font-bold uppercase truncate block">{matchedEntry.description}</span>
                                                 <div className="flex justify-between items-center text-[9px] mt-1">
-                                                    <span className="text-slate-500">{new Date(matchedEntry.date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</span>
+                                                    <span className="text-slate-500">{new Date(matchedEntry.payment_date || matchedEntry.date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</span>
                                                     <span className="text-emerald-500 font-black">{Number(matchedEntry.value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
                                                 </div>
                                             </div>
                                         </div>
+                                    </div>
+                                ) : bt.status === 'review' ? (
+                                    <div className={`p-3 rounded-xl border space-y-1 ${bt.review_reason === 'reversed_only' ? 'bg-red-500/10 border-red-500/30' : 'bg-amber-500/10 border-amber-500/30'}`}>
+                                        <span className={`text-[10px] font-black uppercase flex items-center gap-1.5 ${bt.review_reason === 'reversed_only' ? 'text-red-300' : 'text-amber-300'}`}>
+                                            <span className="material-symbols-outlined text-sm">{bt.review_reason === 'reversed_only' ? 'history' : 'rule'}</span>
+                                            {bt.review_reason === 'reversed_only'
+                                                ? 'Conferir (Estornado)'
+                                                : `Conferir (Empate • ${bt.candidate_entry_ids?.length || 2} candidatos)`}
+                                        </span>
+                                        <p className="text-[9px] text-slate-300">
+                                            {bt.review_reason === 'reversed_only'
+                                                ? 'Apenas lançamento Estornado compatível.'
+                                                : 'Mais de um lançamento compatível; escolha qual corresponde.'}
+                                        </p>
                                     </div>
                                 ) : (
                                     <div className="flex items-center gap-2 text-amber-500/50 italic p-3 border border-dashed border-amber-500/20 rounded-xl bg-black/20">
@@ -388,20 +452,36 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                             >
                                                 Confirmar Lançamento
                                             </button>
+                                        ) : bt.status === 'review' ? (
+                                            <button
+                                                onClick={() => onManualMatchStart(bt)}
+                                                className="w-full h-11 bg-amber-500 text-slate-950 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all"
+                                            >
+                                                {bt.review_reason === 'reversed_only' ? 'Conferir / Vincular' : 'Escolher Lançamento'}
+                                            </button>
                                         ) : (
                                             <button
                                                 onClick={() => onQuickCreateStart(bt)}
-                                                className="w-full h-11 bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all"
+                                                className="w-full h-11 bg-cyan-500/10 text-cyan-400 border border-cyan-500/25 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all"
                                             >
                                                 Criar Novo Lançamento
                                             </button>
                                         )}
-                                        <button
-                                            onClick={() => onManualMatchStart(bt)}
-                                            className="w-full py-2 text-slate-500 text-[9px] font-black uppercase tracking-widest"
-                                        >
-                                            Vincular Manualmente
-                                        </button>
+                                        {bt.status === 'review' ? (
+                                            <button
+                                                onClick={() => onQuickCreateStart(bt)}
+                                                className="w-full py-2 text-slate-500 text-[9px] font-black uppercase tracking-widest"
+                                            >
+                                                Criar Novo Lançamento
+                                            </button>
+                                        ) : (
+                                            <button
+                                                onClick={() => onManualMatchStart(bt)}
+                                                className="w-full py-2 text-slate-500 text-[9px] font-black uppercase tracking-widest"
+                                            >
+                                                Vincular Manualmente
+                                            </button>
+                                        )}
                                     </>
                                 )}
                             </div>

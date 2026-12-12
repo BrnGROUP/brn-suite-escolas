@@ -84,6 +84,35 @@ describe('bankParsers', () => {
       expect(result.transactions[0]!.value).toBe(50.00);
       expect(result.transactions[0]!.description).toBe('TARIFA BANCARIA');
     });
+
+    it('should generate distinct date-scoped fitids for repeated bank FITIDs across months and extract CHECKNUM', () => {
+      const ofxAug = `
+        <OFX><STMTTRN>
+          <DTPOSTED>20260825120000[-3:BRT]
+          <TRNAMT>-73.00
+          <FITID>000000
+          <CHECKNUM>000078
+          <MEMO>TARIFA MANUTENCAO CONTA A
+        </STMTTRN></OFX>
+      `;
+      const ofxSep = `
+        <OFX><STMTTRN>
+          <DTPOSTED>20260925120000[-3:BRT]
+          <TRNAMT>-73.00
+          <FITID>000000
+          <MEMO>TARIFA MANUTENCAO CONTA A
+        </STMTTRN></OFX>
+      `;
+
+      const aug = parseOFX(ofxAug, 'ago.ofx', 'Conta Corrente', 'acc-12345678').transactions[0]!;
+      const sep = parseOFX(ofxSep, 'set.ofx', 'Conta Corrente', 'acc-12345678').transactions[0]!;
+
+      expect(aug.fitid).not.toBe(sep.fitid);
+      expect(aug.fitid).toContain('2026-08-25');
+      expect(sep.fitid).toContain('2026-09-25');
+      expect(aug.legacy_fitid).toBe('000000_73_0');
+      expect(aug.check_num).toBe('000078');
+    });
   });
 
   describe('parseCSV', () => {

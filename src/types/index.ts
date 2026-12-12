@@ -363,9 +363,15 @@ export interface BankTransaction {
     description: string;
     value: number;
     type: 'C' | 'D'; // Credit or Debit
-    fitid: string;  // Bank unique transaction ID
+    fitid: string;  // Bank unique transaction ID (date-scoped)
+    legacy_fitid?: string; // Backwards-compatible legacy FITID format
+    check_num?: string; // Optional cheque/reference number from OFX
     matched_entry_id?: string;
-    status: 'pending' | 'matched' | 'new' | 'reconciled' | 'ignored';
+    match_reason?: string;
+    match_score?: number;
+    candidate_entry_ids?: string[];
+    review_reason?: 'ambiguous' | 'reversed_only';
+    status: 'pending' | 'matched' | 'review' | 'new' | 'reconciled' | 'ignored';
     extract_type: 'Conta Corrente' | 'Conta Investimento';
 }
 

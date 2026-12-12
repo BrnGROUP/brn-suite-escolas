@@ -111,4 +111,160 @@ describe('reconciliationMatcher', () => {
     const result = autoMatch([typeMismatchTransaction], mockSystemEntries);
     expect(result[0]!.matched_entry_id).toBeUndefined();
   });
+
+  it('should NEVER link a new month transaction to an already-reconciled entry from a previous month even if legacy FITID collides', () => {
+    const septemberFee: BankTransaction = {
+      id: 'bt-sep',
+      date: '2026-09-25',
+      description: 'TARIFA MANUTENCAO CONTA A',
+      value: 73.00,
+      type: 'D',
+      fitid: 'ofx_acc1_2026-09-25_D_73.00_000000_1',
+      legacy_fitid: '000000_73_5',
+      status: 'new',
+      extract_type: 'Conta Corrente'
+    };
+
+    const augustReconciled: SystemEntry = {
+      id: 'se-aug',
+      bank_transaction_ref: '000000_73_5',
+      is_reconciled: true,
+      date: '2026-08-25',
+      payment_date: '2026-08-25',
+      value: -73.00,
+      type: 'Saída',
+      status: 'Conciliado',
+      description: 'TARIFA MANUTENCAO CONTA A'
+    };
+
+    const result = autoMatch([septemberFee], [augustReconciled]);
+    expect(result[0]!.status).toBe('new');
+    expect(result[0]!.matched_entry_id).toBeUndefined();
+  });
+
+  it('should mark exact ties as status="review" (ambiguous) instead of linking both lines to the same entry', () => {
+    const txs: BankTransaction[] = [
+      {
+        id: 'bt-a',
+        date: '2026-09-25',
+        description: 'PIX ENVIADO',
+        value: 318.00,
+        type: 'D',
+        fitid: 'ofx_2026-09-25_D_318.00_1_1',
+        status: 'new',
+        extract_type: 'Conta Corrente'
+      },
+      {
+        id: 'bt-b',
+        date: '2026-09-25',
+        description: 'PIX ENVIADO',
+        value: 318.00,
+        type: 'D',
+        fitid: 'ofx_2026-09-25_D_318.00_2_1',
+        status: 'new',
+        extract_type: 'Conta Corrente'
+      }
+    ];
+
+    const entries: SystemEntry[] = [
+      { id: 'se-may', is_reconciled: false, date: '2026-09-25', value: -318.00, type: 'Saída', description: 'INTERNET MAIO' },
+      { id: 'se-jun', is_reconciled: false, date: '2026-09-25', value: -318.00, type: 'Saída', description: 'INTERNET JUNHO' }
+    ];
+
+    const result = autoMatch(txs, entries);
+    expect(result[0]!.status).toBe('review');
+    expect(result[0]!.review_reason).toBe('ambiguous');
+    expect(result[0]!.candidate_entry_ids).toEqual(['se-may', 'se-jun']);
+    expect(result[1]!.status).toBe('review');
+    expect(result[1]!.review_reason).toBe('ambiguous');
+  });
+
+  it('should disambiguate 1-to-1 using cheque/payment number or supplier name and eliminate for the remaining entry', () => {
+    const txs: BankTransaction[] = [
+      {
+        id: 'bt-1',
+        date: '2026-09-25',
+        description: 'PIX ENVIADO COOPERVALE',
+        value: 318.00,
+        type: 'D',
+        fitid: 'ofx_2026-09-25_D_318.00_1_1',
+        status: 'new',
+        extract_type: 'Conta Corrente'
+      },
+      {
+        id: 'bt-2',
+        date: '2026-09-25',
+        description: 'PIX ENVIADO',
+        value: 318.00,
+        type: 'D',
+        fitid: 'ofx_2026-09-25_D_318.00_2_1',
+        status: 'new',
+        extract_type: 'Conta Corrente'
+      }
+    ];
+
+    const entries: SystemEntry[] = [
+      { id: 'se-coop', is_reconciled: false, date: '2026-09-25', value: -318.00, type: 'Saída', supplier_name: 'COOPERVALE ALIMENTOS' },
+      { id: 'se-other', is_reconciled: false, date: '2026-09-25', value: -318.00, type: 'Saída', supplier_name: 'MACEIO NET LTDA' }
+    ];
+
+    const result = autoMatch(txs, entries);
+    expect(result[0]!.status).toBe('matched');
+    expect(result[0]!.matched_entry_id).toBe('se-coop');
+    expect(result[0]!.match_reason).toContain('Fornecedor');
+    expect(result[1]!.status).toBe('matched');
+    expect(result[1]!.matched_entry_id).toBe('se-other');
+  });
+
+  it('should prioritize active entries over Estornado and mark Estornado-only matches as review', () => {
+    const tx: BankTransaction = {
+      id: 'bt-est',
+      date: '2026-07-02',
+      description: 'PIX ENVIADO',
+      value: 13406.92,
+      type: 'D',
+      fitid: 'ofx_2026-07-02_D_13406.92_1_1',
+      status: 'new',
+      extract_type: 'Conta Corrente'
+    };
+
+    const reversedOnly: SystemEntry[] = [
+      { id: 'se-rev', is_reconciled: false, date: '2026-07-02', value: -13406.92, type: 'Saída', status: 'Estornado' }
+    ];
+    const resRevOnly = autoMatch([tx], reversedOnly);
+    expect(resRevOnly[0]!.status).toBe('review');
+    expect(resRevOnly[0]!.review_reason).toBe('reversed_only');
+    expect(resRevOnly[0]!.candidate_entry_ids).toEqual(['se-rev']);
+
+    const withActive: SystemEntry[] = [
+      ...reversedOnly,
+      { id: 'se-act', is_reconciled: false, date: '2026-07-02', value: -13406.92, type: 'Saída', status: 'Pendente' }
+    ];
+    const resWithActive = autoMatch([tx], withActive);
+    expect(resWithActive[0]!.status).toBe('matched');
+    expect(resWithActive[0]!.matched_entry_id).toBe('se-act');
+  });
+
+  it('should recognize split repasse entries reconciled together under the same bank_transaction_ref on the same date', () => {
+    const tx: BankTransaction = {
+      id: 'bt-rep',
+      date: '2026-05-05',
+      description: 'REPASSE MANUTENCAO',
+      value: 4655.00,
+      type: 'C',
+      fitid: 'ofx_2026-05-05_C_4655.00_202605050465500_1',
+      legacy_fitid: '202605050465500_4655_0',
+      status: 'new',
+      extract_type: 'Conta Corrente'
+    };
+
+    const splitEntries: SystemEntry[] = [
+      { id: 'se-custeio', bank_transaction_ref: '202605050465500_4655_0', is_reconciled: true, date: '2026-05-05', value: 3724.00, type: 'Entrada' },
+      { id: 'se-capital', bank_transaction_ref: '202605050465500_4655_0', is_reconciled: true, date: '2026-05-05', value: 931.00, type: 'Entrada' }
+    ];
+
+    const result = autoMatch([tx], splitEntries);
+    expect(result[0]!.status).toBe('reconciled');
+    expect(result[0]!.matched_entry_id).toBe('se-custeio');
+  });
 });

@@ -11,16 +11,49 @@ export interface ParseResult {
 const generateId = (): string => Math.random().toString(36).substring(2, 11);
 
 /**
- * Parsers an OFX file content to a list of BankTransactions.
+ * Builds a collision-proof, date-scoped FITID so repeated bank FITIDs across months
+ * (e.g. "000000" fees or "170326" transfers) never collide with previously reconciled entries.
+ */
+const buildScopedFitid = (
+  prefix: string,
+  date: string,
+  type: 'C' | 'D',
+  absValue: number,
+  rawRef: string,
+  occurrence: number,
+  bankAccountId?: string
+): string => {
+  const accPart = bankAccountId ? `${bankAccountId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8)}_` : '';
+  const cleanRef = rawRef.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'noref';
+  return `${prefix}${accPart}${date}_${type}_${absValue.toFixed(2)}_${cleanRef}_${occurrence}`;
+};
+
+const extractCheckNum = (block: string): string | undefined => {
+  const tags = ['CHECKNUM', 'REFNUM'];
+  for (const tag of tags) {
+    const m = block.match(new RegExp(`<${tag}>([^<\\r\\n]*)`, 'i'));
+    const raw = m?.[1]?.trim();
+    if (raw) {
+      const cleaned = raw.replace(/[^a-zA-Z0-9]/g, '').replace(/^0+/, '');
+      if (cleaned.length >= 2) return raw;
+    }
+  }
+  return undefined;
+};
+
+/**
+ * Parses an OFX file content to a list of BankTransactions.
  * Tolerates malformed or incomplete blocks.
  */
 export const parseOFX = (
   text: string,
   _fileName: string,
-  uploadTypeShort: 'Conta Corrente' | 'Conta Investimento'
+  uploadTypeShort: 'Conta Corrente' | 'Conta Investimento',
+  bankAccountId?: string
 ): ParseResult => {
   const newTransactions: BankTransaction[] = [];
   const errors: string[] = [];
+  const dayOccurrence = new Map<string, number>();
 
   // Use a robust regex to find all <STMTTRN> blocks
   const blockRegex = /<STMTTRN>([\s\S]*?)(?:<\/STMTTRN>|(?=<STMTTRN>)|$)/gi;
@@ -41,6 +74,7 @@ export const parseOFX = (
     const trnamt = getTagValue('TRNAMT');
     const rawFitid = getTagValue('FITID') || `fit-${blockIndex}`;
     const memoSymbol = getTagValue('MEMO') || getTagValue('NAME') || getTagValue('PAYEEID') || 'Sem descrição';
+    const checkNum = extractCheckNum(block);
 
     if (dtposted && trnamt) {
       // Parse date (YYYYMMDD...)
@@ -53,15 +87,24 @@ export const parseOFX = (
       const amountValue = parseFloat(trnamt.replace(',', '.'));
 
       if (!isNaN(amountValue) && amountValue !== 0) {
-        const uniqueFitid = `${rawFitid}_${Math.abs(amountValue)}_${blockIndex}`;
+        const absVal = Math.abs(amountValue);
+        const type: 'C' | 'D' = amountValue > 0 ? 'C' : 'D';
+        const occKey = `${date}|${type}|${absVal.toFixed(2)}|${rawFitid}`;
+        const occ = (dayOccurrence.get(occKey) || 0) + 1;
+        dayOccurrence.set(occKey, occ);
+
+        const uniqueFitid = buildScopedFitid('ofx_', date, type, absVal, rawFitid, occ, bankAccountId);
+        const legacyFitid = `${rawFitid}_${absVal}_${blockIndex}`;
 
         newTransactions.push({
           id: generateId(),
           date,
           description: memoSymbol.toUpperCase(),
-          value: Math.abs(amountValue),
-          type: amountValue > 0 ? 'C' : 'D',
+          value: absVal,
+          type,
           fitid: uniqueFitid,
+          legacy_fitid: legacyFitid,
+          check_num: checkNum,
           status: 'new',
           extract_type: uploadTypeShort
         });
@@ -89,13 +132,23 @@ export const parseOFX = (
       if (dt && amt) {
         const val = parseFloat(amt.replace(',', '.'));
         if (!isNaN(val)) {
+          const absVal = Math.abs(val);
+          const type: 'C' | 'D' = val > 0 ? 'C' : 'D';
+          const date = `${dt.substring(0, 4)}-${dt.substring(4, 6)}-${dt.substring(6, 8)}`;
+          const rawFitid = getTagValue('FITID') || `idx-${idx}`;
+          const occKey = `${date}|${type}|${absVal.toFixed(2)}|${rawFitid}`;
+          const occ = (dayOccurrence.get(occKey) || 0) + 1;
+          dayOccurrence.set(occKey, occ);
+
           newTransactions.push({
             id: generateId(),
-            date: `${dt.substring(0, 4)}-${dt.substring(4, 6)}-${dt.substring(6, 8)}`,
+            date,
             description: (getTagValue('MEMO') || getTagValue('NAME') || 'Sem descrição').toUpperCase(),
-            value: Math.abs(val),
-            type: val > 0 ? 'C' : 'D',
-            fitid: `${getTagValue('FITID') || 'idx'}_${idx}`,
+            value: absVal,
+            type,
+            fitid: buildScopedFitid('ofx_', date, type, absVal, rawFitid, occ, bankAccountId),
+            legacy_fitid: `${getTagValue('FITID') || 'idx'}_${idx}`,
+            check_num: extractCheckNum(block),
             status: 'new',
             extract_type: uploadTypeShort
           });
@@ -134,11 +187,13 @@ export const parseOFX = (
 export const parseCSV = (
   text: string,
   fileName: string,
-  uploadTypeShort: 'Conta Corrente' | 'Conta Investimento'
+  uploadTypeShort: 'Conta Corrente' | 'Conta Investimento',
+  bankAccountId?: string
 ): ParseResult => {
   const rows = text.split(/\r?\n/).filter(row => row.trim().length > 0);
   const newTransactions: BankTransaction[] = [];
   const errors: string[] = [];
+  const dayOccurrence = new Map<string, number>();
   let startIdx = 0;
 
   // Try to find header or start from 0 if it looks like data
@@ -170,13 +225,26 @@ export const parseCSV = (
         }
         const value = parseFloat(cleanVal);
         if (!isNaN(value)) {
+          const absVal = Math.abs(value);
+          const type: 'C' | 'D' = value > 0 ? 'C' : 'D';
+          const descKey = desc
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toUpperCase()
+            .replace(/[^A-Z0-9]/g, '')
+            .slice(0, 18);
+          const occKey = `${date}|${type}|${absVal.toFixed(2)}|${descKey}`;
+          const occ = (dayOccurrence.get(occKey) || 0) + 1;
+          dayOccurrence.set(occKey, occ);
+
           newTransactions.push({
             id: generateId(),
             date,
             description: desc.toUpperCase(),
-            value: Math.abs(value),
-            type: value > 0 ? 'C' : 'D',
-            fitid: `csv-${fileName}-${index}`,
+            value: absVal,
+            type,
+            fitid: buildScopedFitid('csv_', date, type, absVal, descKey || `row${index}`, occ, bankAccountId),
+            legacy_fitid: `csv-${fileName}-${index}`,
             status: 'pending',
             extract_type: uploadTypeShort
           });

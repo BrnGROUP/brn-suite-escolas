@@ -71,9 +71,18 @@ const ManualMatchModal: React.FC<ManualMatchModalProps> = ({
             );
         })
         .sort((a, b) => {
-            const aValDiff = Math.abs(Number(a.value) - bt.value);
-            const bValDiff = Math.abs(Number(b.value) - bt.value);
-            if (aValDiff !== bValDiff) return aValDiff - bValDiff;
+            const candidateIds = bt.candidate_entry_ids || [];
+            const aIsCand = candidateIds.includes(a.id) ? 0 : 1;
+            const bIsCand = candidateIds.includes(b.id) ? 0 : 1;
+            if (aIsCand !== bIsCand) return aIsCand - bIsCand;
+
+            const aValDiff = Math.abs(Math.abs(Number(a.value)) - bt.value);
+            const bValDiff = Math.abs(Math.abs(Number(b.value)) - bt.value);
+            if (Math.abs(aValDiff - bValDiff) > 0.005) return aValDiff - bValDiff;
+
+            const aDateDiff = Math.abs(new Date(a.payment_date || a.date).getTime() - new Date(bt.date).getTime());
+            const bDateDiff = Math.abs(new Date(b.payment_date || b.date).getTime() - new Date(bt.date).getTime());
+            if (aDateDiff !== bDateDiff) return aDateDiff - bDateDiff;
             return new Date(b.date).getTime() - new Date(a.date).getTime();
         });
 
@@ -158,25 +167,41 @@ const ManualMatchModal: React.FC<ManualMatchModalProps> = ({
                             <div className="flex flex-col gap-2">
                                 {filteredEntries.map(entry => {
                                     const isSelected = selectedIds.includes(entry.id);
+                                    const isSuggestedCandidate = Boolean(bt.candidate_entry_ids?.includes(entry.id));
+                                    const isReversed = String(entry.status || '').toLowerCase().includes('estornado');
                                     return (
                                         <button
                                             key={entry.id}
                                             onClick={() => toggleId(entry.id)}
                                             className={`w-full text-left p-4 rounded-2xl border transition-all flex gap-3 items-center group ${
                                                 isSelected 
-                                                ? 'bg-indigo-500/20 border-indigo-500/50 ring-1 ring-indigo-500/50' 
-                                                : 'bg-white/5 border-white/5 hover:bg-white/10'
+                                                ? 'bg-cyan-500/20 border-cyan-500/50 ring-1 ring-cyan-500/50' 
+                                                : isSuggestedCandidate
+                                                    ? 'bg-amber-500/10 border-amber-500/35 hover:bg-amber-500/15'
+                                                    : 'bg-white/5 border-white/5 hover:bg-white/10'
                                             }`}
                                         >
                                             <div className={`w-5 h-5 rounded-md border flex items-center justify-center transition-all shrink-0 ${
-                                                isSelected ? 'bg-indigo-500 border-indigo-500 text-white' : 'border-white/20'
+                                                isSelected ? 'bg-cyan-500 border-cyan-500 text-white' : 'border-white/20'
                                             }`}>
                                                 {isSelected && <span className="material-symbols-outlined text-xs font-black">check</span>}
                                             </div>
                                             <div className="flex-1 min-w-0 flex flex-col gap-1">
-                                                <span className={`text-xs font-black uppercase tracking-tight truncate ${isSelected ? 'text-indigo-300' : 'text-white'}`}>
-                                                    {entry.description}
-                                                </span>
+                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                    <span className={`text-xs font-black uppercase tracking-tight truncate ${isSelected ? 'text-cyan-300' : 'text-white'}`}>
+                                                        {entry.description}
+                                                    </span>
+                                                    {isSuggestedCandidate && (
+                                                        <span className="text-[8px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0">
+                                                            Candidato
+                                                        </span>
+                                                    )}
+                                                    {isReversed && (
+                                                        <span className="text-[8px] font-black uppercase px-1.5 py-0.5 rounded bg-red-500/20 text-red-300 border border-red-500/35 shrink-0">
+                                                            Estornado
+                                                        </span>
+                                                    )}
+                                                </div>
                                                 
                                                 {/* Date & Document Info */}
                                                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[9px] text-slate-400 font-bold uppercase tracking-wider">

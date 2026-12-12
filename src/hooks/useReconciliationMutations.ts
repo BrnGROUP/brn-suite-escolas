@@ -92,21 +92,45 @@ export const useReconciliationMutations = ({
 
         if (updateError) throw updateError;
       } else {
-        // BULK RECONCILIATION OF MULTIPLE ENTRIES
-        const { error } = await supabase
+        // RECONCILIATION OF ONE OR MULTIPLE ENTRIES
+        // Preserve status='Estornado' when reconciling a reversed entry (only mark is_reconciled=true)
+        const { data: currentRows } = await supabase
           .from('financial_entries')
-          .update({
-            is_reconciled: true,
-            reconciled_at: new Date().toISOString(),
-            payment_date: bt.date,
-            date: bt.date,
-            bank_transaction_ref: bt.fitid,
-            bank_account_id: selectedBankAccountId,
-            status: TransactionStatus.CONCILIADO,
-          })
+          .select('id, status')
           .in('id', entryIds);
 
-        if (error) throw error;
+        const reversedIds = (currentRows || [])
+          .filter((r: any) => String(r.status || '').toLowerCase().includes('estornado'))
+          .map((r: any) => r.id);
+        const activeIds = entryIds.filter((id) => !reversedIds.includes(id));
+
+        const basePayload = {
+          is_reconciled: true,
+          reconciled_at: new Date().toISOString(),
+          payment_date: bt.date,
+          date: bt.date,
+          bank_transaction_ref: bt.fitid,
+          bank_account_id: selectedBankAccountId,
+        };
+
+        if (activeIds.length > 0) {
+          const { error } = await supabase
+            .from('financial_entries')
+            .update({
+              ...basePayload,
+              status: TransactionStatus.CONCILIADO,
+            })
+            .in('id', activeIds);
+          if (error) throw error;
+        }
+
+        if (reversedIds.length > 0) {
+          const { error } = await supabase
+            .from('financial_entries')
+            .update(basePayload)
+            .in('id', reversedIds);
+          if (error) throw error;
+        }
       }
     },
     onSuccess: (_, variables) => {
@@ -270,14 +294,25 @@ export const useReconciliationMutations = ({
   // Unlink: removes the reconciliation reference from the financial entry and resets the bank transaction
   const unlinkMutation = useMutation({
     mutationFn: async ({ entryId }: { entryId: string }) => {
+      const { data: current } = await supabase
+        .from('financial_entries')
+        .select('status')
+        .eq('id', entryId)
+        .maybeSingle();
+
+      const isReversed = String(current?.status || '').toLowerCase().includes('estornado');
+      const updatePayload: any = {
+        is_reconciled: false,
+        bank_transaction_ref: null,
+        reconciled_at: null,
+      };
+      if (!isReversed) {
+        updatePayload.status = TransactionStatus.PENDENTE;
+      }
+
       const { error } = await supabase
         .from('financial_entries')
-        .update({
-          is_reconciled: false,
-          bank_transaction_ref: null,
-          reconciled_at: null,
-          status: TransactionStatus.PENDENTE,
-        })
+        .update(updatePayload)
         .eq('id', entryId);
       if (error) throw error;
     },

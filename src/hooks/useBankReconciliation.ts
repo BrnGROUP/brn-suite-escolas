@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { supabase } from '../lib/supabaseClient';
 import { User, BankTransaction } from '../types';
 import { useQuery } from '@tanstack/react-query';
@@ -126,16 +126,30 @@ export const useBankReconciliation = (user: User) => {
         enabled: !!selectedSchoolId && !!selectedBankAccountId && !!filterMonth
     });
 
+    const enrichedSystemEntries = useMemo(() => {
+        if (!systemEntries.length) return systemEntries;
+        const supplierMap = new Map<string, any>();
+        suppliers.forEach((s: any) => supplierMap.set(s.id, s));
+        return systemEntries.map((se: any) => {
+            const sup = se.supplier_id ? supplierMap.get(se.supplier_id) : null;
+            return {
+                ...se,
+                supplier_name: sup?.name || se.supplier_name || null,
+                supplier_cnpj: sup?.cnpj || se.supplier_cnpj || null,
+            };
+        });
+    }, [systemEntries, suppliers]);
+
     // Reactive Matching: autoMatch when transactions or systemEntries change
     useEffect(() => {
         if (transactions.length > 0 && !isLoadingSystem) {
-            const matched = autoMatch(transactions, systemEntries);
+            const matched = autoMatch(transactions, enrichedSystemEntries, { selectedBankAccountId });
             const hasChanges = JSON.stringify(matched) !== JSON.stringify(transactions);
             if (hasChanges) {
                 setTransactions(matched);
             }
         }
-    }, [systemEntries, isLoadingSystem, transactions.length]);
+    }, [enrichedSystemEntries, isLoadingSystem, transactions.length, selectedBankAccountId]);
 
     // Mutations Custom Hook
     const mutations = useReconciliationMutations({
@@ -166,7 +180,7 @@ export const useBankReconciliation = (user: User) => {
         uploadType,
         transactions,
         setTransactions,
-        systemEntries,
+        systemEntries: enrichedSystemEntries,
         bankAccounts,
         rubrics,
         capaForm,

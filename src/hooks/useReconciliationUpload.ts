@@ -242,9 +242,9 @@ export const useReconciliationUpload = ({
 
         let parseResult;
         if (lowName.endsWith('.ofx') || lowName.endsWith('.ofc')) {
-          parseResult = parseOFX(text, file.name, uploadType);
+          parseResult = parseOFX(text, file.name, uploadType, selectedBankAccountId);
         } else if (lowName.endsWith('.csv')) {
-          parseResult = parseCSV(text, file.name, uploadType);
+          parseResult = parseCSV(text, file.name, uploadType, selectedBankAccountId);
         } else {
           return addToast('Para processar dados, use os formatos .OFX, .OFC ou .CSV.', 'error');
         }
@@ -335,7 +335,7 @@ export const useReconciliationUpload = ({
         }
       });
 
-      const matched = autoMatch(combined, systemEntries);
+      const matched = autoMatch(combined, systemEntries, { selectedBankAccountId });
       setTransactions(matched);
 
       if (addedCount > 0) {
