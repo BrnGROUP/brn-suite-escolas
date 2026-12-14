@@ -1,43 +1,48 @@
 import React, { useState, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { User, UserRole } from '../types';
 import { useAccessibleSchools } from '../hooks/usePermissions';
-import { filterOperationalSchools } from '../lib/schoolStatus';
+import {
+    filterSchoolsByStatus,
+    getSchoolStatus,
+    SCHOOL_STATUS_FILTER_OPTIONS,
+    SchoolStatusFilter
+} from '../lib/schoolStatus';
 import { useSemesterClosure } from '../hooks/useSemesterClosure';
-import { useQuery } from '@tanstack/react-query';
-import { supabase } from '../lib/supabaseClient';
 import { formatCurrency } from '../lib/printUtils';
-import { generateDemonstrativoHTML, generateConciliacaoConsolidadaHTML, printClosureDocument } from '../lib/closureDocuments';
+import { deriveLinePreviousBalance, deriveLineToReprogram } from '../lib/semesterClosureUtils';
+import {
+    generateDemonstrativoHTML,
+    generateConciliacaoConsolidadaHTML,
+    printClosureDocument
+} from '../lib/closureDocuments';
 
 const currentYear = new Date().getFullYear();
 const currentSemester = new Date().getMonth() < 6 ? 1 : 2;
+const MONTH_NAMES_SHORT = ['', 'Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+
+type ActiveValidationDrawer = 'reconciled' | 'accountable' | 'pending' | null;
 
 const SemesterClosure: React.FC<{ user: User }> = ({ user }) => {
-    const [selectedSchoolId, setSelectedSchoolId] = useState('');
+    const navigate = useNavigate();
+    const [schoolStatusFilter, setSchoolStatusFilter] = useState<SchoolStatusFilter>('ativa');
+    const [selectedSchoolId, setSelectedSchoolId] = useState(user.schoolId || '');
     const [year, setYear] = useState(currentYear);
     const [semesterNumber, setSemesterNumber] = useState<1 | 2>(currentSemester as 1 | 2);
-
-    // Schools
-    const { data: allSchools = [] } = useQuery({
-        queryKey: ['schools_list'],
-        queryFn: async () => {
-            const { data } = await supabase.from('schools').select('id, name, active, status').order('name');
-            return data || [];
-        }
-    });
-    const rawAccessibleSchools = useAccessibleSchools(user, allSchools as any);
-    const accessibleSchools = useMemo(
-        () => filterOperationalSchools(rawAccessibleSchools),
-        [rawAccessibleSchools]
-    );
+    const [openValidationDrawer, setOpenValidationDrawer] = useState<ActiveValidationDrawer>(null);
 
     const {
         existingClosure,
-        calculatedLines,
+        activeLines,
         closureHistory,
         summaryStats,
         validationChecks,
         auxData,
         semesterLabel,
+        prevSemesterLabel,
+        nextSemesterLabel,
+        openingBalanceSource,
+        prevClosureCompleted,
         dateStart,
         dateEnd,
         loadingClosure,
@@ -53,113 +58,193 @@ const SemesterClosure: React.FC<{ user: User }> = ({ user }) => {
         semesterNumber
     });
 
+    const rawAccessibleSchools = useAccessibleSchools(user, auxData.schools as any);
+    const accessibleSchools = useMemo(
+        () => filterSchoolsByStatus(rawAccessibleSchools, schoolStatusFilter),
+        [rawAccessibleSchools, schoolStatusFilter]
+    );
+
     const isClosed = existingClosure?.status === 'Concluído';
     const isReopened = existingClosure?.status === 'Reaberto';
-    const lines = existingClosure?.semester_closure_lines || calculatedLines;
-    const schoolName = accessibleSchools.find((s: any) => s.id === selectedSchoolId)?.name || '';
+    const selectedSchoolObj = auxData.schools.find((s: any) => s.id === selectedSchoolId);
+    const schoolName = selectedSchoolObj?.name || '';
 
     // Group lines by program for display
     const groupedByProgram = useMemo(() => {
         const map = new Map<string, { name: string; lines: any[] }>();
-        lines.forEach((l: any) => {
+        activeLines.forEach((l: any) => {
             const prog = auxData.programs.find((p: any) => p.id === l.program_id);
             const name = prog?.name || l.programs?.name || 'Programa não identificado';
             if (!map.has(l.program_id)) map.set(l.program_id, { name, lines: [] });
             map.get(l.program_id)!.lines.push(l);
         });
         return Array.from(map.entries());
-    }, [lines, auxData.programs]);
+    }, [activeLines, auxData.programs]);
+
+    const buildDocData = () => ({
+        schoolName,
+        schoolCouncil: selectedSchoolObj?.conselho_escolar || '',
+        schoolCnpj: selectedSchoolObj?.cnpj || '',
+        schoolInep: selectedSchoolObj?.inep || '',
+        semester: semesterLabel,
+        year,
+        semesterNumber,
+        dateStart,
+        dateEnd,
+        lines: activeLines,
+        stats: summaryStats,
+        programs: auxData.programs,
+        rubrics: auxData.rubrics,
+        bankAccounts: auxData.bankAccounts
+    });
 
     const handlePrintDemonstrativo = () => {
-        const docData = {
-            schoolName,
-            semester: semesterLabel,
-            year,
-            semesterNumber,
-            dateStart,
-            dateEnd,
-            lines,
-            stats: summaryStats,
-            programs: auxData.programs,
-            rubrics: auxData.rubrics,
-            bankAccounts: auxData.bankAccounts
-        };
-        const html = generateDemonstrativoHTML(docData);
+        const html = generateDemonstrativoHTML(buildDocData());
         printClosureDocument(html, `Demonstrativo_${semesterLabel}_${schoolName}`);
     };
 
     const handlePrintConciliacao = () => {
-        const docData = {
-            schoolName,
-            semester: semesterLabel,
-            year,
-            semesterNumber,
-            dateStart,
-            dateEnd,
-            lines,
-            stats: summaryStats,
-            programs: auxData.programs,
-            rubrics: auxData.rubrics,
-            bankAccounts: auxData.bankAccounts
-        };
-        const html = generateConciliacaoConsolidadaHTML(docData);
+        const html = generateConciliacaoConsolidadaHTML(buildDocData());
         printClosureDocument(html, `Conciliacao_${semesterLabel}_${schoolName}`);
     };
 
+    const handleOpenHistoryItem = (h: any) => {
+        if (h.school_id) {
+            const sch = auxData.schools.find((s: any) => s.id === h.school_id);
+            if (sch) {
+                const st = getSchoolStatus(sch);
+                if (st !== 'ativa') setSchoolStatusFilter('todas');
+            }
+            setSelectedSchoolId(h.school_id);
+        }
+        if (h.year) setYear(Number(h.year));
+        if (h.semester_number === 1 || h.semester_number === 2) {
+            setSemesterNumber(h.semester_number);
+        }
+        setOpenValidationDrawer(null);
+    };
+
     const yearOptions = Array.from({ length: 5 }, (_, i) => currentYear - 2 + i);
+    const missingMonthLabels = validationChecks.missingMonths.map((m) => MONTH_NAMES_SHORT[m] || String(m));
+
+    const drawerMeta = useMemo(() => {
+        if (openValidationDrawer === 'reconciled') {
+            return {
+                title: 'Lançamentos Ainda Não Conciliados',
+                items: validationChecks.unreconciledItems,
+                actionLabel: 'Ir para Conciliação Bancária',
+                actionRoute: '/reconciliation',
+            };
+        }
+        if (openValidationDrawer === 'accountable') {
+            return {
+                title: 'Pagamentos Elegíveis Sem Prestação de Contas',
+                items: validationChecks.unaccountedItems,
+                actionLabel: 'Ir para Prestação de Contas',
+                actionRoute: '/reports',
+            };
+        }
+        if (openValidationDrawer === 'pending') {
+            return {
+                title: 'Lançamentos com Status Pendente',
+                items: validationChecks.pendingItems,
+                actionLabel: 'Ir para Lançamentos Financeiros',
+                actionRoute: '/entries',
+            };
+        }
+        return null;
+    }, [openValidationDrawer, validationChecks]);
 
     return (
         <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4">
-            {/* Header */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div className="flex items-center gap-4">
-                    <div className="w-14 h-14 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-500">
-                        <span className="material-symbols-outlined text-3xl">event_repeat</span>
-                    </div>
-                    <div>
-                        <h1 className="text-2xl font-black text-white uppercase tracking-wider">Fechamento Semestral</h1>
-                        <p className="text-xs text-slate-400 mt-1">Encerramento de exercício e reprogramação de saldos</p>
-                    </div>
-                </div>
-            </div>
-
             {/* Filters */}
-            <div className="card p-6">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div>
-                        <label htmlFor="closure_school" className="text-xs text-slate-400 font-bold uppercase block mb-1">Escola</label>
-                        <select
-                            id="closure_school"
-                            value={selectedSchoolId}
-                            onChange={e => setSelectedSchoolId(e.target.value)}
-                            className="w-full bg-surface-dark border border-surface-border rounded-xl px-4 py-3 text-sm text-white focus:border-primary outline-none transition-all"
-                        >
-                            <option value="">Selecione a escola...</option>
-                            {accessibleSchools.map((s: any) => (
-                                <option key={s.id} value={s.id}>{s.name}</option>
-                            ))}
-                        </select>
+            <div className="card p-5 md:p-6">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    {!user.schoolId && (
+                        <div>
+                            <label htmlFor="closure_school_status" className="text-[10px] text-slate-400 font-black uppercase tracking-widest block mb-1.5 pl-1">
+                                Status das Escolas
+                            </label>
+                            <select
+                                id="closure_school_status"
+                                value={schoolStatusFilter}
+                                onChange={(e) => {
+                                    setSchoolStatusFilter(e.target.value as SchoolStatusFilter);
+                                    setSelectedSchoolId('');
+                                    setOpenValidationDrawer(null);
+                                }}
+                                className="w-full h-11 bg-surface-dark border border-surface-border rounded-xl px-3.5 text-xs text-white focus:border-primary outline-none transition-all"
+                            >
+                                {SCHOOL_STATUS_FILTER_OPTIONS.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
+
+                    <div className={user.schoolId ? 'sm:col-span-2' : ''}>
+                        <label htmlFor="closure_school" className="text-[10px] text-slate-400 font-black uppercase tracking-widest block mb-1.5 pl-1">
+                            Escola
+                        </label>
+                        {user.schoolId ? (
+                            <div className="h-11 bg-surface-dark border border-surface-border rounded-xl px-3.5 text-xs text-white font-bold flex items-center truncate">
+                                {schoolName || 'Minha Escola'}
+                            </div>
+                        ) : (
+                            <select
+                                id="closure_school"
+                                value={selectedSchoolId}
+                                onChange={(e) => {
+                                    setSelectedSchoolId(e.target.value);
+                                    setOpenValidationDrawer(null);
+                                }}
+                                className="w-full h-11 bg-surface-dark border border-surface-border rounded-xl px-3.5 text-xs text-white focus:border-primary outline-none transition-all"
+                            >
+                                <option value="">
+                                    Selecione a escola ({SCHOOL_STATUS_FILTER_OPTIONS.find((o) => o.value === schoolStatusFilter)?.label})...
+                                </option>
+                                {accessibleSchools.map((s: any) => {
+                                    const st = getSchoolStatus(s);
+                                    const suffix = st === 'isolada' ? ' [Isolada]' : st === 'inativa' ? ' [Inativa]' : '';
+                                    return (
+                                        <option key={s.id} value={s.id}>{s.name}{suffix}</option>
+                                    );
+                                })}
+                            </select>
+                        )}
                     </div>
+
                     <div>
-                        <label htmlFor="closure_year" className="text-xs text-slate-400 font-bold uppercase block mb-1">Ano</label>
+                        <label htmlFor="closure_year" className="text-[10px] text-slate-400 font-black uppercase tracking-widest block mb-1.5 pl-1">
+                            Ano
+                        </label>
                         <select
                             id="closure_year"
                             value={year}
-                            onChange={e => setYear(Number(e.target.value))}
-                            className="w-full bg-surface-dark border border-surface-border rounded-xl px-4 py-3 text-sm text-white focus:border-primary outline-none transition-all"
+                            onChange={(e) => {
+                                setYear(Number(e.target.value));
+                                setOpenValidationDrawer(null);
+                            }}
+                            className="w-full h-11 bg-surface-dark border border-surface-border rounded-xl px-3.5 text-xs text-white focus:border-primary outline-none transition-all"
                         >
-                            {yearOptions.map(y => (
+                            {yearOptions.map((y) => (
                                 <option key={y} value={y}>{y}</option>
                             ))}
                         </select>
                     </div>
+
                     <div>
-                        <label htmlFor="closure_sem" className="text-xs text-slate-400 font-bold uppercase block mb-1">Semestre</label>
+                        <label htmlFor="closure_sem" className="text-[10px] text-slate-400 font-black uppercase tracking-widest block mb-1.5 pl-1">
+                            Semestre
+                        </label>
                         <select
                             id="closure_sem"
                             value={semesterNumber}
-                            onChange={e => setSemesterNumber(Number(e.target.value) as 1 | 2)}
-                            className="w-full bg-surface-dark border border-surface-border rounded-xl px-4 py-3 text-sm text-white focus:border-primary outline-none transition-all"
+                            onChange={(e) => {
+                                setSemesterNumber(Number(e.target.value) as 1 | 2);
+                                setOpenValidationDrawer(null);
+                            }}
+                            className="w-full h-11 bg-surface-dark border border-surface-border rounded-xl px-3.5 text-xs text-white focus:border-primary outline-none transition-all"
                         >
                             <option value={1}>1º Semestre (Jan–Jun)</option>
                             <option value={2}>2º Semestre (Jul–Dez)</option>
@@ -169,36 +254,40 @@ const SemesterClosure: React.FC<{ user: User }> = ({ user }) => {
             </div>
 
             {!selectedSchoolId && (
-                <div className="card p-20 text-center">
-                    <span className="material-symbols-outlined text-6xl text-slate-600 mb-4">school</span>
-                    <p className="text-slate-500 font-bold uppercase tracking-widest">Selecione uma escola para começar</p>
+                <div className="card p-16 text-center">
+                    <span className="material-symbols-outlined text-6xl text-slate-600 mb-3">school</span>
+                    <p className="text-slate-400 font-bold uppercase tracking-widest text-xs">
+                        Selecione uma escola para visualizar e validar o fechamento semestral
+                    </p>
                 </div>
             )}
 
             {selectedSchoolId && (loadingClosure || isCalculating) && (
-                <div className="card p-20 text-center">
+                <div className="card p-16 text-center">
                     <span className="material-symbols-outlined text-4xl animate-spin text-amber-500">sync</span>
-                    <p className="text-sm text-slate-500 mt-4">Calculando saldos do período...</p>
+                    <p className="text-sm text-slate-400 mt-4">Calculando saldos acumulados e validações do período...</p>
                 </div>
             )}
 
             {selectedSchoolId && !loadingClosure && !isCalculating && (
                 <>
-                    {/* Status Banner */}
+                    {/* Status & Opening Balance Banners */}
                     {isClosed && (
-                        <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-4 flex items-center gap-4">
-                            <span className="material-symbols-outlined text-emerald-500 text-2xl">check_circle</span>
-                            <div className="flex-1">
-                                <p className="text-emerald-400 font-bold">Período Encerrado</p>
+                        <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-4 flex flex-wrap items-center gap-4">
+                            <span className="material-symbols-outlined text-emerald-400 text-2xl">verified</span>
+                            <div className="flex-1 min-w-[200px]">
+                                <p className="text-emerald-300 font-bold text-sm">Período {semesterLabel} Encerrado Oficialmente</p>
                                 <p className="text-xs text-slate-400">
-                                    Encerrado por {existingClosure?.users?.name || '—'} em {existingClosure?.executed_at ? new Date(existingClosure.executed_at).toLocaleDateString('pt-BR') : '—'}
+                                    Encerrado por {existingClosure?.users?.name || '—'} em{' '}
+                                    {existingClosure?.executed_at ? new Date(existingClosure.executed_at).toLocaleDateString('pt-BR') : '—'}
                                 </p>
                             </div>
                             {user.role === UserRole.ADMIN && (
                                 <button
+                                    type="button"
                                     onClick={reopenClosure}
                                     disabled={isReopening}
-                                    className="px-4 py-2 bg-amber-500/10 hover:bg-amber-500/20 text-amber-500 text-xs font-bold uppercase rounded-xl transition-all flex items-center gap-2"
+                                    className="px-4 py-2 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-bold uppercase rounded-xl transition-all flex items-center gap-2"
                                 >
                                     <span className="material-symbols-outlined text-sm">lock_open</span>
                                     {isReopening ? 'Reabrindo...' : 'Reabrir Período'}
@@ -206,111 +295,256 @@ const SemesterClosure: React.FC<{ user: User }> = ({ user }) => {
                             )}
                         </div>
                     )}
+
                     {isReopened && (
                         <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex items-center gap-3">
-                            <span className="material-symbols-outlined text-amber-500 text-2xl">lock_open</span>
-                            <p className="text-amber-400 font-bold text-sm">Este período foi reaberto. Você pode executar um novo fechamento.</p>
+                            <span className="material-symbols-outlined text-amber-400 text-2xl shrink-0">lock_open</span>
+                            <div>
+                                <p className="text-amber-300 font-bold text-sm">Período {semesterLabel} Reaberto</p>
+                                <p className="text-xs text-slate-300">
+                                    Os saldos abaixo foram recalculados em tempo real. Assim que as validações estiverem 100% conformes, você poderá executar o novo encerramento.
+                                </p>
+                            </div>
+                        </div>
+                    )}
+
+                    {!isClosed && !prevClosureCompleted && openingBalanceSource === 'calculated' && Math.abs(summaryStats.totalPreviousBalance) > 0.005 && (
+                        <div className="bg-sky-500/10 border border-sky-500/25 rounded-2xl p-4 flex items-start gap-3">
+                            <span className="material-symbols-outlined text-sky-400 text-xl shrink-0 mt-0.5">info</span>
+                            <div className="text-xs text-slate-300 leading-relaxed">
+                                <strong className="text-sky-300">Saldo Anterior calculado automaticamente:</strong> o semestre anterior ({prevSemesterLabel}) ainda não foi encerrado oficialmente. Para refletir a posição financeira real, o sistema somou os saldos reprogramados anteriores + movimentações efetivadas antes de{' '}
+                                <span className="font-mono text-white">{new Date(dateStart + 'T00:00:00').toLocaleDateString('pt-BR')}</span>.
+                            </div>
                         </div>
                     )}
 
                     {/* Summary Cards */}
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                        <div className="card p-5 text-center">
-                            <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest mb-1">Total Receitas</p>
-                            <p className="text-xl font-black text-emerald-400 font-mono">{formatCurrency(summaryStats.totalIncome)}</p>
-                        </div>
-                        <div className="card p-5 text-center">
-                            <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest mb-1">Total Despesas</p>
-                            <p className="text-xl font-black text-rose-400 font-mono">{formatCurrency(summaryStats.totalExpense)}</p>
-                        </div>
-                        <div className="card p-5 text-center">
-                            <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest mb-1">Custeio</p>
-                            <p className={`text-xl font-black font-mono ${summaryStats.custeio.balance >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                {formatCurrency(summaryStats.custeio.balance)}
+                    <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
+                        <div className="card p-4 flex flex-col gap-1">
+                            <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest">Saldo Anterior</p>
+                            <p className={`text-lg xl:text-xl font-black font-mono ${summaryStats.totalPreviousBalance >= 0 ? 'text-sky-400' : 'text-rose-400'}`}>
+                                {formatCurrency(summaryStats.totalPreviousBalance)}
                             </p>
+                            <span className="text-[10px] text-slate-500">
+                                {openingBalanceSource === 'closure' ? `Do fechamento ${prevSemesterLabel}` : 'Acumulado anterior'}
+                            </span>
                         </div>
-                        <div className="card p-5 text-center">
-                            <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest mb-1">Capital</p>
-                            <p className={`text-xl font-black font-mono ${summaryStats.capital.balance >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                {formatCurrency(summaryStats.capital.balance)}
+
+                        <div className="card p-4 flex flex-col gap-1">
+                            <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest">Receitas ({semesterLabel})</p>
+                            <p className="text-lg xl:text-xl font-black text-emerald-400 font-mono">
+                                {formatCurrency(summaryStats.totalIncome)}
                             </p>
+                            <span className="text-[10px] text-slate-500">Entradas no semestre</span>
+                        </div>
+
+                        <div className="card p-4 flex flex-col gap-1">
+                            <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest">Despesas ({semesterLabel})</p>
+                            <p className="text-lg xl:text-xl font-black text-rose-400 font-mono">
+                                {formatCurrency(summaryStats.totalExpense)}
+                            </p>
+                            <span className="text-[10px] text-slate-500">Saídas no semestre</span>
+                        </div>
+
+                        <div className="card p-4 flex flex-col gap-1">
+                            <p className="text-[10px] text-slate-500 uppercase font-black tracking-widest">Saldo Final</p>
+                            <p className={`text-lg xl:text-xl font-black font-mono ${summaryStats.totalBalance >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                {formatCurrency(summaryStats.totalBalance)}
+                            </p>
+                            <span className="text-[10px] text-slate-400 truncate">
+                                Cust: {formatCurrency(summaryStats.custeio.balance)} • Cap: {formatCurrency(summaryStats.capital.balance)}
+                            </span>
+                        </div>
+
+                        <div className="card p-4 flex flex-col gap-1 border border-amber-500/20 bg-amber-500/[0.04] col-span-2 lg:col-span-1">
+                            <p className="text-[10px] text-amber-400/90 uppercase font-black tracking-widest">A Reprogramar</p>
+                            <p className="text-lg xl:text-xl font-black text-amber-400 font-mono">
+                                {formatCurrency(summaryStats.totalToReprogram)}
+                            </p>
+                            <span className="text-[10px] text-slate-400">Para {nextSemesterLabel} (linhas positivas)</span>
                         </div>
                     </div>
 
-                    {/* Validation Checklist */}
-                    <div className="card p-6">
-                        <h3 className="text-sm font-bold text-white uppercase tracking-wider mb-4 flex items-center gap-2">
-                            <span className="material-symbols-outlined text-sm text-amber-500">checklist</span>
-                            Validações do Período
-                        </h3>
+                    {/* Interactive Validation Checklist */}
+                    <div className="card p-5 md:p-6 space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h3 className="text-xs font-black text-white uppercase tracking-widest flex items-center gap-2">
+                                <span className="material-symbols-outlined text-base text-amber-500">checklist</span>
+                                Validações Obrigatórias do Período ({semesterLabel})
+                            </h3>
+                            <span className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider border ${
+                                validationChecks.canExecuteClosure
+                                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                    : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                            }`}>
+                                {validationChecks.canExecuteClosure ? 'Apto para Encerramento' : `${validationChecks.blockingReasons.length} Pendência(s) Bloqueante(s)`}
+                            </span>
+                        </div>
+
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
                             {[
                                 {
+                                    key: 'reconciled' as const,
                                     label: 'Lançamentos Conciliados',
                                     passed: validationChecks.allReconciled,
                                     detail: validationChecks.allReconciled
-                                        ? `${(validationChecks as any).reconciledCount || 0} / ${(validationChecks as any).totalEntries || 0}`
-                                        : `${(validationChecks as any).reconciledCount || 0} / ${(validationChecks as any).totalEntries || 0} conciliados`
+                                        ? `${validationChecks.reconciledCount} / ${validationChecks.totalEntries} conciliados`
+                                        : `${validationChecks.reconciledCount} / ${validationChecks.totalEntries} • ${validationChecks.unreconciledItems.length} pendente(s)`,
+                                    clickable: !validationChecks.allReconciled,
+                                    onClick: () => setOpenValidationDrawer((prev) => (prev === 'reconciled' ? null : 'reconciled')),
                                 },
                                 {
+                                    key: 'accountable' as const,
                                     label: 'Prestações de Contas',
                                     passed: validationChecks.allAccountable,
                                     detail: validationChecks.allAccountable
-                                        ? 'Todas concluídas'
-                                        : `${(validationChecks as any).unaccountedCount || 0} saída(s) sem prestação`
+                                        ? 'Todas elegíveis concluídas'
+                                        : `${validationChecks.unaccountedCount} pagamento(s) sem prestação`,
+                                    clickable: !validationChecks.allAccountable,
+                                    onClick: () => setOpenValidationDrawer((prev) => (prev === 'accountable' ? null : 'accountable')),
                                 },
                                 {
+                                    key: 'statements' as const,
                                     label: 'Extratos Bancários',
                                     passed: validationChecks.allStatements,
                                     detail: validationChecks.allStatements
-                                        ? 'Todos enviados'
-                                        : `Faltam meses: ${((validationChecks as any).missingMonths || []).join(', ')}`
+                                        ? 'Todos os 6 meses enviados'
+                                        : `Faltam: ${missingMonthLabels.join(', ')}`,
+                                    clickable: !validationChecks.allStatements,
+                                    onClick: () => navigate('/reconciliation'),
                                 },
                                 {
+                                    key: 'pending' as const,
                                     label: 'Pendências',
                                     passed: validationChecks.pendingCount === 0,
                                     detail: validationChecks.pendingCount === 0
                                         ? 'Nenhuma pendência'
-                                        : `${validationChecks.pendingCount} lançamento(s) pendente(s)`
+                                        : `${validationChecks.pendingCount} lançamento(s) pendente(s)`,
+                                    clickable: validationChecks.pendingCount > 0,
+                                    onClick: () => setOpenValidationDrawer((prev) => (prev === 'pending' ? null : 'pending')),
                                 }
-                            ].map((check, idx) => (
-                                <div
-                                    key={idx}
-                                    className={`p-4 rounded-xl border flex items-start gap-3 ${check.passed
-                                        ? 'bg-emerald-500/5 border-emerald-500/20'
-                                        : 'bg-amber-500/5 border-amber-500/20'
+                            ].map((check) => {
+                                const isSelected = openValidationDrawer === check.key;
+                                return (
+                                    <button
+                                        key={check.key}
+                                        type="button"
+                                        disabled={!check.clickable}
+                                        onClick={check.onClick}
+                                        className={`p-4 rounded-xl border flex items-start justify-between gap-3 text-left transition-all ${
+                                            check.passed
+                                                ? 'bg-emerald-500/5 border-emerald-500/20 cursor-default'
+                                                : isSelected
+                                                    ? 'bg-amber-500/15 border-amber-400/50 ring-1 ring-amber-400/40'
+                                                    : 'bg-amber-500/5 border-amber-500/25 hover:bg-amber-500/10 hover:border-amber-500/45 cursor-pointer'
                                         }`}
-                                >
-                                    <span className={`material-symbols-outlined text-lg mt-0.5 ${check.passed ? 'text-emerald-500' : 'text-amber-500'}`}>
-                                        {check.passed ? 'check_circle' : 'warning'}
-                                    </span>
-                                    <div>
-                                        <p className="text-xs font-bold text-white">{check.label}</p>
-                                        <p className="text-[10px] text-slate-400 mt-0.5">{check.detail}</p>
+                                    >
+                                        <div className="flex items-start gap-3 min-w-0">
+                                            <span className={`material-symbols-outlined text-lg mt-0.5 shrink-0 ${check.passed ? 'text-emerald-400' : 'text-amber-400'}`}>
+                                                {check.passed ? 'check_circle' : 'warning'}
+                                            </span>
+                                            <div className="min-w-0">
+                                                <p className="text-xs font-bold text-white">{check.label}</p>
+                                                <p className="text-[10px] text-slate-400 mt-0.5">{check.detail}</p>
+                                                {check.clickable && (
+                                                    <span className="inline-block text-[9px] font-black uppercase tracking-wider text-amber-400 mt-1.5">
+                                                        {check.key === 'statements' ? 'Ir enviar extratos →' : isSelected ? 'Ocultar lista ▲' : 'Ver itens ▼'}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </button>
+                                );
+                            })}
+                        </div>
+
+                        {/* Expandable Validation Items Inspector */}
+                        {drawerMeta && drawerMeta.items.length > 0 && (
+                            <div className="rounded-2xl border border-amber-500/25 bg-black/25 p-4 space-y-3 animate-in fade-in slide-in-from-top-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <p className="text-xs font-black uppercase tracking-wider text-amber-300">
+                                        {drawerMeta.title} ({drawerMeta.items.length})
+                                    </p>
+                                    <div className="flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => navigate(drawerMeta.actionRoute)}
+                                            className="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/90 text-white text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1"
+                                        >
+                                            <span>{drawerMeta.actionLabel}</span>
+                                            <span className="material-symbols-outlined text-xs">arrow_forward</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setOpenValidationDrawer(null)}
+                                            className="p-1 text-slate-400 hover:text-white"
+                                        >
+                                            <span className="material-symbols-outlined text-base">close</span>
+                                        </button>
                                     </div>
                                 </div>
-                            ))}
-                        </div>
+
+                                <div className="max-h-56 overflow-y-auto divide-y divide-white/5 pr-1 custom-scrollbar">
+                                    {drawerMeta.items.slice(0, 30).map((item) => {
+                                        const progName = auxData.programs.find((p: any) => p.id === item.program_id)?.name || '';
+                                        return (
+                                            <div key={item.id} className="py-2 flex items-center justify-between gap-3 text-xs">
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                                        <span className="font-mono text-[10px] text-slate-500">
+                                                            {new Date(item.date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}
+                                                        </span>
+                                                        <span className="text-white font-bold truncate">{item.description}</span>
+                                                        {item.isRateio && (
+                                                            <span className="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[8px] font-black uppercase">
+                                                                Rateio
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    {progName && (
+                                                        <span className="text-[10px] text-slate-500 uppercase">{progName}</span>
+                                                    )}
+                                                </div>
+                                                <span className="font-mono font-black text-rose-400 shrink-0">
+                                                    {formatCurrency(item.value)}
+                                                </span>
+                                            </div>
+                                        );
+                                    })}
+                                    {drawerMeta.items.length > 30 && (
+                                        <p className="pt-2 text-[10px] text-slate-500 text-center">
+                                            Exibindo os primeiros 30 de {drawerMeta.items.length} itens.
+                                        </p>
+                                    )}
+                                </div>
+                            </div>
+                        )}
                     </div>
 
                     {/* Detail Table */}
-                    {lines.length > 0 && (
+                    {activeLines.length > 0 ? (
                         <div className="card overflow-hidden">
-                            <div className="p-6 border-b border-surface-border flex items-center justify-between">
-                                <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
-                                    <span className="material-symbols-outlined text-sm text-blue-400">table_chart</span>
-                                    Detalhamento por Programa
+                            <div className="p-5 md:p-6 border-b border-surface-border flex flex-wrap items-center justify-between gap-2">
+                                <h3 className="text-xs font-black text-white uppercase tracking-widest flex items-center gap-2">
+                                    <span className="material-symbols-outlined text-base text-blue-400">table_chart</span>
+                                    Detalhamento por Programa e Rubrica
                                 </h3>
+                                {summaryStats.negativeLinesCount > 0 && (
+                                    <span className="px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[10px] font-black uppercase">
+                                        {summaryStats.negativeLinesCount} linha(s) com saldo negativo
+                                    </span>
+                                )}
                             </div>
                             <div className="overflow-x-auto">
-                                <table className="w-full text-left min-w-[700px]">
+                                <table className="w-full text-left min-w-[820px]">
                                     <thead className="bg-[#0f172a] text-[10px] font-black text-slate-500 uppercase tracking-widest">
                                         <tr>
                                             <th className="px-6 py-3">Programa / Rubrica</th>
-                                            <th className="px-6 py-3">Natureza</th>
-                                            <th className="px-6 py-3 text-right">Receitas</th>
-                                            <th className="px-6 py-3 text-right">Despesas</th>
-                                            <th className="px-6 py-3 text-right">Saldo</th>
+                                            <th className="px-4 py-3">Natureza</th>
+                                            <th className="px-4 py-3 text-right">Saldo Anterior</th>
+                                            <th className="px-4 py-3 text-right">Receitas</th>
+                                            <th className="px-4 py-3 text-right">Despesas</th>
+                                            <th className="px-4 py-3 text-right">Saldo Final</th>
                                             <th className="px-6 py-3 text-right">A Reprogramar</th>
                                         </tr>
                                     </thead>
@@ -318,27 +552,54 @@ const SemesterClosure: React.FC<{ user: User }> = ({ user }) => {
                                         {groupedByProgram.map(([programId, group]) => (
                                             <React.Fragment key={programId}>
                                                 <tr className="bg-white/[0.03]">
-                                                    <td colSpan={6} className="px-6 py-3 text-xs font-black text-blue-400 uppercase">{group.name}</td>
+                                                    <td colSpan={7} className="px-6 py-2.5 text-xs font-black text-blue-400 uppercase tracking-wide">
+                                                        {group.name}
+                                                    </td>
                                                 </tr>
                                                 {group.lines.map((line: any, idx: number) => {
-                                                    const rubricName = line.rubrics?.name || auxData.rubrics.find((r: any) => r.id === line.rubric_id)?.name || '—';
+                                                    const rubricName =
+                                                        line.rubrics?.name ||
+                                                        auxData.rubrics.find((r: any) => r.id === line.rubric_id)?.name ||
+                                                        'Natureza Direta';
+                                                    const account = auxData.bankAccounts.find((ba: any) => ba.id === line.bank_account_id);
+                                                    const prevBal = deriveLinePreviousBalance(line);
                                                     const balance = Number(line.balance || 0);
-                                                    const reprogValue = Number(line.reprogrammed_value || line.reprogrammed_from_prev || 0);
+                                                    const toReprog = deriveLineToReprogram(line);
                                                     return (
-                                                        <tr key={idx} className="hover:bg-white/[0.02]">
-                                                            <td className="px-6 py-3 pl-10 text-xs">{rubricName}</td>
-                                                            <td className="px-6 py-3">
-                                                                <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded ${line.nature === 'Custeio' ? 'bg-sky-500/10 text-sky-400' : 'bg-purple-500/10 text-purple-400'}`}>
+                                                        <tr key={`${programId}-${idx}`} className="hover:bg-white/[0.02]">
+                                                            <td className="px-6 py-3 pl-10">
+                                                                <div className="flex flex-col">
+                                                                    <span className="text-xs font-bold text-slate-200">{rubricName}</span>
+                                                                    {account && (
+                                                                        <span className="text-[10px] text-slate-500">
+                                                                            {account.name}{account.account_number ? ` • Cc ${account.account_number}` : ''}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            </td>
+                                                            <td className="px-4 py-3">
+                                                                <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded border ${
+                                                                    line.nature === 'Custeio'
+                                                                        ? 'bg-sky-500/10 text-sky-300 border-sky-500/25'
+                                                                        : 'bg-amber-500/10 text-amber-300 border-amber-500/25'
+                                                                }`}>
                                                                     {line.nature}
                                                                 </span>
                                                             </td>
-                                                            <td className="px-6 py-3 text-right text-xs font-mono text-emerald-400">{formatCurrency(Number(line.total_income || 0))}</td>
-                                                            <td className="px-6 py-3 text-right text-xs font-mono text-rose-400">{formatCurrency(Number(line.total_expense || 0))}</td>
-                                                            <td className={`px-6 py-3 text-right text-xs font-mono font-bold ${balance >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                                            <td className={`px-4 py-3 text-right text-xs font-mono ${prevBal >= 0 ? 'text-sky-300' : 'text-rose-400'}`}>
+                                                                {formatCurrency(prevBal)}
+                                                            </td>
+                                                            <td className="px-4 py-3 text-right text-xs font-mono text-emerald-400">
+                                                                {formatCurrency(Number(line.total_income || 0))}
+                                                            </td>
+                                                            <td className="px-4 py-3 text-right text-xs font-mono text-rose-400">
+                                                                {formatCurrency(Number(line.total_expense || 0))}
+                                                            </td>
+                                                            <td className={`px-4 py-3 text-right text-xs font-mono font-bold ${balance >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                                                                 {formatCurrency(balance)}
                                                             </td>
                                                             <td className="px-6 py-3 text-right text-xs font-mono font-bold text-amber-400">
-                                                                {formatCurrency(Math.max(0, reprogValue))}
+                                                                {formatCurrency(toReprog)}
                                                             </td>
                                                         </tr>
                                                     );
@@ -347,118 +608,176 @@ const SemesterClosure: React.FC<{ user: User }> = ({ user }) => {
                                         ))}
                                         <tr className="bg-white/[0.05] border-t-2 border-white/10">
                                             <td colSpan={2} className="px-6 py-4 text-xs font-black text-white uppercase">Total Geral</td>
-                                            <td className="px-6 py-4 text-right text-sm font-mono font-bold text-emerald-400">{formatCurrency(summaryStats.totalIncome)}</td>
-                                            <td className="px-6 py-4 text-right text-sm font-mono font-bold text-rose-400">{formatCurrency(summaryStats.totalExpense)}</td>
-                                            <td className={`px-6 py-4 text-right text-sm font-mono font-bold ${summaryStats.totalBalance >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                            <td className={`px-4 py-4 text-right text-sm font-mono font-bold ${summaryStats.totalPreviousBalance >= 0 ? 'text-sky-300' : 'text-rose-400'}`}>
+                                                {formatCurrency(summaryStats.totalPreviousBalance)}
+                                            </td>
+                                            <td className="px-4 py-4 text-right text-sm font-mono font-bold text-emerald-400">
+                                                {formatCurrency(summaryStats.totalIncome)}
+                                            </td>
+                                            <td className="px-4 py-4 text-right text-sm font-mono font-bold text-rose-400">
+                                                {formatCurrency(summaryStats.totalExpense)}
+                                            </td>
+                                            <td className={`px-4 py-4 text-right text-sm font-mono font-bold ${summaryStats.totalBalance >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                                                 {formatCurrency(summaryStats.totalBalance)}
                                             </td>
                                             <td className="px-6 py-4 text-right text-sm font-mono font-bold text-amber-400">
-                                                {formatCurrency(Math.max(0, summaryStats.totalBalance))}
+                                                {formatCurrency(summaryStats.totalToReprogram)}
                                             </td>
                                         </tr>
                                     </tbody>
                                 </table>
                             </div>
                         </div>
+                    ) : (
+                        <div className="card p-12 text-center text-slate-500 text-xs uppercase font-bold tracking-widest">
+                            Nenhuma movimentação ou saldo anterior encontrado para {semesterLabel}.
+                        </div>
                     )}
 
                     {/* Documents Panel */}
-                    <div className="card p-6">
-                        <h3 className="text-sm font-bold text-white uppercase tracking-wider mb-4 flex items-center gap-2">
-                            <span className="material-symbols-outlined text-sm text-cyan-400">print</span>
+                    <div className="card p-5 md:p-6">
+                        <h3 className="text-xs font-black text-white uppercase tracking-widest mb-4 flex items-center gap-2">
+                            <span className="material-symbols-outlined text-base text-cyan-400">print</span>
                             Documentos do Fechamento
                         </h3>
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             <button
+                                type="button"
                                 onClick={handlePrintDemonstrativo}
-                                disabled={lines.length === 0}
-                                className="p-4 rounded-xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.05] transition-all text-left disabled:opacity-30 disabled:cursor-not-allowed group"
+                                disabled={activeLines.length === 0}
+                                className="p-4 rounded-xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.05] hover:border-blue-500/30 transition-all text-left disabled:opacity-30 disabled:cursor-not-allowed group flex items-center gap-4"
                             >
-                                <span className="material-symbols-outlined text-blue-400 text-2xl group-hover:scale-110 transition-transform">summarize</span>
-                                <p className="text-xs font-bold text-white mt-2">Demonstrativo de Execução</p>
-                                <p className="text-[10px] text-slate-500 mt-1">Receita e Despesa por programa</p>
+                                <div className="w-11 h-11 rounded-xl bg-blue-500/15 text-blue-400 flex items-center justify-center shrink-0">
+                                    <span className="material-symbols-outlined text-2xl group-hover:scale-110 transition-transform">summarize</span>
+                                </div>
+                                <div>
+                                    <p className="text-xs font-bold text-white">Demonstrativo de Execução</p>
+                                    <p className="text-[10px] text-slate-400 mt-0.5">Saldo anterior, receitas, despesas e reprogramação por programa/rubrica</p>
+                                </div>
                             </button>
                             <button
+                                type="button"
                                 onClick={handlePrintConciliacao}
-                                disabled={lines.length === 0}
-                                className="p-4 rounded-xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.05] transition-all text-left disabled:opacity-30 disabled:cursor-not-allowed group"
+                                disabled={activeLines.length === 0}
+                                className="p-4 rounded-xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.05] hover:border-emerald-500/30 transition-all text-left disabled:opacity-30 disabled:cursor-not-allowed group flex items-center gap-4"
                             >
-                                <span className="material-symbols-outlined text-emerald-400 text-2xl group-hover:scale-110 transition-transform">account_balance</span>
-                                <p className="text-xs font-bold text-white mt-2">Conciliação Consolidada</p>
-                                <p className="text-[10px] text-slate-500 mt-1">Saldo por conta bancária</p>
+                                <div className="w-11 h-11 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+                                    <span className="material-symbols-outlined text-2xl group-hover:scale-110 transition-transform">account_balance</span>
+                                </div>
+                                <div>
+                                    <p className="text-xs font-bold text-white">Conciliação Bancária Consolidada</p>
+                                    <p className="text-[10px] text-slate-400 mt-0.5">Saldo anterior, créditos, débitos e saldo final por conta bancária</p>
+                                </div>
                             </button>
-                            <div className="p-4 rounded-xl border border-white/5 bg-white/[0.01] opacity-40 cursor-not-allowed">
-                                <span className="material-symbols-outlined text-purple-400 text-2xl">inventory_2</span>
-                                <p className="text-xs font-bold text-white mt-2">Relação de Bens</p>
-                                <p className="text-[10px] text-slate-500 mt-1">Em breve</p>
-                            </div>
-                            <div className="p-4 rounded-xl border border-white/5 bg-white/[0.01] opacity-40 cursor-not-allowed">
-                                <span className="material-symbols-outlined text-amber-400 text-2xl">handshake</span>
-                                <p className="text-xs font-bold text-white mt-2">Termo de Doação</p>
-                                <p className="text-[10px] text-slate-500 mt-1">Em breve</p>
-                            </div>
                         </div>
                     </div>
 
-                    {/* Execute / Actions */}
+                    {/* Execute / Blocking Panel */}
                     {!isClosed && (
-                        <div className="card p-6 bg-amber-500/5 border-amber-500/20">
-                            <div className="flex flex-col md:flex-row items-center justify-between gap-4">
-                                <div className="flex items-center gap-3">
-                                    <span className="material-symbols-outlined text-amber-500 text-3xl">key_visualizer</span>
+                        <div className={`card p-5 md:p-6 border ${
+                            validationChecks.canExecuteClosure
+                                ? 'bg-emerald-500/[0.06] border-emerald-500/25'
+                                : 'bg-rose-500/[0.05] border-rose-500/25'
+                        }`}>
+                            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                                <div className="flex items-start gap-3">
+                                    <span className={`material-symbols-outlined text-3xl shrink-0 ${
+                                        validationChecks.canExecuteClosure ? 'text-emerald-400' : 'text-rose-400'
+                                    }`}>
+                                        {validationChecks.canExecuteClosure ? 'verified_user' : 'gpp_bad'}
+                                    </span>
                                     <div>
-                                        <p className="text-white font-bold">Executar Fechamento — {semesterLabel}</p>
-                                        <p className="text-xs text-slate-400">Trava lançamentos e reprograma saldos para o próximo semestre</p>
+                                        <p className="text-white font-bold text-sm">
+                                            {validationChecks.canExecuteClosure
+                                                ? `Pronto para Encerrar — ${semesterLabel}`
+                                                : `Fechamento Bloqueado — Pendências Críticas em ${semesterLabel}`}
+                                        </p>
+                                        {validationChecks.canExecuteClosure ? (
+                                            <p className="text-xs text-slate-300 mt-0.5">
+                                                Todas as validações passaram. O encerramento travará os lançamentos de {semesterLabel} e reprogramará{' '}
+                                                <strong className="text-amber-300">{formatCurrency(summaryStats.totalToReprogram)}</strong> para {nextSemesterLabel}.
+                                            </p>
+                                        ) : (
+                                            <ul className="mt-1.5 space-y-0.5 text-xs text-rose-200/90 list-disc list-inside">
+                                                {validationChecks.blockingReasons.map((reason, i) => (
+                                                    <li key={i}>{reason}</li>
+                                                ))}
+                                            </ul>
+                                        )}
                                     </div>
                                 </div>
                                 <button
+                                    type="button"
                                     onClick={executeClosure}
-                                    disabled={isExecuting || lines.length === 0}
-                                    className="btn-primary bg-amber-500 hover:bg-amber-600 shadow-amber-500/20 px-8 py-3 flex items-center gap-2 whitespace-nowrap disabled:opacity-50"
+                                    disabled={isExecuting || !validationChecks.canExecuteClosure}
+                                    className={`px-7 py-3 rounded-xl text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 whitespace-nowrap transition-all shrink-0 ${
+                                        validationChecks.canExecuteClosure
+                                            ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/20'
+                                            : 'bg-white/5 text-slate-500 border border-white/10 cursor-not-allowed'
+                                    }`}
                                 >
                                     {isExecuting ? (
                                         <><span className="material-symbols-outlined animate-spin text-sm">sync</span> Executando...</>
                                     ) : (
-                                        <><span className="material-symbols-outlined">lock</span> Executar Encerramento</>
+                                        <><span className="material-symbols-outlined text-base">lock</span> Executar Encerramento</>
                                     )}
                                 </button>
                             </div>
                         </div>
                     )}
-
-                    {/* History */}
-                    {closureHistory.length > 0 && (
-                        <div className="card overflow-hidden">
-                            <div className="p-6 border-b border-surface-border">
-                                <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
-                                    <span className="material-symbols-outlined text-sm text-slate-400">history</span>
-                                    Histórico de Fechamentos
-                                </h3>
-                            </div>
-                            <div className="divide-y divide-white/5">
-                                {closureHistory.map((h: any) => (
-                                    <div key={h.id} className="px-6 py-4 flex items-center justify-between hover:bg-white/[0.02]">
-                                        <div className="flex items-center gap-3">
-                                            <span className={`w-2.5 h-2.5 rounded-full ${h.status === 'Concluído' ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]' : h.status === 'Reaberto' ? 'bg-amber-500' : 'bg-slate-500'}`} />
-                                            <div>
-                                                <p className="text-sm font-bold text-white">{h.semester}</p>
-                                                <p className="text-[10px] text-slate-500">{h.schools?.name}</p>
-                                            </div>
-                                        </div>
-                                        <div className="text-right">
-                                            <span className={`text-[10px] font-black uppercase px-2 py-1 rounded ${h.status === 'Concluído' ? 'bg-emerald-500/10 text-emerald-400' : h.status === 'Reaberto' ? 'bg-amber-500/10 text-amber-400' : 'bg-slate-500/10 text-slate-400'}`}>
-                                                {h.status}
-                                            </span>
-                                            <p className="text-[10px] text-slate-500 mt-1">
-                                                {h.executed_at ? new Date(h.executed_at).toLocaleDateString('pt-BR') : '—'}
-                                            </p>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    )}
                 </>
+            )}
+
+            {/* History (always accessible and clickable to jump straight to that closure) */}
+            {closureHistory.length > 0 && (
+                <div className="card overflow-hidden">
+                    <div className="p-5 md:p-6 border-b border-surface-border">
+                        <h3 className="text-xs font-black text-white uppercase tracking-widest flex items-center gap-2">
+                            <span className="material-symbols-outlined text-base text-slate-400">history</span>
+                            Histórico de Fechamentos ({closureHistory.length})
+                        </h3>
+                    </div>
+                    <div className="divide-y divide-white/5">
+                        {closureHistory.map((h: any) => (
+                            <button
+                                key={h.id}
+                                type="button"
+                                onClick={() => handleOpenHistoryItem(h)}
+                                className="w-full px-6 py-4 flex items-center justify-between gap-4 hover:bg-white/[0.03] transition-colors text-left"
+                            >
+                                <div className="flex items-center gap-3 min-w-0">
+                                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                                        h.status === 'Concluído'
+                                            ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]'
+                                            : h.status === 'Reaberto'
+                                                ? 'bg-amber-500'
+                                                : 'bg-slate-500'
+                                    }`} />
+                                    <div className="min-w-0">
+                                        <p className="text-sm font-bold text-white">{h.semester}</p>
+                                        <p className="text-[10px] text-slate-400 truncate">{h.schools?.name || 'Escola'}</p>
+                                    </div>
+                                </div>
+                                <div className="text-right shrink-0">
+                                    <span className={`text-[10px] font-black uppercase px-2 py-1 rounded ${
+                                        h.status === 'Concluído'
+                                            ? 'bg-emerald-500/10 text-emerald-400'
+                                            : h.status === 'Reaberto'
+                                                ? 'bg-amber-500/10 text-amber-400'
+                                                : 'bg-slate-500/10 text-slate-400'
+                                    }`}>
+                                        {h.status}
+                                    </span>
+                                    {h.executed_at && (
+                                        <p className="text-[9px] text-slate-500 mt-1">
+                                            {new Date(h.executed_at).toLocaleDateString('pt-BR')} • {h.users?.name || '—'}
+                                        </p>
+                                    )}
+                                </div>
+                            </button>
+                        ))}
+                    </div>
+                </div>
             )}
         </div>
     );

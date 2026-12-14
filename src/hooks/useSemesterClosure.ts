@@ -1,9 +1,19 @@
-import { useState, useMemo } from 'react';
-import { supabase } from '../lib/supabaseClient';
-import { User, UserRole, SemesterClosure, SemesterClosureLine } from '../types';
+import { useMemo } from 'react';
+import { supabase, fetchAllRows } from '../lib/supabaseClient';
+import { User, UserRole, SemesterClosure } from '../types';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useToast } from '../context/ToastContext';
 import { useConfirm } from '../context/ConfirmContext';
+import {
+    calculateClosureLines,
+    computeClosureValidations,
+    deriveLinePreviousBalance,
+    getNextSemesterLabel,
+    getPrevSemesterLabel,
+    getSemesterDates,
+    getSemesterLabel,
+    summarizeClosureLines,
+} from '../lib/semesterClosureUtils';
 
 interface UseSemesterClosureProps {
     user: User;
@@ -12,29 +22,25 @@ interface UseSemesterClosureProps {
     semesterNumber: 1 | 2;
 }
 
-const getSemesterDates = (year: number, sem: 1 | 2) => ({
-    start: sem === 1 ? `${year}-01-01` : `${year}-07-01`,
-    end: sem === 1 ? `${year}-06-30` : `${year}-12-31`
-});
-
-const getSemesterLabel = (year: number, sem: 1 | 2) => `${year}.${sem}`;
-
 export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: UseSemesterClosureProps) => {
     const { addToast } = useToast();
     const { confirm } = useConfirm();
     const queryClient = useQueryClient();
+
     const semesterLabel = getSemesterLabel(year, semesterNumber);
+    const prevSemesterLabel = getPrevSemesterLabel(year, semesterNumber);
+    const nextSemesterLabel = getNextSemesterLabel(year, semesterNumber);
     const { start: dateStart, end: dateEnd } = getSemesterDates(year, semesterNumber);
 
-    // Aux data
+    // Aux data (includes official school fields for PDF headers)
     const { data: auxData = { schools: [], programs: [], rubrics: [], bankAccounts: [] } } = useQuery({
         queryKey: ['closure_aux'],
         queryFn: async () => {
             const [s, p, r, ba] = await Promise.all([
-                supabase.from('schools').select('id, name, active, status').order('name'),
+                supabase.from('schools').select('id, name, inep, cnpj, conselho_escolar, active, status').order('name'),
                 supabase.from('programs').select('id, name').order('name'),
                 supabase.from('rubrics').select('id, name, program_id').order('name'),
-                supabase.from('bank_accounts').select('id, name, bank_name, school_id, program_id').order('name')
+                supabase.from('bank_accounts').select('id, name, bank_name, agency, account_number, school_id, program_id').order('name')
             ]);
             return {
                 schools: s.data || [],
@@ -55,12 +61,12 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
                 .from('semester_closures')
                 .select(`
                     *,
-                    schools(name),
+                    schools(name, inep, cnpj, conselho_escolar),
                     users(name),
                     semester_closure_lines(*,
                         programs(name),
                         rubrics(name),
-                        bank_accounts(name, bank_name)
+                        bank_accounts(name, bank_name, agency, account_number)
                     ),
                     semester_closure_documents(*)
                 `)
@@ -73,7 +79,9 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
         enabled: !!schoolId
     });
 
-    // All closures for history
+    const isClosed = existingClosure?.status === 'Concluído';
+
+    // All closures for history (for selected school or all accessible)
     const { data: closureHistory = [], isLoading: loadingHistory } = useQuery({
         queryKey: ['closure_history', schoolId],
         queryFn: async () => {
@@ -89,183 +97,159 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
         }
     });
 
-    // Calculate balances
-    const { data: calculatedLines = [], isLoading: isCalculating } = useQuery({
-        queryKey: ['closure_calc', schoolId, semesterLabel],
+    // Calculate live balances + fetch data for validations (runs whenever NOT officially Concluído, including Reaberto!)
+    const { data: calcBundle, isLoading: isCalculating } = useQuery({
+        queryKey: ['closure_calc', schoolId, semesterLabel, isClosed],
         queryFn: async () => {
-            if (!schoolId) return [];
+            if (!schoolId) {
+                return {
+                    lines: [],
+                    openingBalanceSource: 'calculated' as const,
+                    prevClosureCompleted: false,
+                    semesterEntries: [],
+                    allSchoolEntries: [],
+                    processes: [],
+                    uploads: [],
+                };
+            }
 
-            // Fetch entries for the semester period
-            const { data: entries, error: entriesErr } = await supabase
-                .from('financial_entries')
-                .select('program_id, rubric_id, bank_account_id, nature, type, value, category')
-                .eq('school_id', schoolId)
-                .gte('date', dateStart)
-                .lte('date', dateEnd);
-            if (entriesErr) throw entriesErr;
-
-            // Fetch reprogrammed balances for previous period
-            const prevSemLabel = semesterNumber === 1
-                ? `${year - 1}.2`
-                : `${year}.1`;
-            const { data: reprogs, error: reprogErr } = await supabase
-                .from('reprogrammed_balances')
-                .select('program_id, rubric_id, nature, value')
-                .eq('school_id', schoolId)
-                .eq('period', prevSemLabel);
-            if (reprogErr) throw reprogErr;
-
-            // Group by program + rubric + nature + bank_account
-            const map = new Map<string, {
-                program_id: string;
-                rubric_id: string | null;
-                bank_account_id: string | null;
-                nature: string;
-                total_income: number;
-                total_expense: number;
-                reprogrammed_from_prev: number;
-            }>();
-
-            const makeKey = (programId: string, rubricId: string | null, bankAccountId: string | null, nature: string) =>
-                `${programId}|${rubricId || ''}|${bankAccountId || ''}|${nature}`;
-
-            const getOrCreate = (programId: string, rubricId: string | null, bankAccountId: string | null, nature: string) => {
-                const key = makeKey(programId, rubricId, bankAccountId, nature);
-                if (!map.has(key)) {
-                    map.set(key, {
-                        program_id: programId,
-                        rubric_id: rubricId,
-                        bank_account_id: bankAccountId,
-                        nature,
-                        total_income: 0,
-                        total_expense: 0,
-                        reprogrammed_from_prev: 0
-                    });
-                }
-                return map.get(key)!;
-            };
-
-            // Add reprogrammed balances from previous period
-            (reprogs || []).forEach(r => {
-                const line = getOrCreate(r.program_id, r.rubric_id || null, null, r.nature);
-                line.reprogrammed_from_prev += Number(r.value || 0);
-            });
-
-            // Aggregate entries
-            (entries || []).forEach(e => {
-                const line = getOrCreate(e.program_id, e.rubric_id || null, e.bank_account_id || null, e.nature);
-                const val = Number(e.value) || 0;
-                if (e.type === 'Entrada') {
-                    line.total_income += val;
-                } else {
-                    line.total_expense += Math.abs(val);
-                }
-            });
-
-            return Array.from(map.values()).map(line => ({
-                ...line,
-                balance: Number((line.reprogrammed_from_prev + line.total_income - line.total_expense).toFixed(2)),
-                reprogrammed_value: Math.max(0, Number((line.reprogrammed_from_prev + line.total_income - line.total_expense).toFixed(2)))
-            }));
-        },
-        enabled: !!schoolId && !existingClosure
-    });
-
-    // Validation checks
-    const { data: validationChecks = { allReconciled: false, allAccountable: false, allStatements: false, pendingCount: 0 } } = useQuery({
-        queryKey: ['closure_validation', schoolId, semesterLabel],
-        queryFn: async () => {
-            if (!schoolId) return { allReconciled: false, allAccountable: false, allStatements: false, pendingCount: 0 };
-
-            const [entriesRes, processesRes, uploadsRes] = await Promise.all([
+            const [allEntries, allReprogs, prevClosureRes, processes, uploads] = await Promise.all([
+                fetchAllRows((from, to) =>
+                    supabase
+                        .from('financial_entries')
+                        .select('id, batch_id, program_id, rubric_id, bank_account_id, nature, type, value, date, status, category, description, is_reconciled')
+                        .eq('school_id', schoolId)
+                        .lte('date', dateEnd)
+                        .order('date', { ascending: true })
+                        .order('id', { ascending: true })
+                        .range(from, to)
+                ),
+                fetchAllRows((from, to) =>
+                    supabase
+                        .from('reprogrammed_balances')
+                        .select('program_id, rubric_id, nature, period, value')
+                        .eq('school_id', schoolId)
+                        .order('id', { ascending: true })
+                        .range(from, to)
+                ),
                 supabase
-                    .from('financial_entries')
-                    .select('id, is_reconciled, type, status')
+                    .from('semester_closures')
+                    .select('id, status')
                     .eq('school_id', schoolId)
-                    .gte('date', dateStart)
-                    .lte('date', dateEnd),
-                supabase
-                    .from('accountability_processes')
-                    .select('id, status, financial_entry_id')
-                    .eq('school_id', schoolId),
-                supabase
-                    .from('statement_uploads')
-                    .select('id, month, year')
-                    .eq('school_id', schoolId)
-                    .eq('year', year)
+                    .eq('semester', prevSemesterLabel)
+                    .maybeSingle(),
+                fetchAllRows((from, to) =>
+                    supabase
+                        .from('accountability_processes')
+                        .select('id, status, financial_entry_id')
+                        .eq('school_id', schoolId)
+                        .order('id', { ascending: true })
+                        .range(from, to)
+                ),
+                fetchAllRows((from, to) =>
+                    supabase
+                        .from('bank_statement_uploads')
+                        .select('id, bank_account_id, month, year, account_type, file_url, pdf_url, no_movement')
+                        .eq('school_id', schoolId)
+                        .eq('year', year)
+                        .order('id', { ascending: true })
+                        .range(from, to)
+                ),
             ]);
 
-            const entries = entriesRes.data || [];
-            const processes = processesRes.data || [];
-            const uploads = uploadsRes.data || [];
+            if (prevClosureRes.error) throw prevClosureRes.error;
+            const prevClosureCompleted = prevClosureRes.data?.status === 'Concluído';
 
-            const pendingEntries = entries.filter(e => e.status === 'Pendente');
-            const reconciledCount = entries.filter(e => e.is_reconciled).length;
-            const allReconciled = entries.length > 0 && reconciledCount === entries.length;
+            const schoolBankAccounts = auxData.bankAccounts.filter((ba: any) => ba.school_id === schoolId);
+            const { lines, openingBalanceSource } = calculateClosureLines({
+                allSchoolEntries: allEntries as any[],
+                allSchoolReprogs: allReprogs as any[],
+                bankAccounts: schoolBankAccounts,
+                year,
+                semesterNumber,
+                prevClosureCompleted,
+            });
 
-            // Check accountability
-            const exitEntries = entries.filter(e => e.type === 'Saída');
-            const processedEntryIds = new Set(processes.map(p => p.financial_entry_id));
-            const unaccountedExits = exitEntries.filter(e => !processedEntryIds.has(e.id));
-            const allAccountable = unaccountedExits.length === 0;
-
-            // Check statements
-            const semMonths = semesterNumber === 1 ? [1, 2, 3, 4, 5, 6] : [7, 8, 9, 10, 11, 12];
-            const uploadedMonths = new Set(uploads.filter(u => u.year === year).map(u => u.month));
-            const allStatements = semMonths.every(m => uploadedMonths.has(m));
+            const semesterEntries = (allEntries as any[]).filter((e) => {
+                const d = String(e.date || '').slice(0, 10);
+                return d >= dateStart && d <= dateEnd;
+            });
 
             return {
-                allReconciled,
-                allAccountable,
-                allStatements,
-                pendingCount: pendingEntries.length,
-                totalEntries: entries.length,
-                reconciledCount,
-                exitEntries: exitEntries.length,
-                unaccountedCount: unaccountedExits.length,
-                missingMonths: semMonths.filter(m => !uploadedMonths.has(m))
+                lines,
+                openingBalanceSource,
+                prevClosureCompleted,
+                semesterEntries,
+                allSchoolEntries: allEntries as any[],
+                processes: processes as any[],
+                uploads: uploads as any[],
             };
         },
-        enabled: !!schoolId
+        enabled: !!schoolId,
     });
 
-    // Summary stats
-    const summaryStats = useMemo(() => {
-        const lines = existingClosure?.semester_closure_lines || calculatedLines;
-        const totalIncome = lines.reduce((acc: number, l: any) => acc + Number(l.total_income || 0), 0);
-        const totalExpense = lines.reduce((acc: number, l: any) => acc + Number(l.total_expense || 0), 0);
-        const totalBalance = lines.reduce((acc: number, l: any) => acc + Number(l.balance || 0), 0);
-        const totalReprog = lines.reduce((acc: number, l: any) => acc + Number(l.reprogrammed_value || l.reprogrammed_from_prev || 0), 0);
+    const calculatedLines = calcBundle?.lines || [];
+    const openingBalanceSource = calcBundle?.openingBalanceSource || 'calculated';
+    const prevClosureCompleted = Boolean(calcBundle?.prevClosureCompleted);
 
-        const custeioLines = lines.filter((l: any) => l.nature === 'Custeio');
-        const capitalLines = lines.filter((l: any) => l.nature === 'Capital');
+    // Active display lines (saved lines when Concluído with derived previous_balance; live calculated lines when open/Reaberto)
+    const activeLines = useMemo(() => {
+        if (isClosed && existingClosure?.semester_closure_lines && existingClosure.semester_closure_lines.length > 0) {
+            return existingClosure.semester_closure_lines.map((l: any) => ({
+                ...l,
+                previous_balance: deriveLinePreviousBalance(l),
+            }));
+        }
+        return calculatedLines;
+    }, [isClosed, existingClosure, calculatedLines]);
 
-        return {
-            totalIncome: Number(totalIncome.toFixed(2)),
-            totalExpense: Number(totalExpense.toFixed(2)),
-            totalBalance: Number(totalBalance.toFixed(2)),
-            totalReprogrammed: Number(totalReprog.toFixed(2)),
-            custeio: {
-                income: Number(custeioLines.reduce((a: number, l: any) => a + Number(l.total_income || 0), 0).toFixed(2)),
-                expense: Number(custeioLines.reduce((a: number, l: any) => a + Number(l.total_expense || 0), 0).toFixed(2)),
-                balance: Number(custeioLines.reduce((a: number, l: any) => a + Number(l.balance || 0), 0).toFixed(2))
-            },
-            capital: {
-                income: Number(capitalLines.reduce((a: number, l: any) => a + Number(l.total_income || 0), 0).toFixed(2)),
-                expense: Number(capitalLines.reduce((a: number, l: any) => a + Number(l.total_expense || 0), 0).toFixed(2)),
-                balance: Number(capitalLines.reduce((a: number, l: any) => a + Number(l.balance || 0), 0).toFixed(2))
-            }
-        };
-    }, [existingClosure, calculatedLines]);
+    const summaryStats = useMemo(() => summarizeClosureLines(activeLines), [activeLines]);
 
-    // Execute closure
+    const validationChecks = useMemo(() => {
+        if (!calcBundle) {
+            return {
+                allReconciled: false,
+                allAccountable: false,
+                allStatements: false,
+                pendingCount: 0,
+                totalEntries: 0,
+                reconciledCount: 0,
+                exitEntries: 0,
+                unaccountedCount: 0,
+                missingMonths: [],
+                unreconciledItems: [],
+                unaccountedItems: [],
+                pendingItems: [],
+                blockingReasons: ['Carregando validações do período...'],
+                canExecuteClosure: false,
+            };
+        }
+
+        return computeClosureValidations({
+            semesterEntries: calcBundle.semesterEntries,
+            allSchoolEntriesForBatches: calcBundle.allSchoolEntries,
+            processes: calcBundle.processes,
+            uploads: calcBundle.uploads,
+            year,
+            semesterNumber,
+            negativeLinesCount: summaryStats.negativeLinesCount,
+            hasLines: activeLines.length > 0,
+        });
+    }, [calcBundle, year, semesterNumber, summaryStats.negativeLinesCount, activeLines.length]);
+
+    // Execute closure (strictly blocked until critical validations pass)
     const executeClosureMutation = useMutation({
         mutationFn: async () => {
             if (!schoolId) throw new Error('Escola não selecionada');
+            if (!validationChecks.canExecuteClosure) {
+                throw new Error(
+                    `Não é possível encerrar o semestre com pendências críticas:\n• ${validationChecks.blockingReasons.join('\n• ')}`
+                );
+            }
 
             const confirmed = await confirm({
                 title: 'Executar Fechamento Semestral',
-                message: `Tem certeza que deseja encerrar o semestre ${semesterLabel} para esta escola?\n\nIsso irá:\n• Travar todos os lançamentos do período\n• Reprogramar os saldos positivos para o próximo semestre\n\nEsta ação pode ser revertida apenas por um Administrador.`,
+                message: `Confirma o encerramento oficial do semestre ${semesterLabel} para esta escola?\n\nIsso irá:\n• Travar todos os lançamentos do período (${dateStart} a ${dateEnd})\n• Reprogramar ${summaryStats.totalToReprogram.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} para ${nextSemesterLabel}\n\nEsta ação poderá ser revertida apenas por um Administrador.`,
                 isDestructive: true
             });
             if (!confirmed) throw new Error('CANCELLED');
@@ -279,7 +263,18 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
                         status: 'Concluído',
                         executed_by: user.id,
                         executed_at: new Date().toISOString(),
-                        summary_snapshot: { stats: summaryStats, validation: validationChecks },
+                        summary_snapshot: {
+                            stats: summaryStats,
+                            validation: {
+                                totalEntries: validationChecks.totalEntries,
+                                reconciledCount: validationChecks.reconciledCount,
+                                exitEntries: validationChecks.exitEntries,
+                                unaccountedCount: validationChecks.unaccountedCount,
+                                pendingCount: validationChecks.pendingCount,
+                                missingMonths: validationChecks.missingMonths,
+                            },
+                            openingBalanceSource,
+                        },
                         updated_at: new Date().toISOString()
                     })
                     .eq('id', existingClosure.id)
@@ -287,6 +282,12 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
                     .single();
                 if (error) throw error;
                 closure = data;
+
+                // Clean any leftover lines from previous attempt
+                await supabase
+                    .from('semester_closure_lines')
+                    .delete()
+                    .eq('closure_id', closure.id);
             } else {
                 const { data, error } = await supabase
                     .from('semester_closures')
@@ -298,7 +299,18 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
                         status: 'Concluído',
                         executed_by: user.id,
                         executed_at: new Date().toISOString(),
-                        summary_snapshot: { stats: summaryStats, validation: validationChecks }
+                        summary_snapshot: {
+                            stats: summaryStats,
+                            validation: {
+                                totalEntries: validationChecks.totalEntries,
+                                reconciledCount: validationChecks.reconciledCount,
+                                exitEntries: validationChecks.exitEntries,
+                                unaccountedCount: validationChecks.unaccountedCount,
+                                pendingCount: validationChecks.pendingCount,
+                                missingMonths: validationChecks.missingMonths,
+                            },
+                            openingBalanceSource,
+                        }
                     })
                     .select()
                     .single();
@@ -307,7 +319,7 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
             }
 
             // 2. Insert closure lines
-            const lineInserts = calculatedLines.map(line => ({
+            const lineInserts = calculatedLines.map((line) => ({
                 closure_id: closure.id,
                 program_id: line.program_id,
                 rubric_id: line.rubric_id || null,
@@ -335,16 +347,21 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
                 .lte('date', dateEnd);
             if (lockErr) throw lockErr;
 
-            // 4. Reprogrammed balances for next period
-            const nextSemLabel = semesterNumber === 1 ? `${year}.2` : `${year + 1}.1`;
+            // 4. Replace reprogrammed balances cleanly for the next semester
+            await supabase
+                .from('reprogrammed_balances')
+                .delete()
+                .eq('school_id', schoolId)
+                .eq('period', nextSemesterLabel);
+
             const reprogInserts = calculatedLines
-                .filter(line => line.reprogrammed_value > 0)
-                .map(line => ({
+                .filter((line) => line.reprogrammed_value > 0)
+                .map((line) => ({
                     school_id: schoolId,
                     program_id: line.program_id,
                     rubric_id: line.rubric_id || null,
                     nature: line.nature,
-                    period: nextSemLabel,
+                    period: nextSemesterLabel,
                     value: line.reprogrammed_value
                 }));
 
@@ -362,6 +379,9 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
             queryClient.invalidateQueries({ queryKey: ['semester_closure'] });
             queryClient.invalidateQueries({ queryKey: ['closure_history'] });
             queryClient.invalidateQueries({ queryKey: ['closure_calc'] });
+            queryClient.invalidateQueries({ queryKey: ['reprogrammed_balances'] });
+            queryClient.invalidateQueries({ queryKey: ['financial_entries'] });
+            queryClient.invalidateQueries({ queryKey: ['dashboard_data'] });
         },
         onError: (err: any) => {
             if (err.message === 'CANCELLED') return;
@@ -377,7 +397,7 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
 
             const confirmed = await confirm({
                 title: 'Reabrir Período Encerrado',
-                message: `Tem certeza que deseja reabrir o semestre ${semesterLabel}?\n\nIsso irá:\n• Desbloquear todos os lançamentos do período\n• Remover os saldos reprogramados gerados por este fechamento\n\nOs documentos gerados serão mantidos para referência.`,
+                message: `Tem certeza que deseja reabrir o semestre ${semesterLabel}?\n\nIsso irá:\n• Desbloquear todos os lançamentos do período\n• Remover os saldos reprogramados gerados para ${nextSemesterLabel}\n\nVocê poderá ajustar os lançamentos e executar o fechamento novamente.`,
                 isDestructive: true
             });
             if (!confirmed) throw new Error('CANCELLED');
@@ -390,13 +410,12 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
                 .update({ is_locked: false, locked_by_closure_id: null })
                 .eq('locked_by_closure_id', closureId);
 
-            // 2. Remove reprogrammed balances for the next period
-            const nextSemLabel = semesterNumber === 1 ? `${year}.2` : `${year + 1}.1`;
+            // 2. Remove reprogrammed balances generated for the next semester
             await supabase
                 .from('reprogrammed_balances')
                 .delete()
                 .eq('school_id', schoolId)
-                .eq('period', nextSemLabel);
+                .eq('period', nextSemesterLabel);
 
             // 3. Delete closure lines
             await supabase
@@ -416,6 +435,9 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
             queryClient.invalidateQueries({ queryKey: ['semester_closure'] });
             queryClient.invalidateQueries({ queryKey: ['closure_history'] });
             queryClient.invalidateQueries({ queryKey: ['closure_calc'] });
+            queryClient.invalidateQueries({ queryKey: ['reprogrammed_balances'] });
+            queryClient.invalidateQueries({ queryKey: ['financial_entries'] });
+            queryClient.invalidateQueries({ queryKey: ['dashboard_data'] });
         },
         onError: (err: any) => {
             if (err.message === 'CANCELLED') return;
@@ -427,11 +449,16 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
         // Data
         existingClosure,
         calculatedLines,
+        activeLines,
         closureHistory,
         summaryStats,
         validationChecks,
         auxData,
         semesterLabel,
+        prevSemesterLabel,
+        nextSemesterLabel,
+        openingBalanceSource,
+        prevClosureCompleted,
         dateStart,
         dateEnd,
 
