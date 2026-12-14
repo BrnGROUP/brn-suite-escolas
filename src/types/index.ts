@@ -208,6 +208,7 @@ export interface AccountabilityProcess {
     is_chamada_publica?: boolean;
     contract_id?: string;
     discount?: number;
+    show_discount_in_docs?: boolean;
     checklist?: { id: string, label: string, checked: boolean }[];
     attachments?: Attachment[];
     created_at: string;

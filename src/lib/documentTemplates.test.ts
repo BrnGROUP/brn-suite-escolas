@@ -459,7 +459,24 @@ describe('documentTemplates', () => {
         expect(ataHtml).not.toContain('1.611,50');
         expect(ataHtml).toContain('1.654,97');
 
-        // 6. Processo sem desconto não exibe linha vermelha
+        // 6. Quando show_discount_in_docs = false, oculta linha de desconto e mostra apenas o valor total já com desconto
+        const hiddenDiscountProcess = { ...discountedProcess, show_discount_in_docs: false };
+        const hiddenOrdem = generateOrdemHTML(hiddenDiscountProcess);
+        expect(hiddenOrdem).not.toContain('color: #dc2626;');
+        expect(hiddenOrdem).not.toContain('>DESCONTO<');
+        expect(hiddenOrdem).toContain('1.611,11');
+
+        const hiddenConsolidacao = generateConsolidacaoHTML(hiddenDiscountProcess);
+        expect(hiddenConsolidacao).not.toContain('color: #dc2626;');
+        expect(hiddenConsolidacao).not.toContain('(0,02%)');
+        expect(hiddenConsolidacao).toContain('1.611,11');
+
+        const hiddenCotacao = generateCotacaoHTML(hiddenDiscountProcess, 0);
+        expect(hiddenCotacao).not.toContain('color: #dc2626;');
+        expect(hiddenCotacao).not.toContain('>DESCONTO<');
+        expect(hiddenCotacao).toContain('1.611,11');
+
+        // 7. Processo sem desconto não exibe linha vermelha
         const noDiscountOrdem = generateOrdemHTML({ ...discountedProcess, discount: 0 });
         expect(noDiscountOrdem).not.toContain('color: #dc2626;');
     });

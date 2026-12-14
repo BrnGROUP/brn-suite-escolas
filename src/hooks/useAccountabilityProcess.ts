@@ -38,6 +38,7 @@ export const useAccountabilityProcess = ({
   const [isContractBased, setIsContractBased] = useState(false);
   const [isChamadaPublica, setIsChamadaPublica] = useState(false);
   const [discount, setDiscount] = useState(0);
+  const [showDiscountInDocs, setShowDiscountInDocs] = useState(true);
   const [checklist, setChecklist] = useState<{ id: string; label: string; checked: boolean }[]>([
     { id: 'quotations', label: '3 Orçamentos anexados', checked: false },
     { id: 'winner_price', label: 'Vencedor validado com menor preço', checked: false },
@@ -81,6 +82,7 @@ export const useAccountabilityProcess = ({
     setIsContractBased(false);
     setIsChamadaPublica(false);
     setDiscount(0);
+    setShowDiscountInDocs(true);
     setProcessAttachments([]);
     setChecklist([
       { id: 'quotations', label: '3 Orçamentos anexados', checked: false },
@@ -119,6 +121,7 @@ export const useAccountabilityProcess = ({
         setProcessStatus(process.status);
         setIsContractBased(process.is_contract_based || false);
         setDiscount(process.discount || 0);
+        setShowDiscountInDocs(process.show_discount_in_docs ?? true);
         setProcessAttachments(process.attachments || []);
         if (process.checklist) setChecklist(process.checklist);
 
@@ -378,6 +381,7 @@ export const useAccountabilityProcess = ({
             is_contract_based: isContractBased,
             is_chamada_publica: isChamadaPublica,
             discount,
+            show_discount_in_docs: showDiscountInDocs,
             checklist,
             attachments: processAttachments,
             contract_id: linkedContract?.id || selectedEntry?.contract_id || null,
@@ -402,6 +406,7 @@ export const useAccountabilityProcess = ({
             is_contract_based: isContractBased,
             is_chamada_publica: isChamadaPublica,
             discount,
+            show_discount_in_docs: showDiscountInDocs,
             checklist,
             contract_id: linkedContract?.id || selectedEntry?.contract_id || null,
             attachments: processAttachments
@@ -698,6 +703,8 @@ export const useAccountabilityProcess = ({
     setIsChamadaPublica,
     discount,
     setDiscount,
+    showDiscountInDocs,
+    setShowDiscountInDocs,
     checklist,
     setChecklist,
     items,

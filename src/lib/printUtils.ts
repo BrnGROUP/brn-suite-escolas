@@ -3,6 +3,19 @@ export const formatCurrency = (value: number) => {
     return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 };
 
+/**
+ * Formats unit prices with at least 2 decimal places and up to 6 significant decimal places
+ * so fractional NF-e unit prices (e.g. R$ 5,2385) remain exact without adding trailing zeros to 2-decimal prices.
+ */
+export const formatUnitPrice = (value: number) => {
+    return (Number(value) || 0).toLocaleString('pt-BR', {
+        style: 'currency',
+        currency: 'BRL',
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 6,
+    });
+};
+
 export const formatCNPJ = (cnpj: string) => {
     if (!cnpj) return '---';
     const cleaned = cnpj.replace(/\D/g, '');

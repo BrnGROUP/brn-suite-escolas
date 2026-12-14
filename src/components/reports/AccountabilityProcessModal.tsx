@@ -63,6 +63,8 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
     setIsChamadaPublica,
     discount,
     setDiscount,
+    showDiscountInDocs,
+    setShowDiscountInDocs,
     checklist,
     setChecklist,
     items,
@@ -240,6 +242,40 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {discount > 0 && (
+                  <div
+                    role="switch"
+                    aria-checked={showDiscountInDocs}
+                    tabIndex={0}
+                    className={`flex items-center gap-3 p-3.5 border rounded-2xl cursor-pointer transition-all mt-3 ${
+                      showDiscountInDocs
+                        ? 'bg-amber-500/10 border-amber-500/30 hover:bg-amber-500/15'
+                        : 'bg-white/[0.03] border-white/10 hover:bg-white/[0.06]'
+                    }`}
+                    onClick={() => setShowDiscountInDocs(!showDiscountInDocs)}
+                    onKeyDown={(ev) => {
+                      if (ev.key === 'Enter' || ev.key === ' ') {
+                        ev.preventDefault();
+                        setShowDiscountInDocs(!showDiscountInDocs);
+                      }
+                    }}
+                  >
+                    <div className={`w-10 h-5 rounded-full relative transition-all shrink-0 ${showDiscountInDocs ? 'bg-amber-500 shadow-[0_0_12px_rgba(245,158,11,0.45)]' : 'bg-slate-700'}`}>
+                      <div className={`absolute top-1 w-3 h-3 bg-white rounded-full transition-all ${showDiscountInDocs ? 'left-6' : 'left-1'}`} />
+                    </div>
+                    <div className="flex flex-col min-w-0">
+                      <span className="text-[10px] font-black text-white uppercase tracking-widest leading-none mb-1">
+                        Exibir Desconto nos Documentos
+                      </span>
+                      <span className="text-[8px] text-slate-400 font-bold uppercase">
+                        {showDiscountInDocs
+                          ? 'Mostra o desconto em vermelho na Ordem, Consolidação e Cotação'
+                          : 'Desconto oculto: exibe apenas o valor total final já com desconto'}
+                      </span>
+                    </div>
+                  </div>
+                )}
 
                 {/* Batch Siblings (Rateio entre Rubricas na Mesma Nota Fiscal) */}
                 {batchSiblings.length > 0 && selectedEntry && (

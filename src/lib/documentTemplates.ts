@@ -1,4 +1,4 @@
-import { formatCurrency, numberToWords, numberToWordsPure, getSchoolDayBefore, getQuoteDate, formatCNPJ, escapeHtml, escapeHtmlDeep } from './printUtils';
+import { formatCurrency, formatUnitPrice, numberToWords, numberToWordsPure, getSchoolDayBefore, getQuoteDate, formatCNPJ, escapeHtml, escapeHtmlDeep } from './printUtils';
 import { getOrdemAuthorizationText, isChamadaPublicaEntry, CustomOrderAuthorizationRule } from './orderAuthorizationText';
 import { formatBatchRubricLabel, getBatchBaseDescription, getBatchTotalValue } from './batchRateioUtils';
 
@@ -18,6 +18,7 @@ export interface DocumentProcess {
     contract?: any;
     supplier_contracts?: any;
     discount?: number;
+    show_discount_in_docs?: boolean;
     category?: string;
     monthly_value?: number;
     is_chamada_publica?: boolean;
@@ -534,10 +535,10 @@ ${getDocumentBaseCSS(customStyles, true, '1.5cm')}
                     <td class="text-left">${it.description}</td>
                     <td>${it.unit}</td>
                     <td>${it.quantity}</td>
-                    <td class="${pA === minP && pA > 0 ? 'bg-yellow-100' : ''}">${pA ? formatCurrency(pA) : ''}</td>
-                    <td class="${pB === minP && pB > 0 ? 'bg-yellow-100' : ''}">${pB ? formatCurrency(pB) : ''}</td>
-                    <td class="${pC === minP && pC > 0 ? 'bg-yellow-100' : ''}">${pC ? formatCurrency(pC) : ''}</td>
-                    <td>${formatCurrency(minP)}</td>
+                    <td class="${pA === minP && pA > 0 ? 'bg-yellow-100' : ''}">${pA ? formatUnitPrice(pA) : ''}</td>
+                    <td class="${pB === minP && pB > 0 ? 'bg-yellow-100' : ''}">${pB ? formatUnitPrice(pB) : ''}</td>
+                    <td class="${pC === minP && pC > 0 ? 'bg-yellow-100' : ''}">${pC ? formatUnitPrice(pC) : ''}</td>
+                    <td>${formatUnitPrice(minP)}</td>
                     <td>Prop (${pA === minP ? 'A' : pB === minP ? 'B' : 'C'})</td>
                     <td>${pA === minP ? formatCurrency(pA * it.quantity) : ''}</td>
                     <td>${pB === minP ? formatCurrency(pB * it.quantity) : ''}</td>
@@ -554,10 +555,13 @@ ${getDocumentBaseCSS(customStyles, true, '1.5cm')}
             <div class="bloco-title uppercase">BLOCO IV - APURAÇÃO DAS PROPOSTAS</div>
             ${(() => {
                 const discount = Math.max(0, Number(process.discount || 0));
+                const showDiscount = process.show_discount_in_docs !== false && discount > 0.0001;
                 const grossWinner = Number(allQuotes[0]?.total_value || 0);
+                const netWinner = Math.max(0, grossWinner - discount);
+                const displayedProposalTotal = showDiscount ? grossWinner : netWinner;
                 const discountPct = grossWinner > 0 ? (discount / grossWinner) * 100 : 0;
                 const discountPctStr = `${discountPct.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
-                const discountRowHtml = discount > 0.0001
+                const discountRowHtml = showDiscount
                     ? `<tr class="font-bold" style="color: #dc2626;">
                     <td style="color: #dc2626;">DESCONTO</td>
                     <td class="text-right" style="color: #dc2626;">- ${formatCurrency(discount)} (${discountPctStr})</td>
@@ -568,14 +572,14 @@ ${getDocumentBaseCSS(customStyles, true, '1.5cm')}
                 return `<table>
                 <tr class="font-bold bg-gray">
                     <td>VALOR TOTAL DAS PROPOSTAS</td>
-                    <td class="text-right">${formatCurrency(grossWinner)}</td>
+                    <td class="text-right">${formatCurrency(displayedProposalTotal)}</td>
                     <td class="text-right">${formatCurrency(allQuotes[1]?.total_value || 0)}</td>
                     <td class="text-right">${formatCurrency(allQuotes[2]?.total_value || 0)}</td>
                 </tr>
                 ${discountRowHtml}
                 <tr class="font-bold">
                     <td>VALOR TOTAL COM DESCONTO</td>
-                    <td class="text-right text-blue-700">${formatCurrency(Math.max(0, grossWinner - discount))}</td>
+                    <td class="text-right text-blue-700">${formatCurrency(netWinner)}</td>
                     <td class="text-right">${allQuotes[1] ? formatCurrency(allQuotes[1]?.total_value) : ''}</td>
                     <td class="text-right">${allQuotes[2] ? formatCurrency(allQuotes[2]?.total_value) : ''}</td>
                 </tr>
@@ -687,7 +691,7 @@ ${getDocumentBaseCSS(customStyles, false, '1.5cm 1cm 1.5cm 1cm')}
                     <td>${it.description || ''}</td>
                     <td class="text-center">${it.unit || ''}</td>
                     <td class="text-center">${it.quantity || ''}</td>
-                    <td class="text-right">${it.winner_unit_price ? formatCurrency(it.winner_unit_price) : ''}</td>
+                    <td class="text-right">${it.winner_unit_price ? formatUnitPrice(it.winner_unit_price) : ''}</td>
                     <td class="text-right font-bold">${it.description ? formatCurrency((it.quantity || 0) * (it.winner_unit_price || 0)) : ''}</td>
                 </tr>
                 `).join('')}
@@ -695,9 +699,10 @@ ${getDocumentBaseCSS(customStyles, false, '1.5cm 1cm 1.5cm 1cm')}
             <tfoot>
                 ${(() => {
                     const discount = Math.max(0, Number(process.discount || 0));
+                    const showDiscount = process.show_discount_in_docs !== false && discount > 0.0001;
                     const grossTotal = Number(winner?.total_value || 0);
                     const netTotal = Math.max(0, grossTotal - discount);
-                    const discountRow = discount > 0.0001
+                    const discountRow = showDiscount
                         ? `<tr class="font-bold" style="color: #dc2626;">
                     <td colspan="5" class="text-right uppercase" style="color: #dc2626;">DESCONTO</td>
                     <td class="text-right" style="color: #dc2626;">- ${formatCurrency(discount)}</td>
@@ -946,7 +951,7 @@ ${getDocumentBaseCSS(customStyles, false, '1.5cm 1cm 1.5cm 1cm')}
                     <td>${it.description || ''}</td>
                     <td class="text-center">${it.unit || ''}</td>
                     <td class="text-center">${it.quantity || ''}</td>
-                    <td class="text-right">${price ? formatCurrency(price) : ''}</td>
+                    <td class="text-right">${price ? formatUnitPrice(price) : ''}</td>
                     <td class="text-right font-bold">${price ? formatCurrency(price * it.quantity) : ''}</td>
                 </tr>`;
     }).join('')}
@@ -955,9 +960,10 @@ ${getDocumentBaseCSS(customStyles, false, '1.5cm 1cm 1.5cm 1cm')}
                 ${(() => {
                     const isWinnerQuote = Boolean(quote.is_winner);
                     const discount = isWinnerQuote ? Math.max(0, Number(process.discount || 0)) : 0;
+                    const showDiscount = process.show_discount_in_docs !== false && discount > 0.0001;
                     const grossQuoteTotal = Number(quote.total_value || 0);
                     const finalQuoteTotal = Math.max(0, grossQuoteTotal - discount);
-                    const discountRow = discount > 0.0001
+                    const discountRow = showDiscount
                         ? `<tr class="font-bold" style="color: #dc2626;">
                     <td colspan="5" class="text-center uppercase" style="color: #dc2626;">DESCONTO</td>
                     <td class="text-right" style="color: #dc2626;">- ${formatCurrency(discount)}</td>
