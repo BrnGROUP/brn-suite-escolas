@@ -292,21 +292,40 @@ export const useReports = (user: User, filters: ReportsFilters) => {
             const supplierName = p.financial_entries?.suppliers?.name || p.supplier_contracts?.suppliers?.name || '';
             if (supplierName.toLowerCase().includes(searchLower)) return true;
 
-            // Check program
+            // Check program & rateio metadata
             const programName = p.financial_entries?.programs?.name || p.supplier_contracts?.programs?.name || '';
             if (programName.toLowerCase().includes(searchLower)) return true;
 
-            // Check value
-            const val = p.financial_entries?.value || p.financial_entries?.value === 0 ? p.financial_entries.value : null;
-            if (val !== null) {
+            const isRateio = Array.isArray(p.batch_entries) && p.batch_entries.length > 1;
+            if (isRateio && 'rateio'.includes(searchLower)) return true;
+            if (Array.isArray(p.batch_rubrics) && p.batch_rubrics.some((r: string) => r.toLowerCase().includes(searchLower))) {
+                return true;
+            }
+
+            // Check both total invoice value (for unified rateio) and individual entry value
+            const candidateValues: number[] = [];
+            if (typeof p.batch_total_value === 'number' && !Number.isNaN(p.batch_total_value)) {
+                candidateValues.push(p.batch_total_value);
+            }
+            if (p.financial_entries?.value !== undefined && p.financial_entries?.value !== null) {
+                const entryVal = Number(p.financial_entries.value);
+                if (!Number.isNaN(entryVal)) candidateValues.push(entryVal);
+            }
+
+            const matchesValue = (val: number) => {
+                const absVal = Math.abs(val);
                 const rawValStr = String(val).toLowerCase();
-                const absValStr = String(Math.abs(val)).toLowerCase();
-                const formattedBRL = val.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).toLowerCase();
-                const formattedBRLNoSymbol = formattedBRL.replace('r$', '').trim();
+                const absValStr = String(absVal).toLowerCase();
+                const fixed2 = absVal.toFixed(2);
+                const fixed2Comma = fixed2.replace('.', ',');
+                const formattedBRL = absVal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).toLowerCase();
+                const formattedBRLNoSymbol = absVal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).toLowerCase();
 
                 if (
                     rawValStr.includes(searchLower) ||
                     absValStr.includes(searchLower) ||
+                    fixed2.includes(searchLower) ||
+                    fixed2Comma.includes(searchLower) ||
                     formattedBRL.includes(searchLower) ||
                     formattedBRLNoSymbol.includes(searchLower)
                 ) {
@@ -314,10 +333,9 @@ export const useReports = (user: User, filters: ReportsFilters) => {
                 }
 
                 if (searchDigits) {
-                    const valueDigits = String(Math.abs(val)).replace(/\D/g, '');
-                    const valueInCents = Math.round(val * 100);
-                    const centsStr = String(Math.abs(valueInCents));
-                    const valueNoDecimalsStr = String(Math.abs(Math.trunc(val)));
+                    const valueDigits = String(absVal).replace(/\D/g, '');
+                    const centsStr = String(Math.round(absVal * 100));
+                    const valueNoDecimalsStr = String(Math.trunc(absVal));
 
                     if (
                         centsStr.includes(searchDigits) ||
@@ -327,7 +345,10 @@ export const useReports = (user: User, filters: ReportsFilters) => {
                         return true;
                     }
                 }
-            }
+                return false;
+            };
+
+            if (candidateValues.some(matchesValue)) return true;
 
             return false;
         });
@@ -414,8 +435,13 @@ export const useReports = (user: User, filters: ReportsFilters) => {
         // Prestações stats
         const pendingProcesses = processes.filter(p => p.status !== 'Concluído').length;
         const completedProcesses = processes.filter(p => p.status === 'Concluído').length;
-        // The join result in the query is named 'financial_entries'
-        const totalNotesValue = processes.reduce((acc, p) => acc + Math.abs((p as any).financial_entries?.value || 0), 0);
+        // The join result in the query is named 'financial_entries'; use unified batch total when present
+        const totalNotesValue = processes.reduce((acc, p) => {
+            const total = typeof (p as any).batch_total_value === 'number'
+                ? (p as any).batch_total_value
+                : Math.abs((p as any).financial_entries?.value || 0);
+            return acc + total;
+        }, 0);
         // The join result in the query is named 'accountability_quotes'
         const totalQuotes = processes.reduce((acc, p) => acc + ((p as any).accountability_quotes?.length || 0), 0);
 
