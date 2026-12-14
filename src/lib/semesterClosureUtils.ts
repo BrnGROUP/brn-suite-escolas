@@ -12,6 +12,7 @@ export interface ClosureEntryInput {
     category?: string | null;
     description?: string | null;
     is_reconciled?: boolean;
+    skip_accountability?: boolean | null;
 }
 
 export interface ClosureReprogInput {
@@ -420,7 +421,7 @@ export const computeClosureValidations = (params: {
     });
 
     const eligibleExits = activeEntries.filter(
-        (e) => e.type === 'Saída' && !isNonAccountabilityCategory(e.category)
+        (e) => e.type === 'Saída' && !e.skip_accountability && !isNonAccountabilityCategory(e.category)
     );
 
     const seenUnaccountedBatches = new Set<string>();

@@ -51,6 +51,8 @@ interface EntryFormFieldsProps {
     setSelectedPaymentMethodId: (val: string) => void;
     status: TransactionStatus;
     setStatus: (val: TransactionStatus) => void;
+    skipAccountability: boolean;
+    setSkipAccountability: (val: boolean) => void;
     documentNumber: string;
     setDocumentNumber: (val: string) => void;
     authNumber: string;
@@ -108,6 +110,8 @@ export const EntryFormFields: React.FC<EntryFormFieldsProps> = ({
     setSelectedPaymentMethodId,
     status,
     setStatus,
+    skipAccountability,
+    setSkipAccountability,
     documentNumber,
     setDocumentNumber,
     authNumber,
@@ -372,6 +376,34 @@ export const EntryFormFields: React.FC<EntryFormFieldsProps> = ({
                     <option value={TransactionStatus.CONCILIADO}>Conciliado</option>
                     <option value={TransactionStatus.ESTORNADO}>Estornado / Cancelado</option>
                 </select>
+
+                {type === 'Saída' && status === TransactionStatus.ESTORNADO && (
+                    <label
+                        htmlFor="entry_skip_accountability"
+                        className={`mt-1 flex items-start gap-3 p-3.5 rounded-xl border cursor-pointer transition-colors ${
+                            skipAccountability
+                                ? 'bg-amber-500/10 border-amber-500/40'
+                                : 'bg-white/[0.03] border-white/10 hover:border-amber-500/30'
+                        }`}
+                    >
+                        <input
+                            id="entry_skip_accountability"
+                            type="checkbox"
+                            checked={skipAccountability}
+                            onChange={e => setSkipAccountability(e.target.checked)}
+                            className="mt-0.5 h-4 w-4 rounded border-white/20 bg-black/40 accent-amber-500 shrink-0 cursor-pointer"
+                        />
+                        <div className="flex flex-col gap-0.5 min-w-0">
+                            <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                                <span className="material-symbols-outlined text-amber-400" style={{ fontSize: '16px' }}>event_busy</span>
+                                Não fazer prestação de contas
+                            </span>
+                            <span className="text-[11px] text-slate-400 leading-snug">
+                                Lançamentos estornados ou cancelados têm prestação de contas opcional. Marque esta opção para dispensar a prestação e remover este lançamento da lista disponível.
+                            </span>
+                        </div>
+                    </label>
+                )}
             </div>
 
             {!isSimplified && (

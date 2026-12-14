@@ -17,6 +17,7 @@ import WebsitePlansSection from '../components/settings/WebsitePlansSection';
 import AssetsSection from '../components/settings/AssetsSection';
 import BillingSection from '../components/settings/BillingSection';
 import ModalitiesSection from '../components/settings/ModalitiesSection';
+import ClosureDocConfigSection from '../components/settings/ClosureDocConfigSection';
 
 const Settings: React.FC<{ user: User }> = ({ user }) => {
   const settings = useSettings(user);
@@ -108,6 +109,8 @@ const Settings: React.FC<{ user: User }> = ({ user }) => {
                 onUpdate={settings.handleChangePassword}
               />
             )}
+
+            {activeTab === 'general' && <ClosureDocConfigSection />}
 
             {activeTab === 'rubrics' && (
               <RubricsSection

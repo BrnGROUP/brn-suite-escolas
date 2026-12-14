@@ -111,6 +111,7 @@ export interface FinancialEntry {
     is_locked?: boolean;
     locked_by_closure_id?: string;
     notes?: string | null;
+    skip_accountability?: boolean;
 }
 
 export interface Alert {
@@ -157,6 +158,15 @@ export interface School {
     ata_conselho_url?: string;
     cardapio_url?: string;
     ficha_tecnica_url?: string;
+    fiscal_council?: FiscalCouncilMember[];
+}
+
+export interface FiscalCouncilMember {
+    order: number;
+    name: string;
+    address: string;
+    rg: string;
+    cpf: string;
 }
 
 export interface Program {

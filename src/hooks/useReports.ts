@@ -8,6 +8,7 @@ import {
     SchoolStatusFilter
 } from '../lib/schoolStatus';
 import {
+    filterRequiredPendingEntries,
     groupAvailableEntriesByBatch,
     getBatchTotalValue,
     getBatchItemRubricLabel
@@ -262,6 +263,12 @@ export const useReports = (user: User, filters: ReportsFilters) => {
             });
     }, [rawAvailableEntries, auxData.schools.length, includedSchoolIds, filters.programId]);
 
+    // Mandatory pending entries shown in the red warning banner (excludes optional Estornado & skipped)
+    const requiredPendingEntries = useMemo(
+        () => filterRequiredPendingEntries(availableEntries),
+        [availableEntries]
+    );
+
     // Client-side status & advanced search for processes
     const processes = useMemo(() => {
         let base = allProcesses;
@@ -430,6 +437,28 @@ export const useReports = (user: User, filters: ReportsFilters) => {
         }
     });
 
+    const dismissEntryAccountabilityMut = useMutation({
+        mutationFn: async (entry: { id: string; batch_id?: string | null }) => {
+            const query = entry.batch_id
+                ? supabase
+                      .from('financial_entries')
+                      .update({ skip_accountability: true })
+                      .eq('batch_id', entry.batch_id)
+                : supabase
+                      .from('financial_entries')
+                      .update({ skip_accountability: true })
+                      .eq('id', entry.id);
+            const { error } = await query;
+            if (error) throw error;
+        },
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['available_entries'] });
+            queryClient.invalidateQueries({ queryKey: ['financial_entries'] });
+            queryClient.invalidateQueries({ queryKey: ['dashboard_data'] });
+            queryClient.invalidateQueries({ queryKey: ['closure_calc'] });
+        }
+    });
+
     const { schools, programs, templateUrl } = auxData;
     const stats = useMemo(() => {
         // Prestações stats
@@ -468,6 +497,7 @@ export const useReports = (user: User, filters: ReportsFilters) => {
         processes,
         contracts,
         availableEntries,
+        requiredPendingEntries,
         suppliers,
         schools,
         programs,
@@ -482,6 +512,7 @@ export const useReports = (user: User, filters: ReportsFilters) => {
             queryClient.invalidateQueries({ queryKey: ['aux_data'] });
             queryClient.invalidateQueries({ queryKey: ['reports_aux'] });
         },
-        deleteProcess: deleteProcessMut.mutate
+        deleteProcess: deleteProcessMut.mutate,
+        dismissEntryAccountability: dismissEntryAccountabilityMut.mutateAsync
     };
 };

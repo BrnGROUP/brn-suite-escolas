@@ -70,6 +70,7 @@ export const useEntryForm = ({
     const [schoolSearch, setSchoolSearch] = React.useState('');
     const [programSearch, setProgramSearch] = React.useState('');
     const [status, setStatus] = React.useState<TransactionStatus>(TransactionStatus.PENDENTE);
+    const [skipAccountability, setSkipAccountability] = React.useState(false);
     const [invoiceDate, setInvoiceDate] = React.useState('');
     const [paymentDate, setPaymentDate] = React.useState('');
     const [selectedBankAccountId, setSelectedBankAccountId] = React.useState('');
@@ -147,6 +148,7 @@ export const useEntryForm = ({
         setProgramSearch('');
         setSelectedProgramId('');
         setStatus(TransactionStatus.PENDENTE);
+        setSkipAccountability(false);
         setInvoiceDate('');
         setSelectedBankAccountId('');
         setSelectedPaymentMethodId('');
@@ -347,6 +349,7 @@ export const useEntryForm = ({
                     setSelectedProgramId(first.program_id);
                     setDate(first.date);
                     setStatus(first.status);
+                    setSkipAccountability(entries.some((e: any) => Boolean(e.skip_accountability)));
                     setInvoiceDate(first.invoice_date || '');
                     setSelectedBankAccountId(first.bank_account_id || '');
                     setSelectedPaymentMethodId(first.payment_method_id || '');
@@ -420,6 +423,7 @@ export const useEntryForm = ({
                     setNotes(data.notes || '');
                     setSelectedSupplierId(data.supplier_id || '');
                     setStatus(data.status);
+                    setSkipAccountability(Boolean(data.skip_accountability));
                     setInvoiceDate(data.invoice_date || '');
                     setSelectedBankAccountId(data.bank_account_id || '');
                     setSelectedPaymentMethodId(data.payment_method_id || '');
@@ -593,6 +597,9 @@ export const useEntryForm = ({
                 }
             }
 
+            const effectiveSkipAccountability =
+                type === 'Saída' && status === TransactionStatus.ESTORNADO ? Boolean(skipAccountability) : false;
+
             if (isSplitMode) {
                 if (editingBatchId) {
                     await supabase.from('financial_entries').delete().eq('batch_id', editingBatchId);
@@ -608,7 +615,8 @@ export const useEntryForm = ({
                         description: item.description ? `${mainDescription} - ${item.description.toUpperCase()}` : mainDescription,
                         value: item.value * (type === 'Saída' ? -1 : 1),
                         type,
-                        status: orig ? orig.status : status,
+                        status: status === TransactionStatus.ESTORNADO ? TransactionStatus.ESTORNADO : (orig ? orig.status : status),
+                        skip_accountability: effectiveSkipAccountability,
                         category,
                         nature: item.nature,
                         rubric_id: item.rubricId || null,
@@ -661,6 +669,7 @@ export const useEntryForm = ({
                     value: valNum * (type === 'Saída' ? -1 : 1),
                     type,
                     status,
+                    skip_accountability: effectiveSkipAccountability,
                     category,
                     nature: singleNature,
                     rubric_id: singleRubricId || null,
@@ -688,7 +697,7 @@ export const useEntryForm = ({
                 if (savedId) {
                     const changes: any = {};
                     if (editingId && originalData) {
-                        const fields = ['description', 'notes', 'value', 'status', 'date', 'category', 'nature', 'rubric_id', 'supplier_id', 'bank_account_id', 'payment_method_id', 'invoice_date', 'document_number', 'auth_number', 'payment_date'];
+                        const fields = ['description', 'notes', 'value', 'status', 'skip_accountability', 'date', 'category', 'nature', 'rubric_id', 'supplier_id', 'bank_account_id', 'payment_method_id', 'invoice_date', 'document_number', 'auth_number', 'payment_date'];
                         fields.forEach(f => {
                             if (JSON.stringify(originalData[f]) !== JSON.stringify(payload[f as keyof typeof payload])) {
                                 changes[f] = { old: originalData[f], new: (payload as any)[f] };
@@ -743,6 +752,13 @@ export const useEntryForm = ({
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isOpen, editingId, editingBatchId]);
+
+    // Reset skip_accountability automatically when status is no longer Estornado or entry is Entrada
+    React.useEffect(() => {
+        if (type !== 'Saída' || status !== TransactionStatus.ESTORNADO) {
+            setSkipAccountability(false);
+        }
+    }, [type, status]);
 
     // Force valid category when type changes
     React.useEffect(() => {
@@ -913,6 +929,8 @@ export const useEntryForm = ({
         setProgramSearch,
         status,
         setStatus,
+        skipAccountability,
+        setSkipAccountability,
         invoiceDate,
         setInvoiceDate,
         paymentDate,

@@ -14,6 +14,8 @@ import {
     getSemesterLabel,
     summarizeClosureLines,
 } from '../lib/semesterClosureUtils';
+import { DEFAULT_CLOSURE_DOC_CONFIG, ClosureDocGlobalConfig } from '../components/settings/ClosureDocConfigSection';
+import { ProgramClosureDocExtras } from '../lib/closure';
 
 interface UseSemesterClosureProps {
     user: User;
@@ -32,24 +34,32 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
     const nextSemesterLabel = getNextSemesterLabel(year, semesterNumber);
     const { start: dateStart, end: dateEnd } = getSemesterDates(year, semesterNumber);
 
-    // Aux data (includes official school fields for PDF headers)
-    const { data: auxData = { schools: [], programs: [], rubrics: [], bankAccounts: [] } } = useQuery({
+    // Aux data (includes official school fields, suppliers, and global SEDUC settings for official PDFs)
+    const { data: auxData = { schools: [], programs: [], rubrics: [], bankAccounts: [], suppliers: [], globalDocConfig: DEFAULT_CLOSURE_DOC_CONFIG } } = useQuery({
         queryKey: ['closure_aux'],
         queryFn: async () => {
-            const [s, p, r, ba] = await Promise.all([
-                supabase.from('schools').select('id, name, inep, cnpj, conselho_escolar, active, status').order('name'),
+            const [s, p, r, ba, sup, cfg] = await Promise.all([
+                supabase.from('schools').select('id, name, inep, cnpj, conselho_escolar, address, city, uf, director, gee, fiscal_council, active, status').order('name'),
                 supabase.from('programs').select('id, name').order('name'),
                 supabase.from('rubrics').select('id, name, program_id').order('name'),
-                supabase.from('bank_accounts').select('id, name, bank_name, agency, account_number, school_id, program_id').order('name')
+                supabase.from('bank_accounts').select('id, name, bank_name, agency, account_number, school_id, program_id').order('name'),
+                supabase.from('suppliers').select('id, name, cnpj').order('name'),
+                supabase.from('system_settings').select('value').eq('key', 'closure_doc_config').maybeSingle()
             ]);
+            const mergedConfig: ClosureDocGlobalConfig =
+                cfg.data?.value && typeof cfg.data.value === 'object'
+                    ? { ...DEFAULT_CLOSURE_DOC_CONFIG, ...(cfg.data.value as any) }
+                    : DEFAULT_CLOSURE_DOC_CONFIG;
             return {
                 schools: s.data || [],
                 programs: p.data || [],
                 rubrics: r.data || [],
-                bankAccounts: ba.data || []
+                bankAccounts: ba.data || [],
+                suppliers: sup.data || [],
+                globalDocConfig: mergedConfig,
             };
         },
-        staleTime: 1000 * 60 * 30
+        staleTime: 1000 * 60 * 10
     });
 
     // Existing closure for this school + semester
@@ -117,7 +127,7 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
                 fetchAllRows((from, to) =>
                     supabase
                         .from('financial_entries')
-                        .select('id, batch_id, program_id, rubric_id, bank_account_id, nature, type, value, date, status, category, description, is_reconciled')
+                        .select('id, batch_id, program_id, rubric_id, bank_account_id, supplier_id, nature, type, value, date, invoice_date, payment_date, document_number, auth_number, status, category, description, is_reconciled, skip_accountability')
                         .eq('school_id', schoolId)
                         .lte('date', dateEnd)
                         .order('date', { ascending: true })
@@ -141,7 +151,7 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
                 fetchAllRows((from, to) =>
                     supabase
                         .from('accountability_processes')
-                        .select('id, status, financial_entry_id')
+                        .select('id, status, financial_entry_id, is_chamada_publica')
                         .eq('school_id', schoolId)
                         .order('id', { ascending: true })
                         .range(from, to)
@@ -191,6 +201,75 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
     const calculatedLines = calcBundle?.lines || [];
     const openingBalanceSource = calcBundle?.openingBalanceSource || 'calculated';
     const prevClosureCompleted = Boolean(calcBundle?.prevClosureCompleted);
+    const semesterEntries = calcBundle?.semesterEntries || [];
+
+    const { chamadaPublicaEntryIds, chamadaPublicaBatchIds } = useMemo(() => {
+        const entryIds = new Set<string>();
+        const batchIds = new Set<string>();
+        const processes = calcBundle?.processes || [];
+        const allEntries = calcBundle?.allSchoolEntries || [];
+        processes.forEach((p: any) => {
+            if (p.is_chamada_publica && p.financial_entry_id) {
+                entryIds.add(p.financial_entry_id);
+            }
+        });
+        allEntries.forEach((e: any) => {
+            if (e.batch_id && entryIds.has(e.id)) {
+                batchIds.add(e.batch_id);
+            }
+        });
+        return { chamadaPublicaEntryIds: entryIds, chamadaPublicaBatchIds: batchIds };
+    }, [calcBundle]);
+
+    const programDocExtrasMap: Record<string, ProgramClosureDocExtras> = useMemo(() => {
+        const snap = (existingClosure as any)?.summary_snapshot;
+        return (snap && typeof snap === 'object' && snap.programDocs) ? snap.programDocs : {};
+    }, [existingClosure]);
+
+    const saveProgramDocExtrasMutation = useMutation({
+        mutationFn: async ({ programId, extras }: { programId: string; extras: ProgramClosureDocExtras }) => {
+            if (!schoolId) throw new Error('Escola não selecionada');
+            const prevSnap = (existingClosure as any)?.summary_snapshot || {};
+            const nextSnap = {
+                ...prevSnap,
+                programDocs: {
+                    ...(prevSnap.programDocs || {}),
+                    [programId]: extras,
+                },
+            };
+
+            if (existingClosure?.id) {
+                const { error } = await supabase
+                    .from('semester_closures')
+                    .update({
+                        summary_snapshot: nextSnap,
+                        updated_at: new Date().toISOString(),
+                    })
+                    .eq('id', existingClosure.id);
+                if (error) throw error;
+            } else {
+                const { error } = await supabase
+                    .from('semester_closures')
+                    .insert({
+                        school_id: schoolId,
+                        semester: semesterLabel,
+                        year,
+                        semester_number: semesterNumber,
+                        status: 'Em Andamento',
+                        summary_snapshot: nextSnap,
+                    });
+                if (error) throw error;
+            }
+        },
+        onSuccess: () => {
+            addToast('Dados complementares dos documentos salvos!', 'success');
+            queryClient.invalidateQueries({ queryKey: ['semester_closure', schoolId, semesterLabel] });
+            queryClient.invalidateQueries({ queryKey: ['closure_history'] });
+        },
+        onError: (err: any) => {
+            addToast(`Erro ao salvar dados complementares: ${err.message}`, 'error');
+        },
+    });
 
     // Active display lines (saved lines when Concluído with derived previous_balance; live calculated lines when open/Reaberto)
     const activeLines = useMemo(() => {
@@ -264,6 +343,7 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
                         executed_by: user.id,
                         executed_at: new Date().toISOString(),
                         summary_snapshot: {
+                            ...((existingClosure as any)?.summary_snapshot || {}),
                             stats: summaryStats,
                             validation: {
                                 totalEntries: validationChecks.totalEntries,
@@ -450,6 +530,10 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
         existingClosure,
         calculatedLines,
         activeLines,
+        semesterEntries,
+        chamadaPublicaEntryIds,
+        chamadaPublicaBatchIds,
+        programDocExtrasMap,
         closureHistory,
         summaryStats,
         validationChecks,
@@ -468,10 +552,13 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
         isCalculating,
         isExecuting: executeClosureMutation.isPending,
         isReopening: reopenClosureMutation.isPending,
+        isSavingDocExtras: saveProgramDocExtrasMutation.isPending,
 
         // Actions
         executeClosure: () => executeClosureMutation.mutate(),
         reopenClosure: () => reopenClosureMutation.mutate(),
+        saveProgramDocExtras: (programId: string, extras: ProgramClosureDocExtras) =>
+            saveProgramDocExtrasMutation.mutateAsync({ programId, extras }),
 
         // Helpers
         getSemesterDates,

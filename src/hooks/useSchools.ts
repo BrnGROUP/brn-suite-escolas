@@ -1,7 +1,30 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabaseClient';
-import { User, School, SchoolStatus, UserRole, ContractSignature } from '../types';
+import { User, School, SchoolStatus, UserRole, ContractSignature, FiscalCouncilMember } from '../types';
+
+const createEmptyFiscalCouncil = (): FiscalCouncilMember[] => [
+  { order: 1, name: '', address: '', rg: '', cpf: '' },
+  { order: 2, name: '', address: '', rg: '', cpf: '' },
+  { order: 3, name: '', address: '', rg: '', cpf: '' },
+  { order: 4, name: '', address: '', rg: '', cpf: '' },
+];
+
+const normalizeFiscalCouncil = (raw?: any): FiscalCouncilMember[] => {
+  const base = createEmptyFiscalCouncil();
+  if (!Array.isArray(raw)) return base;
+  return base.map((slot, idx) => {
+    const match = raw.find((m: any) => Number(m?.order) === idx + 1) || raw[idx];
+    if (!match) return slot;
+    return {
+      order: idx + 1,
+      name: String(match.name || ''),
+      address: String(match.address || ''),
+      rg: String(match.rg || ''),
+      cpf: String(match.cpf || ''),
+    };
+  });
+};
 import { useAccessibleSchools } from './usePermissions';
 import { useToast } from '../context/ToastContext';
 import { compressImage } from '../lib/imageUtils';
@@ -58,7 +81,8 @@ export const useSchools = ({ user }: UseSchoolsProps) => {
     teaching_modality: '',
     ata_conselho_url: '',
     cardapio_url: '',
-    ficha_tecnica_url: ''
+    ficha_tecnica_url: '',
+    fiscal_council: createEmptyFiscalCouncil(),
   });
 
   const { addToast } = useToast();
@@ -181,7 +205,8 @@ export const useSchools = ({ user }: UseSchoolsProps) => {
       teaching_modality: '',
       ata_conselho_url: '',
       cardapio_url: '',
-      ficha_tecnica_url: ''
+      ficha_tecnica_url: '',
+      fiscal_council: createEmptyFiscalCouncil(),
     });
   };
 
@@ -221,7 +246,8 @@ export const useSchools = ({ user }: UseSchoolsProps) => {
       teaching_modality: cleanedModality,
       ata_conselho_url: school.ata_conselho_url || '',
       cardapio_url: school.cardapio_url || '',
-      ficha_tecnica_url: school.ficha_tecnica_url || ''
+      ficha_tecnica_url: school.ficha_tecnica_url || '',
+      fiscal_council: normalizeFiscalCouncil((school as any).fiscal_council),
     });
     setShowForm(true);
   };

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { School, SchoolStatus } from '../../types';
+import { School, SchoolStatus, FiscalCouncilMember } from '../../types';
 import { formatCNPJ, formatPhone, formatCPFCNPJ } from '../../lib/formatUtils';
 import { SCHOOL_STATUS_META } from '../../lib/schoolStatus';
 
@@ -38,6 +38,7 @@ interface SchoolFormModalProps {
     ata_conselho_url: string;
     cardapio_url: string;
     ficha_tecnica_url: string;
+    fiscal_council?: FiscalCouncilMember[];
   };
   setFormData: React.Dispatch<React.SetStateAction<any>>;
   gees: { id: string; name: string }[];
@@ -781,6 +782,86 @@ export const SchoolFormModal: React.FC<SchoolFormModalProps> = ({
                   </option>
                 ))}
               </select>
+            </div>
+
+            {/* Fiscal Council (4 Members for Parecer do Conselho Fiscal) */}
+            <div className="md:col-span-2 bg-slate-800/40 p-4 rounded-2xl border border-slate-700/60 space-y-3">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-amber-400 text-lg">groups</span>
+                <div>
+                  <p className="text-xs font-black text-white uppercase tracking-wider">Conselho Fiscal (4 Membros)</p>
+                  <p className="text-[10px] text-slate-400">
+                    Preenchido automaticamente no Parecer do Conselho Fiscal durante o Fechamento Semestral.
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                {[0, 1, 2, 3].map((idx) => {
+                  const member = formData.fiscal_council?.[idx] || { order: idx + 1, name: '', address: '', rg: '', cpf: '' };
+                  const updateMember = (field: keyof FiscalCouncilMember, value: string) => {
+                    setFormData((prev: any) => {
+                      const list: FiscalCouncilMember[] = [0, 1, 2, 3].map((i) => ({
+                        order: i + 1,
+                        name: prev.fiscal_council?.[i]?.name || '',
+                        address: prev.fiscal_council?.[i]?.address || '',
+                        rg: prev.fiscal_council?.[i]?.rg || '',
+                        cpf: prev.fiscal_council?.[i]?.cpf || '',
+                      }));
+                      list[idx] = { ...list[idx]!, [field]: value };
+                      return { ...prev, fiscal_council: list };
+                    });
+                  };
+
+                  return (
+                    <div key={idx} className="p-3 rounded-xl bg-[#0f172a]/70 border border-slate-700/50 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div className="sm:col-span-2">
+                        <label className="text-[10px] font-bold text-amber-400 uppercase mb-1 block">
+                          {idx + 1}º Conselheiro Fiscal — Nome Completo
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="NOME COMPLETO"
+                          value={member.name}
+                          onChange={(e) => updateMember('name', e.target.value.toUpperCase())}
+                          className="w-full bg-[#1e293b] border border-slate-700 rounded-lg text-white px-3 py-2 text-xs focus:border-primary outline-none"
+                        />
+                      </div>
+                      <div className="sm:col-span-2">
+                        <label className="text-[10px] font-bold text-slate-400 uppercase mb-1 block">Endereço</label>
+                        <input
+                          type="text"
+                          placeholder="RUA, Nº, BAIRRO – CIDADE/UF"
+                          value={member.address}
+                          onChange={(e) => updateMember('address', e.target.value.toUpperCase())}
+                          className="w-full bg-[#1e293b] border border-slate-700 rounded-lg text-white px-3 py-2 text-xs focus:border-primary outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-400 uppercase mb-1 block">RG nº</label>
+                        <input
+                          type="text"
+                          placeholder="0000000 SSP/AL"
+                          value={member.rg}
+                          onChange={(e) => updateMember('rg', e.target.value.toUpperCase())}
+                          className="w-full bg-[#1e293b] border border-slate-700 rounded-lg text-white px-3 py-2 text-xs focus:border-primary outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-400 uppercase mb-1 block">CPF nº</label>
+                        <input
+                          type="text"
+                          placeholder="000.000.000-00"
+                          maxLength={14}
+                          value={member.cpf}
+                          onChange={(e) => updateMember('cpf', formatCPFCNPJ(e.target.value).slice(0, 14))}
+                          className="w-full bg-[#1e293b] border border-slate-700 rounded-lg text-white px-3 py-2 text-xs focus:border-primary outline-none"
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Notes */}

@@ -16,6 +16,7 @@ import {
     generateConciliacaoConsolidadaHTML,
     printClosureDocument
 } from '../lib/closureDocuments';
+import ProgramDocumentsPanel from '../components/closure/ProgramDocumentsPanel';
 
 const currentYear = new Date().getFullYear();
 const currentSemester = new Date().getMonth() < 6 ? 1 : 2;
@@ -34,6 +35,10 @@ const SemesterClosure: React.FC<{ user: User }> = ({ user }) => {
     const {
         existingClosure,
         activeLines,
+        semesterEntries,
+        chamadaPublicaEntryIds,
+        chamadaPublicaBatchIds,
+        programDocExtrasMap,
         closureHistory,
         summaryStats,
         validationChecks,
@@ -49,8 +54,10 @@ const SemesterClosure: React.FC<{ user: User }> = ({ user }) => {
         isCalculating,
         isExecuting,
         isReopening,
+        isSavingDocExtras,
         executeClosure,
-        reopenClosure
+        reopenClosure,
+        saveProgramDocExtras
     } = useSemesterClosure({
         user,
         schoolId: selectedSchoolId,
@@ -634,43 +641,28 @@ const SemesterClosure: React.FC<{ user: User }> = ({ user }) => {
                         </div>
                     )}
 
-                    {/* Documents Panel */}
-                    <div className="card p-5 md:p-6">
-                        <h3 className="text-xs font-black text-white uppercase tracking-widest mb-4 flex items-center gap-2">
-                            <span className="material-symbols-outlined text-base text-cyan-400">print</span>
-                            Documentos do Fechamento
-                        </h3>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                            <button
-                                type="button"
-                                onClick={handlePrintDemonstrativo}
-                                disabled={activeLines.length === 0}
-                                className="p-4 rounded-xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.05] hover:border-blue-500/30 transition-all text-left disabled:opacity-30 disabled:cursor-not-allowed group flex items-center gap-4"
-                            >
-                                <div className="w-11 h-11 rounded-xl bg-blue-500/15 text-blue-400 flex items-center justify-center shrink-0">
-                                    <span className="material-symbols-outlined text-2xl group-hover:scale-110 transition-transform">summarize</span>
-                                </div>
-                                <div>
-                                    <p className="text-xs font-bold text-white">Demonstrativo de Execução</p>
-                                    <p className="text-[10px] text-slate-400 mt-0.5">Saldo anterior, receitas, despesas e reprogramação por programa/rubrica</p>
-                                </div>
-                            </button>
-                            <button
-                                type="button"
-                                onClick={handlePrintConciliacao}
-                                disabled={activeLines.length === 0}
-                                className="p-4 rounded-xl border border-white/10 bg-white/[0.02] hover:bg-white/[0.05] hover:border-emerald-500/30 transition-all text-left disabled:opacity-30 disabled:cursor-not-allowed group flex items-center gap-4"
-                            >
-                                <div className="w-11 h-11 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
-                                    <span className="material-symbols-outlined text-2xl group-hover:scale-110 transition-transform">account_balance</span>
-                                </div>
-                                <div>
-                                    <p className="text-xs font-bold text-white">Conciliação Bancária Consolidada</p>
-                                    <p className="text-[10px] text-slate-400 mt-0.5">Saldo anterior, créditos, débitos e saldo final por conta bancária</p>
-                                </div>
-                            </button>
-                        </div>
-                    </div>
+                    {/* Official Program Documents Dossier Panel */}
+                    <ProgramDocumentsPanel
+                        school={selectedSchoolObj}
+                        year={year}
+                        semesterNumber={semesterNumber}
+                        dateStart={dateStart}
+                        dateEnd={dateEnd}
+                        activeLines={activeLines}
+                        semesterEntries={semesterEntries}
+                        programs={auxData.programs}
+                        rubrics={auxData.rubrics}
+                        suppliers={auxData.suppliers}
+                        bankAccounts={auxData.bankAccounts}
+                        globalConfig={auxData.globalDocConfig}
+                        chamadaPublicaEntryIds={chamadaPublicaEntryIds}
+                        chamadaPublicaBatchIds={chamadaPublicaBatchIds}
+                        programDocExtrasMap={programDocExtrasMap}
+                        isSavingDocExtras={isSavingDocExtras}
+                        onSaveProgramDocExtras={saveProgramDocExtras}
+                        onPrintConsolidatedDemonstrativo={handlePrintDemonstrativo}
+                        onPrintConsolidatedConciliacao={handlePrintConciliacao}
+                    />
 
                     {/* Execute / Blocking Panel */}
                     {!isClosed && (

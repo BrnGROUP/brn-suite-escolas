@@ -26,6 +26,24 @@ const collapseSpaces = (value?: string | null): string =>
   (value || '').replace(/\s+/g, ' ').trim();
 
 /**
+ * Returns true when an entry has status Estornado / Cancelado.
+ * Reversed entries do not require Prestação de Contas (accountability is optional).
+ */
+export const isReversedEntryStatus = (status?: string | null): boolean =>
+  String(status || '').trim().toLowerCase().includes('estornado');
+
+/**
+ * Returns only entries that strictly require Prestação de Contas
+ * (excludes entries explicitly marked skip_accountability and optional Estornado entries).
+ */
+export const filterRequiredPendingEntries = <
+  T extends { status?: string | null; skip_accountability?: boolean | null }
+>(
+  entries: T[]
+): T[] =>
+  entries.filter((e) => !e.skip_accountability && !isReversedEntryStatus(e.status));
+
+/**
  * Returns a clean label for a single entry inside a batch rateio:
  * prefers rubric name, falling back to economic nature (Custeio / Capital).
  */
@@ -128,19 +146,24 @@ export const groupAvailableEntriesByBatch = (
   allOutflowEntries: FinancialEntry[],
   usedEntryIds: Set<string>
 ): GroupedAvailableEntry[] => {
-  // 1. Identify every batch_id that already has at least one accountability process
+  // 1. Identify every batch_id that already has an accountability process or was explicitly skipped
   const usedBatchIds = new Set<string>();
+  const skippedBatchIds = new Set<string>();
   for (const entry of allOutflowEntries) {
     if (entry.batch_id && usedEntryIds.has(entry.id)) {
       usedBatchIds.add(entry.batch_id);
     }
+    if (entry.batch_id && entry.skip_accountability) {
+      skippedBatchIds.add(entry.batch_id);
+    }
   }
 
-  // 2. Filter eligible entries
+  // 2. Filter eligible entries (non-skipped Estornado entries remain available as optional)
   const eligible = allOutflowEntries.filter(
     (e) =>
+      !e.skip_accountability &&
       !usedEntryIds.has(e.id) &&
-      (!e.batch_id || !usedBatchIds.has(e.batch_id)) &&
+      (!e.batch_id || (!usedBatchIds.has(e.batch_id) && !skippedBatchIds.has(e.batch_id))) &&
       e.category !== 'Tarifa Bancária' &&
       e.category !== 'Rendimento de Aplicação' &&
       e.category !== 'Impostos / Tributos' &&

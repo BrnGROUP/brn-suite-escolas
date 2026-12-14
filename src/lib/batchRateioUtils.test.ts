@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  filterRequiredPendingEntries,
   formatBatchRubricLabel,
   getBatchBaseDescription,
   getBatchTotalValue,
   groupAvailableEntriesByBatch,
   isMixedRubricBatch,
+  isReversedEntryStatus,
 } from './batchRateioUtils';
 import { generateOrdemHTML, generateReciboHTML } from './documentTemplates';
 import { ORDER_AUTHORIZATION_TEXTS, resolveOrdemAuthorizationText } from './orderAuthorizationText';
@@ -125,5 +127,84 @@ describe('batchRateioUtils — rateio único na Prestação de Contas', () => {
     const reciboHtml = generateReciboHTML(process);
     expect(reciboHtml).toContain('ESCOLA DA HORA - AÇÕES DEMOCRÁTICAS - CAPITAL / CAPITAL');
     expect(reciboHtml).toContain('7.304,00');
+  });
+
+  it('mantém lançamentos Estornados como opcionais (fora do alerta obrigatório) e oculta os marcados como skip_accountability', () => {
+    const entries: any[] = [
+      ...rateioLines,
+      {
+        id: 'entry-estornado-opcional',
+        school_id: 'school-1',
+        program_id: 'prog-peh',
+        date: '2026-06-26',
+        description: 'PAGAMENTO ESTORNADO OPCIONAL',
+        value: -300,
+        type: 'Saída',
+        status: TransactionStatus.ESTORNADO,
+        skip_accountability: false,
+        category: 'Compra de Produtos',
+        nature: TransactionNature.CUSTEIO,
+      },
+      {
+        id: 'entry-estornado-dispensado',
+        school_id: 'school-1',
+        program_id: 'prog-peh',
+        date: '2026-06-27',
+        description: 'PAGAMENTO ESTORNADO DISPENSADO',
+        value: -450,
+        type: 'Saída',
+        status: TransactionStatus.ESTORNADO,
+        skip_accountability: true,
+        category: 'Compra de Produtos',
+        nature: TransactionNature.CUSTEIO,
+      },
+      {
+        id: 'entry-batch-skip-1',
+        school_id: 'school-1',
+        program_id: 'prog-peh',
+        batch_id: 'batch-skipped',
+        date: '2026-06-28',
+        description: 'RATEIO ESTORNADO - ITEM 1',
+        value: -100,
+        type: 'Saída',
+        status: TransactionStatus.ESTORNADO,
+        skip_accountability: true,
+        category: 'Compra de Produtos',
+        nature: TransactionNature.CUSTEIO,
+      },
+      {
+        id: 'entry-batch-skip-2',
+        school_id: 'school-1',
+        program_id: 'prog-peh',
+        batch_id: 'batch-skipped',
+        date: '2026-06-28',
+        description: 'RATEIO ESTORNADO - ITEM 2',
+        value: -200,
+        type: 'Saída',
+        status: TransactionStatus.ESTORNADO,
+        skip_accountability: false,
+        category: 'Compra de Produtos',
+        nature: TransactionNature.CAPITAL,
+      },
+    ];
+
+    expect(isReversedEntryStatus(TransactionStatus.ESTORNADO)).toBe(true);
+    expect(isReversedEntryStatus(TransactionStatus.PAGO)).toBe(false);
+
+    const available = groupAvailableEntriesByBatch(entries, new Set());
+    const availableIds = available.map((e) => e.id);
+
+    // Optional Estornado stays selectable; skipped single & skipped batch are completely removed
+    expect(availableIds).toContain('entry-estornado-opcional');
+    expect(availableIds).not.toContain('entry-estornado-dispensado');
+    expect(availableIds).not.toContain('entry-batch-skip-1');
+    expect(availableIds).not.toContain('entry-batch-skip-2');
+
+    // Mandatory pending count excludes optional Estornado entries
+    const required = filterRequiredPendingEntries(available);
+    const requiredIds = required.map((e) => e.id);
+    expect(requiredIds).not.toContain('entry-estornado-opcional');
+    expect(requiredIds).toContain('entry-single');
+    expect(required).toHaveLength(2); // 1 batch + 1 single non-reversed
   });
 });

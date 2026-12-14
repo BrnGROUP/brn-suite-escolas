@@ -66,6 +66,8 @@ const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
         setProgramSearch,
         status,
         setStatus,
+        skipAccountability,
+        setSkipAccountability,
         invoiceDate,
         setInvoiceDate,
         paymentDate,
@@ -209,6 +211,8 @@ const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
                             setSelectedPaymentMethodId={setSelectedPaymentMethodId}
                             status={status}
                             setStatus={setStatus}
+                            skipAccountability={skipAccountability}
+                            setSkipAccountability={setSkipAccountability}
                             documentNumber={documentNumber}
                             setDocumentNumber={setDocumentNumber}
                             authNumber={authNumber}

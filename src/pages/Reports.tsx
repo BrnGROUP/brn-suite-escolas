@@ -72,12 +72,14 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
     processes,
     contracts,
     availableEntries,
+    requiredPendingEntries,
     suppliers,
     schools,
     programs,
     templateUrl,
     stats,
-    refresh
+    refresh,
+    dismissEntryAccountability
   } = useReports(user, filters);
 
   const { data: auxData = { schools: [], programs: [], rubrics: [], suppliers: [], bankAccounts: [], paymentMethods: [], periods: [] } } = useAuxData();
@@ -508,14 +510,14 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
       </div>
 
       {/* Warning Area */}
-      {availableEntries.length > 0 && (
+      {requiredPendingEntries.length > 0 && (
         <div className="bg-red-500/10 border border-red-500/20 p-4 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <span className="material-symbols-outlined text-red-500 shrink-0">warning</span>
             <span className="text-sm font-bold text-red-200">
-              Atenção: {availableEntries.length === 1
+              Atenção: {requiredPendingEntries.length === 1
                 ? 'Existe 1 lançamento aguardando prestação de contas.'
-                : `Existem ${availableEntries.length} lançamentos aguardando prestação de contas.`}
+                : `Existem ${requiredPendingEntries.length} lançamentos aguardando prestação de contas.`}
             </span>
           </div>
           <button onClick={() => { setEditingProcessId(null); setShowNewProcessModal(true); }} className="text-xs bg-red-500 text-white px-4 py-2 rounded-lg font-bold hover:bg-red-600 transition-colors shrink-0 self-end sm:self-auto">
@@ -690,6 +692,14 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
         user={user}
         editingId={editingProcessId}
         onSave={refresh}
+        onDismissAccountability={async (entry) => {
+          try {
+            await dismissEntryAccountability(entry);
+            addToast('Lançamento marcado para não fazer prestação de contas.', 'success');
+          } catch (err: any) {
+            addToast(`Erro ao dispensar prestação: ${err?.message || 'falha inesperada'}`, 'error');
+          }
+        }}
         activeFilterLabel={[
           filters.schoolId ? schools.find((s: any) => s.id === filters.schoolId)?.name : null,
           filters.programId ? programs.find((p: any) => p.id === filters.programId)?.name : null

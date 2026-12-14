@@ -2,7 +2,7 @@ import React from 'react';
 import { User, Supplier } from '../../types';
 import { formatCurrency, printDocument, getContractPrintTitle } from '../../lib/printUtils';
 import { generateContratoServicoHTML, generateAditivoHTML } from '../../lib/documentTemplates';
-import { getBatchItemRubricLabel } from '../../lib/batchRateioUtils';
+import { getBatchItemRubricLabel, isReversedEntryStatus } from '../../lib/batchRateioUtils';
 import { useAccountabilityProcess } from '../../hooks/useAccountabilityProcess';
 import { ProcessChecklist } from './ProcessChecklist';
 import { ImportModal } from './ImportModal';
@@ -23,6 +23,7 @@ interface AccountabilityProcessModalProps {
     availableEntries: any[];
   };
   onSave: () => void;
+  onDismissAccountability?: (entry: any) => Promise<void> | void;
 }
 
 const ACCOUNTABILITY_DOC_CATEGORIES = [
@@ -45,9 +46,11 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
   editingId,
   activeFilterLabel,
   auxData,
-  onSave
+  onSave,
+  onDismissAccountability
 }) => {
   const { addToast } = useToast();
+  const [dismissingEntryId, setDismissingEntryId] = React.useState<string | null>(null);
   const {
     loading,
     selectedEntry,
@@ -692,20 +695,34 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                     const displayTitle = (e as any).batch_display_description || e.description;
                     const displayValue = (e as any).batch_total_value ?? Math.abs(e.value);
                     const batchRubrics: string[] = (e as any).batch_rubrics || [];
+                    const isReversed = isReversedEntryStatus(e.status);
+                    const isDismissing = dismissingEntryId === e.id;
+                    const handleSelectThisEntry = () => {
+                      setSelectedEntry(e);
+                      setCompetitorQuotes([
+                        { supplier_id: '', supplier_name: '', supplier_cnpj: '', items: items.map(it => ({ ...it, unit_price: 0 })) },
+                        { supplier_id: '', supplier_name: '', supplier_cnpj: '', items: items.map(it => ({ ...it, unit_price: 0 })) }
+                      ]);
+                      setShowEntryModal(false);
+                      setEntrySearch('');
+                    };
                     return (
-                    <button
-                      type="button"
+                    <div
+                      role="button"
+                      tabIndex={0}
                       key={e.id}
-                      onClick={() => {
-                        setSelectedEntry(e);
-                        setCompetitorQuotes([
-                          { supplier_id: '', supplier_name: '', supplier_cnpj: '', items: items.map(it => ({ ...it, unit_price: 0 })) },
-                          { supplier_id: '', supplier_name: '', supplier_cnpj: '', items: items.map(it => ({ ...it, unit_price: 0 })) }
-                        ]);
-                        setShowEntryModal(false);
-                        setEntrySearch('');
+                      onClick={handleSelectThisEntry}
+                      onKeyDown={(ev) => {
+                        if (ev.key === 'Enter' || ev.key === ' ') {
+                          ev.preventDefault();
+                          handleSelectThisEntry();
+                        }
                       }}
-                      className="w-full p-3.5 sm:p-4 bg-white/[0.04] border border-white/10 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 hover:bg-primary/10 hover:border-primary/30 transition-all text-left group"
+                      className={`w-full p-3.5 sm:p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-4 transition-all text-left group cursor-pointer ${
+                        isReversed
+                          ? 'bg-amber-500/[0.04] border border-amber-500/25 hover:bg-amber-500/10 hover:border-amber-500/40'
+                          : 'bg-white/[0.04] border border-white/10 hover:bg-primary/10 hover:border-primary/30'
+                      }`}
                     >
                       <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
@@ -715,9 +732,14 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                           <span className="bg-primary/20 text-primary text-[9px] font-black px-2 py-0.5 rounded uppercase tracking-tight shrink-0">
                             {e.programs?.name || e.program || 'SEM PROGRAMA'}
                           </span>
+                          {isReversed && (
+                            <span className="bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[9px] font-black px-2 py-0.5 rounded uppercase tracking-tight shrink-0">
+                              Estornado • Opcional
+                            </span>
+                          )}
                           {isBatch && (
                             <span className="bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-[9px] font-black px-2 py-0.5 rounded uppercase tracking-tight shrink-0 flex items-center gap-1">
-                              <span className="material-symbols-outlined text-[11px]">call_split</span>
+                              <span className="material-symbols-outlined" style={{ fontSize: '12px' }}>call_split</span>
                               Rateio ({(e as any).batch_count} rubricas)
                             </span>
                           )}
@@ -737,15 +759,37 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                           </span>
                         </div>
                       </div>
-                      <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1 shrink-0 pt-2 sm:pt-0 border-t border-white/5 sm:border-t-0">
-                        <span className="text-sm sm:text-base font-black text-white whitespace-nowrap">
-                          {formatCurrency(displayValue)}
-                        </span>
-                        <span className="text-[10px] sm:text-[11px] text-slate-400 font-medium whitespace-nowrap">
-                          {new Date(e.payment_date || e.date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}
-                        </span>
+                      <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1.5 shrink-0 pt-2 sm:pt-0 border-t border-white/5 sm:border-t-0">
+                        <div className="flex sm:flex-col items-center sm:items-end gap-2 sm:gap-0.5">
+                          <span className="text-sm sm:text-base font-black text-white whitespace-nowrap">
+                            {formatCurrency(displayValue)}
+                          </span>
+                          <span className="text-[10px] sm:text-[11px] text-slate-400 font-medium whitespace-nowrap">
+                            {new Date(e.payment_date || e.date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}
+                          </span>
+                        </div>
+                        {isReversed && onDismissAccountability && (
+                          <button
+                            type="button"
+                            disabled={isDismissing}
+                            onClick={async (ev) => {
+                              ev.stopPropagation();
+                              setDismissingEntryId(e.id);
+                              try {
+                                await onDismissAccountability(e);
+                              } finally {
+                                setDismissingEntryId(null);
+                              }
+                            }}
+                            title="Marcar este lançamento estornado/cancelado para não fazer prestação de contas"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-[10px] font-black uppercase tracking-wider transition-colors whitespace-nowrap disabled:opacity-50"
+                          >
+                            <span className="material-symbols-outlined" style={{ fontSize: '14px' }}>event_busy</span>
+                            {isDismissing ? 'Salvando...' : 'Não fazer prestação'}
+                          </button>
+                        )}
                       </div>
-                    </button>
+                    </div>
                     );
                   })
                 )}
