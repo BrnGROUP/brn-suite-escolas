@@ -2,7 +2,7 @@ import React, { useEffect, useMemo } from 'react';
 import { User } from '../types';
 import { useBankReconciliation } from '../hooks/useBankReconciliation';
 import { useAccessibleSchools } from '../hooks/usePermissions';
-import { filterOperationalSchools } from '../lib/schoolStatus';
+import { filterSchoolsByStatus } from '../lib/schoolStatus';
 
 // Components
 import ReconciliationFilters from '../components/reconciliation/ReconciliationFilters';
@@ -20,8 +20,8 @@ const BankReconciliation: React.FC<{ user: User }> = ({ user }) => {
     const recon = useBankReconciliation(user);
     const rawAccessibleSchools = useAccessibleSchools(user, recon.schools);
     const accessibleSchools = useMemo(
-        () => filterOperationalSchools(rawAccessibleSchools),
-        [rawAccessibleSchools]
+        () => filterSchoolsByStatus(rawAccessibleSchools, recon.schoolStatusFilter),
+        [rawAccessibleSchools, recon.schoolStatusFilter]
     );
 
     // Effect to fetch entries when filters change
@@ -40,6 +40,8 @@ const BankReconciliation: React.FC<{ user: User }> = ({ user }) => {
                 schools={recon.schools}
                 accessibleSchools={accessibleSchools}
                 bankAccounts={recon.bankAccounts}
+                schoolStatusFilter={recon.schoolStatusFilter}
+                setSchoolStatusFilter={recon.setSchoolStatusFilter}
                 selectedSchoolId={recon.selectedSchoolId}
                 setSelectedSchoolId={recon.setSelectedSchoolId}
                 selectedBankAccountId={recon.selectedBankAccountId}
@@ -86,6 +88,7 @@ const BankReconciliation: React.FC<{ user: User }> = ({ user }) => {
                         <TransactionTable
                             transactions={recon.transactions}
                             systemEntries={recon.systemEntries}
+                            suppliers={recon.suppliers}
                             isMatching={recon.isMatching}
                             onFileUpload={recon.handleFileUpload}
                             onBulkReconcile={recon.handleBulkReconcile}

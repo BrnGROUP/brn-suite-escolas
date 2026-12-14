@@ -101,8 +101,17 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
                                                 {new Date(displayDate + 'T12:00:00').toLocaleDateString('pt-BR')}
                                             </span>
                                         </div>
-                                        <h4 className="text-sm text-white font-bold leading-tight mt-1 line-clamp-2 flex items-center gap-2">
-                                            {entry.description}
+                                        <h4 className="text-sm text-white font-bold leading-tight mt-1 line-clamp-2 flex items-center gap-2 flex-wrap">
+                                            <span>{entry.description}</span>
+                                            {entry.batch_id && (entry.batch_count || 0) > 1 && (
+                                                <span
+                                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[9px] font-black uppercase tracking-wider shrink-0"
+                                                    title={`Rateio (${entry.batch_count} partes) • Total da Nota: ${(entry.batch_total_value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`}
+                                                >
+                                                    <span className="material-symbols-outlined text-[12px]">call_split</span>
+                                                    Rateio ({entry.batch_count})
+                                                </span>
+                                            )}
                                             {entry.attachments && entry.attachments.length > 0 && (
                                                 <span className="material-symbols-outlined text-[16px] text-primary shrink-0">attachment</span>
                                             )}
@@ -123,6 +132,11 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
                                         <div className={`text-base font-black tracking-tight ${entry.value < 0 || entry.type === 'Saída' ? 'text-red-400' : 'text-green-400'}`}>
                                             {(entry.type === 'Saída' ? -Math.abs(entry.value) : entry.value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                                         </div>
+                                        {entry.batch_id && entry.batch_total_value && (entry.batch_count || 0) > 1 && (
+                                            <div className="text-[9px] font-black text-cyan-400 whitespace-nowrap">
+                                                Total NF: {entry.batch_total_value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                                            </div>
+                                        )}
                                         <div className="flex items-center gap-2">
                                             <StatusBadge s={entry.status} />
                                             {entry.is_reconciled && (
@@ -250,8 +264,17 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
                                         </td>
                                         <td className="p-5">
                                             <div className="flex flex-col gap-0.5">
-                                                <span className="text-sm text-white font-bold line-clamp-1 flex items-center gap-2">
-                                                    {entry.description}
+                                                <span className="text-sm text-white font-bold flex items-center gap-2 flex-wrap">
+                                                    <span className="line-clamp-1">{entry.description}</span>
+                                                    {entry.batch_id && (entry.batch_count || 0) > 1 && (
+                                                        <span
+                                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[9px] font-black uppercase tracking-wider shrink-0"
+                                                            title={`Rateio (${entry.batch_count} partes) • Total da Nota: ${(entry.batch_total_value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`}
+                                                        >
+                                                            <span className="material-symbols-outlined text-[12px]">call_split</span>
+                                                            Rateio ({entry.batch_count})
+                                                        </span>
+                                                    )}
                                                     {entry.attachments && entry.attachments.length > 0 && (
                                                         <span className="material-symbols-outlined text-[16px] text-primary shrink-0" title={`${entry.attachments.length} anexo(s)`}>attachment</span>
                                                     )}
@@ -310,6 +333,11 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
                                             <div className={`text-sm font-black ${entry.value < 0 || entry.type === 'Saída' ? 'text-red-400' : 'text-green-400'}`}>
                                                 {(entry.type === 'Saída' ? -Math.abs(entry.value) : entry.value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                                             </div>
+                                            {entry.batch_id && entry.batch_total_value && (entry.batch_count || 0) > 1 && (
+                                                <div className="text-[9px] font-black text-cyan-400 mt-0.5 whitespace-nowrap">
+                                                    Total NF: {entry.batch_total_value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                                                </div>
+                                            )}
                                             <div className="text-[9px] text-slate-500 mt-0.5 font-bold uppercase tracking-tighter">
                                                 {entry.payment_method}
                                             </div>

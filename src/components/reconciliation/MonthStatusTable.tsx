@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { TransactionStatus } from '../../types';
 import { generateCSV, generateRelatorioGerencialHTML } from '../../lib/reportUtils';
 
@@ -13,6 +13,18 @@ interface MonthStatusTableProps {
 }
 
 const MonthStatusTable: React.FC<MonthStatusTableProps> = ({ systemEntries, programs, schools, rubrics, suppliers, filterMonth, onClose }) => {
+    const batchStats = useMemo(() => {
+        const map = new Map<string, { total: number; count: number }>();
+        systemEntries.forEach(e => {
+            if (!e.batch_id) return;
+            const curr = map.get(e.batch_id) || { total: 0, count: 0 };
+            curr.total += Math.abs(Number(e.value) || 0);
+            curr.count += 1;
+            map.set(e.batch_id, curr);
+        });
+        return map;
+    }, [systemEntries]);
+
     // Determine which month an entry belongs to: 
     // If reconciled, it belongs to the month of payment.
     // If pending, it belongs to the month of the document date.
@@ -130,7 +142,10 @@ const MonthStatusTable: React.FC<MonthStatusTableProps> = ({ systemEntries, prog
                                     </td>
                                 </tr>
                             ) : (
-                                filteredEntries.map(entry => (
+                                filteredEntries.map(entry => {
+                                    const batchInfo = entry.batch_id ? batchStats.get(entry.batch_id) : undefined;
+                                    const isRateio = Boolean(batchInfo && batchInfo.count > 1);
+                                    return (
                                     <tr key={entry.id} className={`group hover:bg-white/[0.02] transition-all ${entry.date < filterMonth ? 'bg-amber-500/5' : ''}`}>
                                         <td className="px-6 py-4 text-xs text-slate-400 font-mono">
                                             <div className="flex flex-col gap-1">
@@ -151,16 +166,34 @@ const MonthStatusTable: React.FC<MonthStatusTableProps> = ({ systemEntries, prog
                                         </td>
                                         <td className="px-6 py-4">
                                             <div className="flex flex-col gap-0.5">
-                                                <span className="text-xs text-white font-bold">{entry.description}</span>
+                                                <div className="flex items-center gap-2 flex-wrap">
+                                                    <span className="text-xs text-white font-bold">{entry.description}</span>
+                                                    {isRateio && (
+                                                        <span
+                                                            title={`Lançamento rateado em ${batchInfo!.count} partes — Valor total da nota: ${batchInfo!.total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`}
+                                                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[8px] font-black uppercase tracking-wider shrink-0"
+                                                        >
+                                                            <span className="material-symbols-outlined text-[11px]">call_split</span>
+                                                            Rateio ({batchInfo!.count})
+                                                        </span>
+                                                    )}
+                                                </div>
                                                 <span className="text-[10px] text-slate-500 font-medium uppercase tracking-wider">
                                                     {programs.find(p => p.id === entry.program_id)?.name || 'Sem Programa'}
                                                 </span>
                                             </div>
                                         </td>
                                         <td className="px-6 py-4 text-right">
-                                            <span className={`text-xs font-black ${entry.type === 'Entrada' ? 'text-emerald-400' : 'text-red-400'}`}>
-                                                {entry.type === 'Entrada' ? '+' : '-'} {Number(entry.value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
-                                            </span>
+                                            <div className="flex flex-col items-end">
+                                                <span className={`text-xs font-black ${entry.type === 'Entrada' ? 'text-emerald-400' : 'text-red-400'}`}>
+                                                    {entry.type === 'Entrada' ? '+' : '-'} {Number(entry.value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                                                </span>
+                                                {isRateio && (
+                                                    <span className="text-[9px] text-cyan-400 font-bold mt-0.5">
+                                                        Total NF: {batchInfo!.total.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                                                    </span>
+                                                )}
+                                            </div>
                                         </td>
                                         <td className="px-6 py-4">
                                             <div className="flex justify-center">
@@ -178,7 +211,8 @@ const MonthStatusTable: React.FC<MonthStatusTableProps> = ({ systemEntries, prog
                                             </div>
                                         </td>
                                     </tr>
-                                ))
+                                    );
+                                })
                             )}
                         </tbody>
                     </table>

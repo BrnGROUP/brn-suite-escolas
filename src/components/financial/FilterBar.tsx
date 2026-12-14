@@ -74,86 +74,219 @@ const FilterBar: React.FC<FilterBarProps> = ({
         });
     }, [auxData.suppliers, supplierSearch, filters.supplier]);
 
+    const activeAdvancedCount = React.useMemo(() => {
+        let count = 0;
+        if (filters.schoolStatus && filters.schoolStatus !== 'ativa') count += 1;
+        if (filters.school) count += 1;
+        if (filters.program) count += 1;
+        if (filters.rubric) count += 1;
+        if (filters.supplier) count += 1;
+        if (filters.startDate || filters.endDate) count += 1;
+        if (filters.nature) count += 1;
+        if (filters.search?.trim()) count += 1;
+        return count;
+    }, [filters]);
+
+    const flowFilters = [
+        {
+            id: 'all',
+            label: 'Todos',
+            icon: 'list_alt',
+            activeClass: 'bg-white text-slate-950 border-white shadow-sm',
+            iconInactiveClass: 'text-slate-400',
+        },
+        {
+            id: 'entradas',
+            label: 'Entradas',
+            icon: 'arrow_downward',
+            activeClass: 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-lg shadow-emerald-500/20',
+            iconInactiveClass: 'text-emerald-400',
+        },
+        {
+            id: 'saidas',
+            label: 'Saídas',
+            icon: 'arrow_upward',
+            activeClass: 'bg-rose-500 text-white border-rose-400 shadow-lg shadow-rose-500/20',
+            iconInactiveClass: 'text-rose-400',
+        },
+        {
+            id: 'pending',
+            label: 'Pendentes',
+            icon: 'schedule',
+            activeClass: 'bg-amber-400 text-slate-950 border-amber-300 shadow-lg shadow-amber-400/20',
+            iconInactiveClass: 'text-amber-400',
+        },
+    ];
+
+    const auditFilters = [
+        {
+            id: 'prestacao_contas',
+            label: 'Prestação de Contas',
+            icon: 'description',
+            activeClass: 'bg-sky-500 text-slate-950 border-sky-400 shadow-lg shadow-sky-500/20',
+            iconInactiveClass: 'text-sky-400',
+        },
+        {
+            id: 'missing_info',
+            label: 'Sem Comprovante',
+            title: 'Sem dados de pagamento ou comprovante anexado',
+            icon: 'warning',
+            activeClass: 'bg-orange-500 text-white border-orange-400 shadow-lg shadow-orange-500/20',
+            iconInactiveClass: 'text-orange-400',
+        },
+        {
+            id: 'with_notes',
+            label: 'Com Avisos',
+            icon: 'notification_important',
+            activeClass: 'bg-amber-500 text-slate-950 border-amber-400 shadow-lg shadow-amber-500/20',
+            iconInactiveClass: 'text-amber-400',
+        },
+        {
+            id: 'rateio',
+            label: 'Rateios',
+            icon: 'call_split',
+            activeClass: 'bg-cyan-500 text-slate-950 border-cyan-400 shadow-lg shadow-cyan-500/20',
+            iconInactiveClass: 'text-cyan-400',
+        },
+    ];
+
+    const bankingFilters = [
+        {
+            id: 'repasses',
+            label: 'Repasses',
+            icon: 'account_balance',
+            activeClass: 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-lg shadow-emerald-500/20',
+            iconInactiveClass: 'text-emerald-400',
+        },
+        {
+            id: 'tarifas',
+            label: 'Tarifas',
+            icon: 'receipt_long',
+            activeClass: 'bg-amber-600 text-white border-amber-500 shadow-lg shadow-amber-600/20',
+            iconInactiveClass: 'text-amber-500',
+        },
+        {
+            id: 'rendimentos',
+            label: 'Rendimentos',
+            icon: 'trending_up',
+            activeClass: 'bg-orange-500 text-white border-orange-400 shadow-lg shadow-orange-500/20',
+            iconInactiveClass: 'text-orange-400',
+        },
+    ];
+
+    const renderChip = (item: {
+        id: string;
+        label: string;
+        title?: string;
+        icon: string;
+        activeClass: string;
+        iconInactiveClass: string;
+    }) => {
+        const isActive = quickFilter === item.id;
+        return (
+            <button
+                key={item.id}
+                type="button"
+                title={item.title || item.label}
+                aria-pressed={isActive}
+                onClick={() => setQuickFilter(item.id)}
+                className={`h-8 px-3 rounded-xl text-[11px] font-bold whitespace-nowrap transition-all border inline-flex items-center gap-1.5 shrink-0 ${
+                    isActive
+                        ? item.activeClass
+                        : 'bg-[#111a22] text-slate-300 border-white/10 hover:text-white hover:border-white/20 hover:bg-white/[0.06]'
+                }`}
+            >
+                <span className={`material-symbols-outlined text-[15px] leading-none ${isActive ? '' : item.iconInactiveClass}`}>
+                    {item.icon}
+                </span>
+                <span>{item.label}</span>
+            </button>
+        );
+    };
+
     return (
-        <div className="flex flex-col gap-4">
-            <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-hide">
-                <button
-                    onClick={() => setQuickFilter('all')}
-                    className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${quickFilter === 'all' ? 'bg-white text-black border-white' : 'bg-white/5 text-slate-400 border-white/10 hover:bg-white/10'}`}
+        <div className="flex flex-col gap-3">
+            {/* Row 1: Primary Flow Control + Advanced Filters Action */}
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div
+                    role="group"
+                    aria-label="Filtros principais de fluxo"
+                    className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-[#111a22] border border-white/10"
                 >
-                    Todos Lançamentos
-                </button>
-                <button
-                    onClick={() => setQuickFilter('entradas')}
-                    className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${quickFilter === 'entradas' ? 'bg-green-500 text-white border-green-500 shadow-lg shadow-green-500/20' : 'bg-green-500/5 text-green-400 border-green-500/20 hover:bg-green-500/10'}`}
-                >
-                    Entradas
-                </button>
-                <button
-                    onClick={() => setQuickFilter('saidas')}
-                    className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${quickFilter === 'saidas' ? 'bg-rose-500 text-white border-rose-500 shadow-lg shadow-rose-500/20' : 'bg-rose-500/5 text-rose-400 border-rose-500/20 hover:bg-rose-500/10'}`}
-                >
-                    Saídas
-                </button>
-                <button
-                    onClick={() => setQuickFilter('pending')}
-                    className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${quickFilter === 'pending' ? 'bg-yellow-500 text-black border-yellow-500' : 'bg-yellow-500/5 text-yellow-500 border-yellow-500/20 hover:bg-yellow-500/10'}`}
-                >
-                    Pendentes
-                </button>
-                <button
-                    onClick={() => setQuickFilter('prestacao_contas')}
-                    className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${quickFilter === 'prestacao_contas' ? 'bg-cyan-500 text-white border-cyan-500 shadow-lg shadow-cyan-500/20' : 'bg-cyan-500/5 text-cyan-400 border-cyan-500/20 hover:bg-cyan-500/10'}`}
-                >
-                    Prestação de Contas
-                </button>
-                <button
-                    onClick={() => setQuickFilter('missing_info')}
-                    className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${quickFilter === 'missing_info' ? 'bg-orange-500 text-white border-orange-500 shadow-lg shadow-orange-500/20' : 'bg-orange-500/5 text-orange-400 border-orange-500/20 hover:bg-orange-500/10'}`}
-                >
-                    Sem Dados/Comprovante
-                </button>
-                <button
-                    onClick={() => setQuickFilter('with_notes')}
-                    className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all border flex items-center gap-1.5 ${quickFilter === 'with_notes' ? 'bg-amber-500 text-black border-amber-500 shadow-lg shadow-amber-500/20' : 'bg-amber-500/5 text-amber-400 border-amber-500/20 hover:bg-amber-500/10'}`}
-                >
-                    <span className="material-symbols-outlined text-[15px]">notification_important</span>
-                    Com Avisos
-                </button>
-                <button
-                    onClick={() => setQuickFilter('repasses')}
-                    className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${quickFilter === 'repasses' ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-emerald-500/5 text-emerald-500 border-emerald-500/20 hover:bg-emerald-500/10'}`}
-                >
-                    Repasses
-                </button>
-                <button
-                    onClick={() => setQuickFilter('tarifas')}
-                    className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${quickFilter === 'tarifas' ? 'bg-amber-600 text-white border-amber-600' : 'bg-amber-600/5 text-amber-600 border-amber-600/20 hover:bg-amber-600/10'}`}
-                >
-                    Tarifas
-                </button>
-                <button
-                    onClick={() => setQuickFilter('rendimentos')}
-                    className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${quickFilter === 'rendimentos' ? 'bg-orange-500 text-white border-orange-500' : 'bg-orange-500/5 text-orange-400 border-orange-500/20 hover:bg-orange-500/10'}`}
-                >
-                    Rendimentos
-                </button>
+                    {flowFilters.map((item) => {
+                        const isActive = quickFilter === item.id;
+                        return (
+                            <button
+                                key={item.id}
+                                type="button"
+                                aria-pressed={isActive}
+                                onClick={() => setQuickFilter(item.id)}
+                                className={`h-8 px-3 rounded-xl text-xs font-bold whitespace-nowrap transition-all border inline-flex items-center gap-1.5 ${
+                                    isActive
+                                        ? item.activeClass
+                                        : 'bg-transparent text-slate-400 border-transparent hover:text-white hover:bg-white/5'
+                                }`}
+                            >
+                                <span className={`material-symbols-outlined text-[15px] leading-none ${isActive ? '' : item.iconInactiveClass}`}>
+                                    {item.icon}
+                                </span>
+                                <span>{item.label}</span>
+                            </button>
+                        );
+                    })}
+                </div>
 
-                <div className="flex-1"></div>
+                <div className="flex items-center gap-2 ml-auto shrink-0">
+                    {filters.schoolStatus && filters.schoolStatus !== 'ativa' && (
+                        <span className="h-9 px-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 text-[10px] font-black uppercase tracking-wider whitespace-nowrap inline-flex items-center">
+                            {SCHOOL_STATUS_FILTER_OPTIONS.find(o => o.value === filters.schoolStatus)?.label}
+                        </span>
+                    )}
 
-                {filters.schoolStatus && filters.schoolStatus !== 'ativa' && (
-                    <span className="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 text-[10px] font-black uppercase tracking-wider whitespace-nowrap">
-                        {SCHOOL_STATUS_FILTER_OPTIONS.find(o => o.value === filters.schoolStatus)?.label}
-                    </span>
+                    <button
+                        type="button"
+                        onClick={() => setShowFilters(!showFilters)}
+                        className={`h-9 px-4 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-all border inline-flex items-center gap-2 ${
+                            showFilters
+                                ? 'bg-primary text-white border-primary shadow-lg shadow-primary/20'
+                                : 'bg-white/5 text-white border-white/10 hover:bg-white/10'
+                        }`}
+                    >
+                        <span className="material-symbols-outlined text-[17px] leading-none">
+                            {showFilters ? 'close' : 'tune'}
+                        </span>
+                        <span>{showFilters ? 'Fechar Filtros' : 'Filtros Avançados'}</span>
+                        {!showFilters && activeAdvancedCount > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-primary text-white text-[10px] font-black leading-none">
+                                {activeAdvancedCount}
+                            </span>
+                        )}
+                    </button>
+                </div>
+            </div>
+
+            {/* Row 2: Secondary Audit & Banking Quick Filters (Responsive Wrap) */}
+            <div className="flex flex-wrap items-center gap-1.5">
+                <div role="group" aria-label="Filtros de auditoria e prestação" className="flex flex-wrap items-center gap-1.5">
+                    {auditFilters.map(renderChip)}
+                </div>
+
+                <span className="hidden lg:inline-block w-px h-5 bg-white/10 mx-1" aria-hidden="true" />
+
+                <div role="group" aria-label="Filtros bancários" className="flex flex-wrap items-center gap-1.5">
+                    {bankingFilters.map(renderChip)}
+                </div>
+
+                {quickFilter !== 'all' && (
+                    <button
+                        type="button"
+                        onClick={() => setQuickFilter('all')}
+                        className="h-8 px-2.5 rounded-xl text-[10px] font-black uppercase tracking-wider text-slate-400 hover:text-white hover:bg-white/5 transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+                    >
+                        <span className="material-symbols-outlined text-[14px]">restart_alt</span>
+                        Ver Todos
+                    </button>
                 )}
-
-                <button
-                    onClick={() => setShowFilters(!showFilters)}
-                    className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all border ${showFilters ? 'bg-primary text-white border-primary' : 'bg-white/5 text-white border-white/10 hover:bg-white/10'}`}
-                >
-                    <span className="material-symbols-outlined text-[18px]">{showFilters ? 'close' : 'filter_list'}</span>
-                    {showFilters ? 'Fechar Filtros' : 'Filtros Avançados'}
-                </button>
             </div>
 
             {showFilters && (
@@ -256,10 +389,10 @@ const FilterBar: React.FC<FilterBarProps> = ({
                             <option value="Capital">Capital</option>
                         </select>
                     </div>
-                    <div className="flex flex-col gap-2 relative">
-                        <div className="flex justify-between items-end px-1">
-                            <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Fornecedor</label>
-                            <div className="relative w-32">
+                    <div className="flex flex-col gap-2 relative min-w-0">
+                        <div className="flex justify-between items-center gap-2 px-1 min-w-0">
+                            <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest shrink-0">Fornecedor</label>
+                            <div className="relative flex-1 max-w-[115px] min-w-[72px]">
                                 <input
                                     type="text"
                                     placeholder="Buscar..."
@@ -277,7 +410,7 @@ const FilterBar: React.FC<FilterBarProps> = ({
                     </div>
                     <div className="md:col-span-3 lg:col-span-4 flex flex-col gap-2">
                         <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Pesquisar Lançamento</label>
-                        <input type="text" aria-label="Pesquisar Lançamento" value={filters.search} onChange={e => setFilters({ ...filters, search: e.target.value })} className="w-full bg-[#1c2936] text-white text-xs h-10 px-4 rounded-xl border border-white/10 outline-none focus:border-primary" placeholder="Busque por descrição, valor, escola, fornecedor..." />
+                        <input type="text" aria-label="Pesquisar Lançamento" value={filters.search} onChange={e => setFilters({ ...filters, search: e.target.value })} className="w-full bg-[#1c2936] text-white text-xs h-10 px-4 rounded-xl border border-white/10 outline-none focus:border-primary" placeholder="Busque por descrição, valor (ou total da NF), escola, fornecedor..." />
                     </div>
                     <div className="md:col-span-1 lg:col-span-2 grid grid-cols-2 gap-2">
                         <button onClick={clearFilters} className="bg-white/5 border border-white/10 text-white text-[10px] font-black uppercase tracking-tighter h-10 rounded-xl hover:bg-white/10 transition-colors">Limpar</button>

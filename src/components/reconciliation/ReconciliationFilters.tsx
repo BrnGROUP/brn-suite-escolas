@@ -1,11 +1,18 @@
 import React from 'react';
 import { User } from '../../types';
+import {
+    getSchoolStatus,
+    SCHOOL_STATUS_FILTER_OPTIONS,
+    SchoolStatusFilter
+} from '../../lib/schoolStatus';
 
 interface ReconciliationFiltersProps {
     user: User;
     schools: any[];
     accessibleSchools: any[];
     bankAccounts: any[];
+    schoolStatusFilter: SchoolStatusFilter;
+    setSchoolStatusFilter: (status: SchoolStatusFilter) => void;
     selectedSchoolId: string;
     setSelectedSchoolId: (id: string) => void;
     selectedBankAccountId: string;
@@ -20,6 +27,7 @@ interface ReconciliationFiltersProps {
 
 const ReconciliationFilters: React.FC<ReconciliationFiltersProps> = ({
     user, schools, accessibleSchools, bankAccounts,
+    schoolStatusFilter, setSchoolStatusFilter,
     selectedSchoolId, setSelectedSchoolId,
     selectedBankAccountId, setSelectedBankAccountId,
     filterMonth, setFilterMonth,
@@ -70,6 +78,29 @@ const ReconciliationFilters: React.FC<ReconciliationFiltersProps> = ({
                 </button>
             </div>
 
+            {/* School Status Filter (matches Dashboard & Lançamentos) */}
+            {!user.schoolId && (
+                <div className="flex flex-col gap-1 min-w-[165px]">
+                    <label htmlFor="filter-school-status" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Status das Escolas</label>
+                    <select
+                        id="filter-school-status"
+                        title="Filtrar por Status das Escolas"
+                        aria-label="Filtrar por Status das Escolas"
+                        value={schoolStatusFilter}
+                        onChange={e => {
+                            setSchoolStatusFilter(e.target.value as SchoolStatusFilter);
+                            setSelectedSchoolId('');
+                            setSelectedBankAccountId('');
+                        }}
+                        className="bg-card-dark border border-white/10 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500 w-full"
+                    >
+                        {SCHOOL_STATUS_FILTER_OPTIONS.map(opt => (
+                            <option key={opt.value} value={opt.value}>{opt.label}</option>
+                        ))}
+                    </select>
+                </div>
+            )}
+
             {/* School Filter */}
             <div className="flex flex-col gap-1 flex-1 min-w-[200px]">
                 <label htmlFor="filter-school" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Escola</label>
@@ -86,8 +117,14 @@ const ReconciliationFilters: React.FC<ReconciliationFiltersProps> = ({
                         onChange={e => { setSelectedSchoolId(e.target.value); setSelectedBankAccountId(''); }}
                         className="bg-card-dark border border-white/10 rounded-xl px-4 py-2 text-xs text-white outline-none focus:border-emerald-500 w-full"
                     >
-                        <option value="">Selecione a Escola</option>
-                        {accessibleSchools.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                        <option value="">
+                            Selecione a Escola ({SCHOOL_STATUS_FILTER_OPTIONS.find(o => o.value === schoolStatusFilter)?.label})
+                        </option>
+                        {accessibleSchools.map(s => {
+                            const st = getSchoolStatus(s);
+                            const suffix = st === 'isolada' ? ' [Isolada]' : st === 'inativa' ? ' [Inativa]' : '';
+                            return <option key={s.id} value={s.id}>{s.name}{suffix}</option>;
+                        })}
                     </select>
                 )}
             </div>

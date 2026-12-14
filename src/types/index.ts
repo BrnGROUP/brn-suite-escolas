@@ -203,6 +203,9 @@ export interface AccountabilityProcess {
     created_at: string;
     updated_at: string;
     financial_entry?: FinancialEntry;
+    batch_entries?: any[];
+    batch_rubrics?: string[];
+    batch_total_value?: number;
     items?: AccountabilityItem[];
     quotes?: AccountabilityQuote[];
 }
@@ -370,7 +373,7 @@ export interface BankTransaction {
     match_reason?: string;
     match_score?: number;
     candidate_entry_ids?: string[];
-    review_reason?: 'ambiguous' | 'reversed_only';
+    review_reason?: 'ambiguous' | 'reversed_only' | 'rateio_batch';
     status: 'pending' | 'matched' | 'review' | 'new' | 'reconciled' | 'ignored';
     extract_type: 'Conta Corrente' | 'Conta Investimento';
 }

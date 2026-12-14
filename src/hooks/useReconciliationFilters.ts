@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
 import { User, BankTransaction } from '../types';
+import { SchoolStatusFilter } from '../lib/schoolStatus';
 
 export const useReconciliationFilters = (user: User, bankAccounts: any[]) => {
+  const [schoolStatusFilter, setSchoolStatusFilter] = useState<SchoolStatusFilter>('ativa');
   const [selectedSchoolId, setSelectedSchoolId] = useState(user.schoolId || '');
   const [selectedBankAccountId, setSelectedBankAccountId] = useState('');
   const [filterMonth, setFilterMonth] = useState(new Date().toISOString().substring(0, 7)); // YYYY-MM
@@ -45,6 +47,8 @@ export const useReconciliationFilters = (user: User, bankAccounts: any[]) => {
   }, [selectedSchoolId, selectedBankAccountId, filterMonth]);
 
   return {
+    schoolStatusFilter,
+    setSchoolStatusFilter,
     selectedSchoolId,
     setSelectedSchoolId,
     selectedBankAccountId,

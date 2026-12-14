@@ -72,4 +72,43 @@ describe('FinancialTable — Ícone e leitura rápida de observações/avisos', 
         fireEvent.click(screen.getByRole('button', { name: /Editar Lançamento/i }));
         expect(onEdit).toHaveBeenCalledWith(entryWithNote);
     });
+
+    it('exibe selo Rateio (N) e Total NF nos lançamentos rateados pelo mesmo batch_id', () => {
+        const rateioEntry = makeEntry({
+            id: 'entry-rateio-1',
+            batch_id: 'batch-imp-1',
+            batch_count: 2,
+            batch_total_value: 7304,
+            description: 'IMPRESSORA BROTHER L5512 - AÇÕES DEMOCRÁTICAS',
+            value: -3652,
+        });
+        const normalEntry = makeEntry({
+            id: 'entry-normal-1',
+            batch_id: undefined,
+            batch_count: 1,
+            batch_total_value: 500,
+            description: 'COMPRA AVULSA',
+            value: -500,
+        });
+
+        render(
+            <FinancialTable
+                entries={[rateioEntry, normalEntry]}
+                loading={false}
+                selectedIds={[]}
+                canEdit={true}
+                isAdmin={true}
+                onToggleSelect={vi.fn()}
+                onToggleSelectAll={vi.fn()}
+                onEdit={vi.fn()}
+                onDelete={vi.fn()}
+                onManageDocs={vi.fn()}
+                onConciliate={vi.fn()}
+            />
+        );
+
+        // Mobile + Desktop render 2 badges for the rateio entry and 0 for the normal entry
+        expect(screen.getAllByText(/Rateio \(2\)/i)).toHaveLength(2);
+        expect(screen.getAllByText(/Total NF:.*7\.304,00/i)).toHaveLength(2);
+    });
 });

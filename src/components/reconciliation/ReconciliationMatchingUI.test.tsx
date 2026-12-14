@@ -194,4 +194,105 @@ describe('Reconciliation UI — TransactionTable e ManualMatchModal', () => {
     expect(buttons[2]!.textContent).toContain('COOPERVALE');
     expect(buttons[3]!.textContent).toContain('PAGAMENTO ERRADO ESTORNADO');
   });
+
+  it('destaca Rateio Detectado na TransactionTable e permite buscar pelo valor total da nota e selecionar lote em 1 clique no ManualMatchModal', () => {
+    const rateioEntries = [
+      {
+        id: 'se-r1',
+        batch_id: 'batch-imp-1',
+        date: '2026-06-20',
+        payment_date: '2026-06-20',
+        description: 'IMPRESSORA BROTHER L5512 - AÇÕES DEMOCRÁTICAS',
+        value: -3652,
+        type: 'Saída',
+        status: 'Consolidado',
+        is_reconciled: false,
+        supplier_id: 'sup-1',
+        program_id: 'prog-1',
+        rubric_id: 'rub-1',
+      },
+      {
+        id: 'se-r2',
+        batch_id: 'batch-imp-1',
+        date: '2026-06-20',
+        payment_date: '2026-06-20',
+        description: 'IMPRESSORA BROTHER L5512 - CAPITAL',
+        value: -3652,
+        type: 'Saída',
+        status: 'Consolidado',
+        is_reconciled: false,
+        supplier_id: 'sup-1',
+        program_id: 'prog-1',
+        rubric_id: 'rub-2',
+      },
+    ];
+
+    const btRateio: BankTransaction = {
+      id: 'bt-rateio',
+      date: '2026-06-20',
+      description: 'PIX ENVIADO JACKSON EDUARDO',
+      value: 7304,
+      type: 'D',
+      fitid: 'ofx_2026-06-20_D_7304.00_1_1',
+      candidate_entry_ids: ['se-r1', 'se-r2'],
+      review_reason: 'rateio_batch',
+      status: 'review',
+      extract_type: 'Conta Corrente',
+    };
+
+    const onManualMatchStart = vi.fn();
+    render(
+      <TransactionTable
+        transactions={[btRateio]}
+        systemEntries={rateioEntries}
+        suppliers={[{ id: 'sup-1', name: 'JACKSON EDUARDO DA SILVA' }]}
+        isMatching={false}
+        onFileUpload={vi.fn()}
+        onBulkReconcile={vi.fn()}
+        onConfirmMatch={vi.fn()}
+        onQuickCreateStart={vi.fn()}
+        onManualMatchStart={onManualMatchStart}
+        onShowReport={vi.fn()}
+        onClear={vi.fn()}
+      />
+    );
+
+    expect(screen.getAllByText(/Rateio Detectado \(2 partes\)/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/JACKSON EDUARDO DA SILVA/i).length).toBeGreaterThan(0);
+    const linkRateioBtn = screen.getAllByRole('button', { name: /Vincular Rateio/i })[0]!;
+    fireEvent.click(linkRateioBtn);
+    expect(onManualMatchStart).toHaveBeenCalledWith(btRateio);
+
+    // ManualMatchModal: busca pelo valor total da nota ("7.304,00") encontra as duas partes de R$ 3.652,00
+    const onConfirmMatch = vi.fn();
+    render(
+      <ManualMatchModal
+        bt={btRateio}
+        systemEntries={[...systemEntries, ...rateioEntries]}
+        suppliers={[{ id: 'sup-1', name: 'JACKSON EDUARDO' }]}
+        programs={[{ id: 'prog-1', name: 'Escola da Hora' }]}
+        rubrics={[
+          { id: 'rub-1', name: 'Ações Democráticas - CAPITAL' },
+          { id: 'rub-2', name: 'Capital' },
+        ]}
+        manualSearch="7.304,00"
+        setManualSearch={vi.fn()}
+        onConfirmMatch={onConfirmMatch}
+        onClose={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText(/IMPRESSORA BROTHER L5512 - AÇÕES DEMOCRÁTICAS/i)).toBeTruthy();
+    expect(screen.getByText(/IMPRESSORA BROTHER L5512 - CAPITAL/i)).toBeTruthy();
+    expect(screen.queryByText(/COMPRA DE MERENDA COOPERVALE/i)).toBeNull();
+
+    // Clicar no selo "Rateio (2) • Total R$ 7.304,00" seleciona o lote inteiro de uma vez
+    const rateioBadges = screen.getAllByText(/Rateio \(2\)/i);
+    fireEvent.click(rateioBadges[0]!);
+
+    expect(screen.getByText(/Itens Selecionados \(2\)/i)).toBeTruthy();
+    const confirmBtn = screen.getByRole('button', { name: /Confirmar Vínculo/i });
+    fireEvent.click(confirmBtn);
+    expect(onConfirmMatch).toHaveBeenCalledWith(btRateio, ['se-r1', 'se-r2']);
+  });
 });

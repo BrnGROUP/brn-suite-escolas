@@ -28,6 +28,8 @@ export interface FinancialEntryExtended {
     payment_method: string;
     payment_method_id?: string;
     batch_id?: string;
+    batch_total_value?: number;
+    batch_count?: number;
     invoice_date?: string;
     document_number?: string;
     auth_number?: string;
@@ -173,9 +175,32 @@ export function useFinancialEntries(user: User, filters: any = {}) {
         return getIncludedSchoolIds(auxData.schools, statusFilter, effectiveExplicitSchoolId);
     }, [auxData.schools, filters.schoolStatus, filters.school, user.role, user.schoolId]);
 
+    // Enrich entries with batch rateio totals/counts across allEntries so total invoice value is searchable and visible
+    const enrichedEntries = useMemo(() => {
+        const batchStats = new Map<string, { total: number; count: number }>();
+        for (const e of allEntries) {
+            if (!e.batch_id) continue;
+            const prev = batchStats.get(e.batch_id) || { total: 0, count: 0 };
+            batchStats.set(e.batch_id, {
+                total: Number((prev.total + Math.abs(Number(e.value) || 0)).toFixed(2)),
+                count: prev.count + 1
+            });
+        }
+        return allEntries.map((e) => {
+            if (!e.batch_id) return e;
+            const st = batchStats.get(e.batch_id);
+            if (!st || st.count <= 1) return e;
+            return {
+                ...e,
+                batch_total_value: st.total,
+                batch_count: st.count
+            };
+        });
+    }, [allEntries]);
+
     // Client-side advanced filtering based on school status and search query
     const entries = useMemo(() => {
-        let result = allEntries;
+        let result = enrichedEntries;
 
         if (auxData.schools.length > 0) {
             result = result.filter((entry) => includedSchoolIds.has(entry.school_id));
@@ -198,9 +223,48 @@ export function useFinancialEntries(user: User, filters: any = {}) {
             result = result.filter((entry) => Boolean(entry.notes && entry.notes.trim().length > 0));
         }
 
+        if (filters.quick === 'rateio') {
+            result = result.filter((entry) => Boolean(entry.batch_id && (entry.batch_count || 0) > 1));
+        }
+
         if (filters.search) {
             const searchLower = filters.search.toLowerCase().trim();
             const searchDigits = searchLower.replace(/\D/g, '');
+
+            const matchesAmount = (amount: number) => {
+                const absVal = Math.abs(Number(amount) || 0);
+                const absValStr = String(absVal).toLowerCase();
+                const formattedBRL = absVal
+                    .toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+                    .replace(/\u00a0/g, ' ')
+                    .toLowerCase();
+                const formattedBRLNoSymbol = formattedBRL.replace('r$', '').trim();
+                const formattedNoDots = formattedBRLNoSymbol.replace(/\./g, '');
+
+                if (
+                    absValStr.includes(searchLower) ||
+                    formattedBRL.includes(searchLower) ||
+                    formattedBRLNoSymbol.includes(searchLower) ||
+                    formattedNoDots.includes(searchLower)
+                ) {
+                    return true;
+                }
+
+                if (searchDigits) {
+                    const valueDigits = formattedBRLNoSymbol.replace(/\D/g, '');
+                    const centsStr = String(Math.round(absVal * 100));
+                    const valueNoDecimalsStr = String(Math.trunc(absVal));
+
+                    if (
+                        centsStr.includes(searchDigits) ||
+                        valueNoDecimalsStr.includes(searchDigits) ||
+                        valueDigits.includes(searchDigits)
+                    ) {
+                        return true;
+                    }
+                }
+                return false;
+            };
 
             result = result.filter((entry) => {
                 // Check description, notes, document number, auth number, category, status, payment method
@@ -211,6 +275,7 @@ export function useFinancialEntries(user: User, filters: any = {}) {
                 if (entry.category?.toLowerCase().includes(searchLower)) return true;
                 if (entry.status?.toLowerCase().includes(searchLower)) return true;
                 if (entry.payment_method?.toLowerCase().includes(searchLower)) return true;
+                if (searchLower.includes('rateio') && (entry.batch_count || 0) > 1) return true;
 
                 // Check dates (ISO YYYY-MM-DD and Brazilian DD/MM/YYYY)
                 const rawDates = [entry.date, entry.payment_date, entry.invoice_date].filter(Boolean) as string[];
@@ -237,44 +302,10 @@ export function useFinancialEntries(user: User, filters: any = {}) {
                 // Check nature
                 if (entry.nature?.toLowerCase().includes(searchLower)) return true;
 
-                // Check value
-                const absVal = Math.abs(Number(entry.value) || 0);
-                const rawValStr = String(entry.value).toLowerCase();
-                const absValStr = String(absVal).toLowerCase();
-
-                // Format standard Brazilian Real style value (e.g. R$ 1.500,00)
-                const formattedBRL = absVal
-                    .toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-                    .replace(/\u00a0/g, ' ')
-                    .toLowerCase();
-                const formattedBRLNoSymbol = formattedBRL.replace('r$', '').trim(); // e.g. "1.500,00"
-                const formattedNoDots = formattedBRLNoSymbol.replace(/\./g, ''); // e.g. "1500,00"
-
-                if (
-                    rawValStr.includes(searchLower) ||
-                    absValStr.includes(searchLower) ||
-                    formattedBRL.includes(searchLower) ||
-                    formattedBRLNoSymbol.includes(searchLower) ||
-                    formattedNoDots.includes(searchLower)
-                ) {
-                    return true;
-                }
-
-                // Digit-only comparison for values if search has digits
-                if (searchDigits) {
-                    const valueDigits = formattedBRLNoSymbol.replace(/\D/g, ''); // includes exact 2 decimal cents
-                    const valueInCents = Math.round(absVal * 100);
-                    const centsStr = String(valueInCents);
-                    const valueNoDecimalsStr = String(Math.trunc(absVal));
-
-                    if (
-                        centsStr.includes(searchDigits) ||
-                        valueNoDecimalsStr.includes(searchDigits) ||
-                        valueDigits.includes(searchDigits)
-                    ) {
-                        return true;
-                    }
-                }
+                // Check individual value AND total batch (invoice) value
+                if (String(entry.value).toLowerCase().includes(searchLower)) return true;
+                if (matchesAmount(entry.value)) return true;
+                if (entry.batch_total_value && matchesAmount(entry.batch_total_value)) return true;
 
                 return false;
             });
@@ -286,7 +317,7 @@ export function useFinancialEntries(user: User, filters: any = {}) {
             const dateB = b.payment_date || b.invoice_date || b.date;
             return dateB.localeCompare(dateA);
         });
-    }, [allEntries, auxData.schools.length, includedSchoolIds, filters.search, filters.quick]);
+    }, [enrichedEntries, auxData.schools.length, includedSchoolIds, filters.search, filters.quick]);
 
     // Compute stats derived from entries
     const stats = useMemo(() => {

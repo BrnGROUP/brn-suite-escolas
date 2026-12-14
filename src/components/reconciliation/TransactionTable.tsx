@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { BankTransaction } from '../../types';
+import { getBatchBaseDescription } from '../../lib/batchRateioUtils';
 
 interface TransactionTableProps {
     transactions: BankTransaction[];
     systemEntries: any[];
+    suppliers?: any[];
     isMatching: boolean;
     onFileUpload: (file: File) => void;
     onBulkReconcile: () => void;
@@ -16,7 +18,7 @@ interface TransactionTableProps {
 }
 
 const TransactionTable: React.FC<TransactionTableProps> = ({
-    transactions, systemEntries, isMatching,
+    transactions, systemEntries, suppliers = [], isMatching,
     onFileUpload, onBulkReconcile, onConfirmMatch, onQuickCreateStart, onManualMatchStart, onShowReport, onClear,
     onUnlink
 }) => {
@@ -27,6 +29,56 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
     const visibleTransactions = showIgnored
         ? transactions
         : transactions.filter(t => t.status !== 'ignored');
+
+    const batchInfoById = React.useMemo(() => {
+        const map = new Map<string, { count: number; total: number }>();
+        systemEntries.forEach((e: any) => {
+            if (!e.batch_id) return;
+            const prev = map.get(e.batch_id) || { count: 0, total: 0 };
+            map.set(e.batch_id, {
+                count: prev.count + 1,
+                total: Number((prev.total + Math.abs(Number(e.value) || 0)).toFixed(2)),
+            });
+        });
+        return map;
+    }, [systemEntries]);
+
+    const supplierNameById = React.useMemo(() => {
+        const map = new Map<string, string>();
+        suppliers.forEach((s: any) => {
+            if (s?.id && s?.name) map.set(s.id, s.name);
+        });
+        return map;
+    }, [suppliers]);
+
+    const getEntrySupplierName = (entry: any): string => {
+        if (!entry) return '';
+        if (entry.supplier_name) return String(entry.supplier_name);
+        if (entry.supplier_id) return supplierNameById.get(entry.supplier_id) || '';
+        return '';
+    };
+
+    const getReviewPreview = (bt: BankTransaction) => {
+        const candidateIds = bt.candidate_entry_ids || [];
+        if (candidateIds.length === 0) return null;
+        const candidates = candidateIds
+            .map(id => systemEntries.find(e => e.id === id))
+            .filter(Boolean);
+        if (candidates.length === 0) return null;
+
+        if (bt.review_reason === 'rateio_batch') {
+            const desc = getBatchBaseDescription(candidates) || candidates[0]?.description || '';
+            const supplier = getEntrySupplierName(candidates[0]);
+            return { desc, supplier };
+        }
+        if (bt.review_reason === 'reversed_only' && candidates.length === 1) {
+            return {
+                desc: candidates[0]?.description || '',
+                supplier: getEntrySupplierName(candidates[0]),
+            };
+        }
+        return null;
+    };
 
     const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0];
@@ -101,6 +153,10 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                     <tbody className="divide-y divide-white/5">
                         {visibleTransactions.map(bt => {
                             const matchedEntry = systemEntries.find(e => e.id === bt.matched_entry_id);
+                            const matchedBatchInfo = matchedEntry?.batch_id ? batchInfoById.get(matchedEntry.batch_id) : undefined;
+                            const isMatchedRateio = Boolean(matchedBatchInfo && matchedBatchInfo.count > 1);
+                            const matchedSupplier = getEntrySupplierName(matchedEntry);
+                            const reviewPreview = bt.status === 'review' ? getReviewPreview(bt) : null;
 
                             // Ignored row: investment application/redemption — no action needed
                             if (bt.status === 'ignored') {
@@ -167,13 +223,36 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                                 <div className="absolute top-0 right-0 px-1.5 py-0.5 bg-emerald-500/20 text-[8px] font-black text-emerald-400 uppercase tracking-tighter rounded-bl-lg">
                                                     {String(matchedEntry.status || '').toLowerCase().includes('estornado') ? 'Conciliado (Estornado)' : 'Conciliado'}
                                                 </div>
-                                                <div className="flex items-center gap-2">
-                                                    <div className="w-6 h-6 rounded-lg bg-emerald-500/20 flex items-center justify-center text-emerald-400">
+                                                <div className="flex items-center gap-2.5 pr-20 min-w-0">
+                                                    <div className="w-6 h-6 rounded-lg bg-emerald-500/20 flex items-center justify-center text-emerald-400 shrink-0">
                                                         <span className="material-symbols-outlined text-[14px]">verified</span>
                                                     </div>
-                                                    <div className="flex flex-col min-w-0">
-                                                        <span className="text-[10px] text-white font-black truncate max-w-[180px]">{matchedEntry.description}</span>
-                                                        <span className="text-[8px] text-emerald-500/60 font-black uppercase tracking-widest mt-0.5">Lançamento no Sistema</span>
+                                                    <div className="flex flex-col min-w-0 flex-1">
+                                                        <div className="flex items-center gap-1.5 min-w-0">
+                                                            <span
+                                                                title={matchedEntry.description}
+                                                                className="text-[10px] text-white font-black truncate"
+                                                            >
+                                                                {matchedEntry.description}
+                                                            </span>
+                                                            {isMatchedRateio && (
+                                                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[8px] font-black uppercase shrink-0">
+                                                                    <span className="material-symbols-outlined text-[10px]">call_split</span>
+                                                                    Rateio ({matchedBatchInfo!.count})
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        {matchedSupplier ? (
+                                                            <span
+                                                                title={matchedSupplier}
+                                                                className="inline-flex items-center gap-1 text-[9px] text-slate-400 font-semibold uppercase tracking-wide mt-0.5 min-w-0"
+                                                            >
+                                                                <span className="material-symbols-outlined text-[11px] text-emerald-400/70 shrink-0">storefront</span>
+                                                                <span className="truncate">{matchedSupplier}</span>
+                                                            </span>
+                                                        ) : (
+                                                            <span className="text-[8px] text-emerald-500/60 font-black uppercase tracking-widest mt-0.5">Lançamento no Sistema</span>
+                                                        )}
                                                     </div>
                                                 </div>
                                             </div>
@@ -194,11 +273,35 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                                 <div className="absolute top-0 right-0 px-2 py-0.5 bg-emerald-600 text-[8px] font-black text-white uppercase tracking-tighter rounded-bl-lg">
                                                     {bt.match_reason || 'Correspondência'}
                                                 </div>
-                                                <div className="flex items-center gap-2 pr-16">
+                                                <div className="flex items-center gap-2 pr-20 min-w-0">
                                                     <div className="w-6 h-6 rounded-lg bg-emerald-500/20 flex items-center justify-center text-emerald-400 shrink-0">
                                                         <span className="material-symbols-outlined text-[14px]">account_balance_wallet</span>
                                                     </div>
-                                                    <span className="text-[10px] text-emerald-400 font-bold uppercase truncate max-w-[180px]">{matchedEntry.description}</span>
+                                                    <div className="flex flex-col min-w-0 flex-1">
+                                                        <div className="flex items-center gap-1.5 min-w-0">
+                                                            <span
+                                                                title={matchedEntry.description}
+                                                                className="text-[10px] text-emerald-400 font-bold uppercase truncate"
+                                                            >
+                                                                {matchedEntry.description}
+                                                            </span>
+                                                            {isMatchedRateio && (
+                                                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[8px] font-black uppercase shrink-0">
+                                                                    <span className="material-symbols-outlined text-[10px]">call_split</span>
+                                                                    Rateio ({matchedBatchInfo!.count})
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        {matchedSupplier && (
+                                                            <span
+                                                                title={matchedSupplier}
+                                                                className="inline-flex items-center gap-1 text-[9px] text-slate-400 font-semibold uppercase tracking-wide mt-0.5 min-w-0"
+                                                            >
+                                                                <span className="material-symbols-outlined text-[11px] text-emerald-400/70 shrink-0">storefront</span>
+                                                                <span className="truncate">{matchedSupplier}</span>
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                 </div>
                                                 <div className="flex justify-between items-center text-[9px]">
                                                     <span className="text-slate-500 flex items-center gap-1">
@@ -211,22 +314,48 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                                 </div>
                                             </div>
                                         ) : bt.status === 'review' ? (
-                                            <div className={`flex flex-col gap-1.5 p-3 rounded-2xl border ${bt.review_reason === 'reversed_only' ? 'bg-red-500/10 border-red-500/30' : 'bg-amber-500/10 border-amber-500/30'}`}>
+                                            <div className={`flex flex-col gap-1.5 p-3 rounded-2xl border ${bt.review_reason === 'reversed_only' ? 'bg-red-500/10 border-red-500/30' : bt.review_reason === 'rateio_batch' ? 'bg-cyan-500/10 border-cyan-500/30' : 'bg-amber-500/10 border-amber-500/30'}`}>
                                                 <div className="flex items-center gap-2">
-                                                    <span className={`material-symbols-outlined text-base shrink-0 ${bt.review_reason === 'reversed_only' ? 'text-red-400' : 'text-amber-400'}`}>
-                                                        {bt.review_reason === 'reversed_only' ? 'history' : 'rule'}
+                                                    <span className={`material-symbols-outlined text-base shrink-0 ${bt.review_reason === 'reversed_only' ? 'text-red-400' : bt.review_reason === 'rateio_batch' ? 'text-cyan-400' : 'text-amber-400'}`}>
+                                                        {bt.review_reason === 'reversed_only' ? 'history' : bt.review_reason === 'rateio_batch' ? 'call_split' : 'rule'}
                                                     </span>
-                                                    <span className={`text-[10px] font-black uppercase tracking-wide ${bt.review_reason === 'reversed_only' ? 'text-red-300' : 'text-amber-300'}`}>
+                                                    <span className={`text-[10px] font-black uppercase tracking-wide ${bt.review_reason === 'reversed_only' ? 'text-red-300' : bt.review_reason === 'rateio_batch' ? 'text-cyan-300' : 'text-amber-300'}`}>
                                                         {bt.review_reason === 'reversed_only'
                                                             ? 'Conferir (Estornado)'
-                                                            : `Conferir (Empate • ${bt.candidate_entry_ids?.length || 2} candidatos)`}
+                                                            : bt.review_reason === 'rateio_batch'
+                                                                ? `Rateio Detectado (${bt.candidate_entry_ids?.length || 2} partes)`
+                                                                : `Conferir (Empate • ${bt.candidate_entry_ids?.length || 2} candidatos)`}
                                                     </span>
                                                 </div>
-                                                <span className="text-[9px] text-slate-300 leading-snug">
-                                                    {bt.review_reason === 'reversed_only'
-                                                        ? 'Apenas lançamento Estornado compatível. Confirme se este valor realmente saiu no extrato.'
-                                                        : 'Mais de um lançamento compatível. Escolha qual corresponde a esta movimentação.'}
-                                                </span>
+                                                {reviewPreview ? (
+                                                    <div className="flex flex-col gap-0.5 min-w-0">
+                                                        {reviewPreview.desc && (
+                                                            <span title={reviewPreview.desc} className="text-[10px] text-white/90 font-bold uppercase truncate">
+                                                                {reviewPreview.desc}
+                                                            </span>
+                                                        )}
+                                                        {reviewPreview.supplier ? (
+                                                            <span title={reviewPreview.supplier} className="inline-flex items-center gap-1 text-[9px] text-slate-300 font-semibold uppercase min-w-0">
+                                                                <span className={`material-symbols-outlined text-[11px] shrink-0 ${bt.review_reason === 'rateio_batch' ? 'text-cyan-400/80' : 'text-red-400/80'}`}>storefront</span>
+                                                                <span className="truncate">{reviewPreview.supplier}</span>
+                                                            </span>
+                                                        ) : (
+                                                            <span className="text-[9px] text-slate-300 leading-snug">
+                                                                {bt.review_reason === 'rateio_batch'
+                                                                    ? 'A soma das partes deste rateio corresponde ao valor total do extrato. Vincule o lote.'
+                                                                    : 'Apenas lançamento Estornado compatível. Confirme se este valor realmente saiu no extrato.'}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                ) : (
+                                                    <span className="text-[9px] text-slate-300 leading-snug">
+                                                        {bt.review_reason === 'reversed_only'
+                                                            ? 'Apenas lançamento Estornado compatível. Confirme se este valor realmente saiu no extrato.'
+                                                            : bt.review_reason === 'rateio_batch'
+                                                                ? 'A soma das partes deste rateio corresponde ao valor total do extrato. Vincule o lote.'
+                                                                : 'Mais de um lançamento compatível. Escolha qual corresponde a esta movimentação.'}
+                                                    </span>
+                                                )}
                                             </div>
                                         ) : (
                                             <div className="flex items-center gap-2 text-amber-500/50 italic p-3 border border-dashed border-amber-500/20 rounded-2xl">
@@ -269,9 +398,17 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                                     ) : bt.status === 'review' ? (
                                                         <button
                                                             onClick={() => onManualMatchStart(bt)}
-                                                            className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 whitespace-nowrap"
+                                                            className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all active:scale-95 whitespace-nowrap ${
+                                                                bt.review_reason === 'rateio_batch'
+                                                                    ? 'bg-cyan-500 hover:bg-cyan-600 text-slate-950'
+                                                                    : 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                                                            }`}
                                                         >
-                                                            {bt.review_reason === 'reversed_only' ? 'Conferir / Vincular' : 'Escolher Lançamento'}
+                                                            {bt.review_reason === 'reversed_only'
+                                                                ? 'Conferir / Vincular'
+                                                                : bt.review_reason === 'rateio_batch'
+                                                                    ? 'Vincular Rateio'
+                                                                    : 'Escolher Lançamento'}
                                                         </button>
                                                     ) : (
                                                         <button
@@ -311,6 +448,10 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
             <div className="md:hidden divide-y divide-white/5 p-4 space-y-4">
                 {visibleTransactions.map(bt => {
                     const matchedEntry = systemEntries.find(e => e.id === bt.matched_entry_id);
+                    const matchedBatchInfo = matchedEntry?.batch_id ? batchInfoById.get(matchedEntry.batch_id) : undefined;
+                    const isMatchedRateio = Boolean(matchedBatchInfo && matchedBatchInfo.count > 1);
+                    const matchedSupplier = getEntrySupplierName(matchedEntry);
+                    const reviewPreview = bt.status === 'review' ? getReviewPreview(bt) : null;
 
                     // Ignored card: investment application/redemption
                     if (bt.status === 'ignored') {
@@ -361,8 +502,23 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                                 <span className="material-symbols-outlined text-[18px]">verified</span>
                                             </div>
                                             <div className="flex-1 min-w-0">
-                                                <span className="text-[10px] text-white font-bold uppercase truncate block">{matchedEntry.description}</span>
-                                                <span className="text-[9px] text-emerald-500/60 font-medium">Lançamento Conciliado</span>
+                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                    <span className="text-[10px] text-white font-bold uppercase truncate">{matchedEntry.description}</span>
+                                                    {isMatchedRateio && (
+                                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[8px] font-black uppercase">
+                                                            <span className="material-symbols-outlined text-[10px]">call_split</span>
+                                                            Rateio ({matchedBatchInfo!.count})
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                {matchedSupplier ? (
+                                                    <span className="inline-flex items-center gap-1 text-[9px] text-slate-300 font-semibold uppercase mt-0.5 max-w-full">
+                                                        <span className="material-symbols-outlined text-[11px] text-emerald-400/70 shrink-0">storefront</span>
+                                                        <span className="truncate">{matchedSupplier}</span>
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-[9px] text-emerald-500/60 font-medium">Lançamento Conciliado</span>
+                                                )}
                                             </div>
                                         </div>
                                     </div>
@@ -390,7 +546,21 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                                 <span className="material-symbols-outlined text-[18px]">account_balance_wallet</span>
                                             </div>
                                             <div className="flex-1 min-w-0">
-                                                <span className="text-[10px] text-emerald-400 font-bold uppercase truncate block">{matchedEntry.description}</span>
+                                                <div className="flex items-center gap-1.5 flex-wrap">
+                                                    <span className="text-[10px] text-emerald-400 font-bold uppercase truncate">{matchedEntry.description}</span>
+                                                    {isMatchedRateio && (
+                                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[8px] font-black uppercase">
+                                                            <span className="material-symbols-outlined text-[10px]">call_split</span>
+                                                            Rateio ({matchedBatchInfo!.count})
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                {matchedSupplier && (
+                                                    <span className="inline-flex items-center gap-1 text-[9px] text-slate-300 font-semibold uppercase mt-0.5 max-w-full">
+                                                        <span className="material-symbols-outlined text-[11px] text-emerald-400/70 shrink-0">storefront</span>
+                                                        <span className="truncate">{matchedSupplier}</span>
+                                                    </span>
+                                                )}
                                                 <div className="flex justify-between items-center text-[9px] mt-1">
                                                     <span className="text-slate-500">{new Date(matchedEntry.payment_date || matchedEntry.date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</span>
                                                     <span className="text-emerald-500 font-black">{Number(matchedEntry.value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
@@ -399,18 +569,38 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                         </div>
                                     </div>
                                 ) : bt.status === 'review' ? (
-                                    <div className={`p-3 rounded-xl border space-y-1 ${bt.review_reason === 'reversed_only' ? 'bg-red-500/10 border-red-500/30' : 'bg-amber-500/10 border-amber-500/30'}`}>
-                                        <span className={`text-[10px] font-black uppercase flex items-center gap-1.5 ${bt.review_reason === 'reversed_only' ? 'text-red-300' : 'text-amber-300'}`}>
-                                            <span className="material-symbols-outlined text-sm">{bt.review_reason === 'reversed_only' ? 'history' : 'rule'}</span>
+                                    <div className={`p-3 rounded-xl border space-y-1 ${bt.review_reason === 'reversed_only' ? 'bg-red-500/10 border-red-500/30' : bt.review_reason === 'rateio_batch' ? 'bg-cyan-500/10 border-cyan-500/30' : 'bg-amber-500/10 border-amber-500/30'}`}>
+                                        <span className={`text-[10px] font-black uppercase flex items-center gap-1.5 ${bt.review_reason === 'reversed_only' ? 'text-red-300' : bt.review_reason === 'rateio_batch' ? 'text-cyan-300' : 'text-amber-300'}`}>
+                                            <span className="material-symbols-outlined text-sm">
+                                                {bt.review_reason === 'reversed_only' ? 'history' : bt.review_reason === 'rateio_batch' ? 'call_split' : 'rule'}
+                                            </span>
                                             {bt.review_reason === 'reversed_only'
                                                 ? 'Conferir (Estornado)'
-                                                : `Conferir (Empate • ${bt.candidate_entry_ids?.length || 2} candidatos)`}
+                                                : bt.review_reason === 'rateio_batch'
+                                                    ? `Rateio Detectado (${bt.candidate_entry_ids?.length || 2} partes)`
+                                                    : `Conferir (Empate • ${bt.candidate_entry_ids?.length || 2} candidatos)`}
                                         </span>
-                                        <p className="text-[9px] text-slate-300">
-                                            {bt.review_reason === 'reversed_only'
-                                                ? 'Apenas lançamento Estornado compatível.'
-                                                : 'Mais de um lançamento compatível; escolha qual corresponde.'}
-                                        </p>
+                                        {reviewPreview ? (
+                                            <div className="flex flex-col gap-0.5 min-w-0">
+                                                {reviewPreview.desc && (
+                                                    <span className="text-[10px] text-white/90 font-bold uppercase truncate">{reviewPreview.desc}</span>
+                                                )}
+                                                {reviewPreview.supplier && (
+                                                    <span className="inline-flex items-center gap-1 text-[9px] text-slate-300 font-semibold uppercase min-w-0">
+                                                        <span className={`material-symbols-outlined text-[11px] shrink-0 ${bt.review_reason === 'rateio_batch' ? 'text-cyan-400/80' : 'text-red-400/80'}`}>storefront</span>
+                                                        <span className="truncate">{reviewPreview.supplier}</span>
+                                                    </span>
+                                                )}
+                                            </div>
+                                        ) : (
+                                            <p className="text-[9px] text-slate-300">
+                                                {bt.review_reason === 'reversed_only'
+                                                    ? 'Apenas lançamento Estornado compatível.'
+                                                    : bt.review_reason === 'rateio_batch'
+                                                        ? 'A soma das partes deste rateio corresponde ao valor total do extrato.'
+                                                        : 'Mais de um lançamento compatível; escolha qual corresponde.'}
+                                            </p>
+                                        )}
                                     </div>
                                 ) : (
                                     <div className="flex items-center gap-2 text-amber-500/50 italic p-3 border border-dashed border-amber-500/20 rounded-xl bg-black/20">
@@ -455,9 +645,17 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                         ) : bt.status === 'review' ? (
                                             <button
                                                 onClick={() => onManualMatchStart(bt)}
-                                                className="w-full h-11 bg-amber-500 text-slate-950 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all"
+                                                className={`w-full h-11 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${
+                                                    bt.review_reason === 'rateio_batch'
+                                                        ? 'bg-cyan-500 text-slate-950'
+                                                        : 'bg-amber-500 text-slate-950'
+                                                }`}
                                             >
-                                                {bt.review_reason === 'reversed_only' ? 'Conferir / Vincular' : 'Escolher Lançamento'}
+                                                {bt.review_reason === 'reversed_only'
+                                                    ? 'Conferir / Vincular'
+                                                    : bt.review_reason === 'rateio_batch'
+                                                        ? 'Vincular Rateio'
+                                                        : 'Escolher Lançamento'}
                                             </button>
                                         ) : (
                                             <button

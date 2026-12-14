@@ -3,6 +3,7 @@ import React from 'react';
 import { AccountabilityProcess } from '../../types';
 import { formatCurrency } from '../../lib/printUtils';
 import { isChamadaPublicaEntry } from '../../lib/orderAuthorizationText';
+import { getBatchBaseDescription } from '../../lib/batchRateioUtils';
 
 interface ReportsTableProps {
     processes: AccountabilityProcess[];
@@ -24,11 +25,24 @@ const ReportsTable: React.FC<ReportsTableProps> = ({ processes, onEdit, onDelete
                 const entry = (process as any).financial_entries;
                 const isAwardProcess = !entry && process.contract_id;
                 const isChamadaPublica = isChamadaPublicaEntry(entry, process);
+                const batchEntries: any[] = (process as any).batch_entries || [];
+                const isRateioBatch = batchEntries.length > 1;
+                const batchRubrics: string[] = (process as any).batch_rubrics || [];
                 const schoolName = entry?.schools?.name || (process as any).schools?.name || '---';
-                const description = entry?.description || (process as any).description || (isAwardProcess ? 'Documentação Inicial de Contrato' : 'Processo sem descrição');
+                const description =
+                    (isRateioBatch ? getBatchBaseDescription(batchEntries) : null) ||
+                    entry?.description ||
+                    (process as any).description ||
+                    (isAwardProcess ? 'Documentação Inicial de Contrato' : 'Processo sem descrição');
                 const supplierName = entry?.suppliers?.name || (process as any).accountability_quotes?.find((q: any) => q.is_winner)?.supplier_name || '---';
                 const dateStr = entry?.date || (process as any).created_at;
-                const value = Math.abs(entry?.value || (process as any).accountability_quotes?.find((q: any) => q.is_winner)?.total_value || 0);
+                const winnerTotal = (process as any).accountability_quotes?.find((q: any) => q.is_winner)?.total_value;
+                const value = Math.abs(
+                    (process as any).batch_total_value ||
+                    (winnerTotal ? winnerTotal - (process.discount || 0) : 0) ||
+                    entry?.value ||
+                    0
+                );
 
                 return (
                     <div key={process.id} className={`bg-surface-dark border ${isAwardProcess ? 'border-primary/20 bg-primary/[0.02]' : 'border-surface-border'} rounded-2xl p-4 md:p-6 hover:border-primary/40 transition-all flex flex-col lg:flex-row justify-between items-start lg:items-center gap-6 group overflow-hidden`}>
@@ -50,6 +64,14 @@ const ReportsTable: React.FC<ReportsTableProps> = ({ processes, onEdit, onDelete
                                     {isChamadaPublica && (
                                         <span className="text-[8px] bg-emerald-500/15 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/25 font-black uppercase whitespace-nowrap flex items-center gap-1">
                                             <span className="material-symbols-outlined text-[10px]">agriculture</span> Chamada Pública
+                                        </span>
+                                    )}
+                                    {isRateioBatch && (
+                                        <span
+                                            className="text-[8px] bg-cyan-500/15 text-cyan-300 px-2 py-0.5 rounded border border-cyan-500/25 font-black uppercase whitespace-nowrap flex items-center gap-1"
+                                            title={batchRubrics.join(' / ')}
+                                        >
+                                            <span className="material-symbols-outlined text-[10px]">call_split</span> Rateio ({batchEntries.length} rubricas)
                                         </span>
                                     )}
                                     <span className="text-[9px] bg-white/5 text-slate-400 px-2 py-0.5 rounded border border-white/10 font-black uppercase whitespace-nowrap">{entry?.nature || 'LICITAÇÃO'}</span>

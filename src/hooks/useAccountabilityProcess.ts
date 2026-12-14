@@ -223,9 +223,13 @@ export const useAccountabilityProcess = ({
     }
 
     if (selectedEntry?.batch_id) {
+      const preloaded = (selectedEntry as any).batch_entries;
+      if (Array.isArray(preloaded) && preloaded.length > 1) {
+        setBatchSiblings(preloaded.filter((b: any) => b.id !== selectedEntry.id));
+      }
       supabase
         .from('financial_entries')
-        .select('*, programs(name)')
+        .select('*, programs(name), rubrics(name)')
         .eq('batch_id', selectedEntry.batch_id)
         .neq('id', selectedEntry.id)
         .then(({ data }) => setBatchSiblings(data || []));
@@ -500,10 +504,10 @@ export const useAccountabilityProcess = ({
         const newFromProcess = processAttachments.filter(pa => !existingUrls.has(pa.url));
         if (newFromProcess.length > 0) {
           const merged = [...existingAttachments, ...newFromProcess];
-          const { error: updateAttachErr } = await supabase
-            .from('financial_entries')
-            .update({ attachments: merged })
-            .eq('id', selectedEntry.id);
+          const attachQuery = selectedEntry.batch_id
+            ? supabase.from('financial_entries').update({ attachments: merged }).eq('batch_id', selectedEntry.batch_id)
+            : supabase.from('financial_entries').update({ attachments: merged }).eq('id', selectedEntry.id);
+          const { error: updateAttachErr } = await attachQuery;
           if (updateAttachErr) throw updateAttachErr;
         }
       }

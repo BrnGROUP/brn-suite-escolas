@@ -267,4 +267,27 @@ describe('reconciliationMatcher', () => {
     expect(result[0]!.status).toBe('reconciled');
     expect(result[0]!.matched_entry_id).toBe('se-custeio');
   });
+
+  it('should detect an unreconciled batch_id rateio whose summed total matches a single bank transaction', () => {
+    const tx: BankTransaction = {
+      id: 'bt-rateio',
+      date: '2026-06-20',
+      description: 'PIX ENVIADO JACKSON EDUARDO',
+      value: 7304.00,
+      type: 'D',
+      fitid: 'ofx_2026-06-20_D_7304.00_1_1',
+      status: 'new',
+      extract_type: 'Conta Corrente'
+    };
+
+    const rateioEntries: SystemEntry[] = [
+      { id: 'se-r1', batch_id: 'batch-imp-1', is_reconciled: false, date: '2026-06-20', value: -3652.00, type: 'Saída', status: 'Consolidado' },
+      { id: 'se-r2', batch_id: 'batch-imp-1', is_reconciled: false, date: '2026-06-20', value: -3652.00, type: 'Saída', status: 'Consolidado' }
+    ];
+
+    const result = autoMatch([tx], rateioEntries);
+    expect(result[0]!.status).toBe('review');
+    expect(result[0]!.review_reason).toBe('rateio_batch');
+    expect(result[0]!.candidate_entry_ids).toEqual(['se-r1', 'se-r2']);
+  });
 });

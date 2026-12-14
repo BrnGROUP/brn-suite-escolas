@@ -2,6 +2,7 @@ import React from 'react';
 import { User, Supplier } from '../../types';
 import { formatCurrency, printDocument, getContractPrintTitle } from '../../lib/printUtils';
 import { generateContratoServicoHTML, generateAditivoHTML } from '../../lib/documentTemplates';
+import { getBatchItemRubricLabel } from '../../lib/batchRateioUtils';
 import { useAccountabilityProcess } from '../../hooks/useAccountabilityProcess';
 import { ProcessChecklist } from './ProcessChecklist';
 import { ImportModal } from './ImportModal';
@@ -109,10 +110,10 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3 bg-white/[0.02] p-3.5 sm:p-5 rounded-2xl md:rounded-3xl border border-white/5 shadow-2xl">
         <div className="flex flex-col gap-1.5 p-3 bg-black/20 rounded-xl md:rounded-2xl border border-white/5 min-w-0">
           <span className="text-[8px] uppercase font-black text-slate-500 tracking-widest leading-none truncate">
-            {selectedEntry ? (batchSiblings.length > 0 ? 'Valor Original' : 'Lançamento') : 'Valor Contrato'}
+            {selectedEntry ? (batchSiblings.length > 0 ? 'Total da Nota' : 'Lançamento') : 'Valor Contrato'}
           </span>
           <span className="text-xs sm:text-[13px] font-bold text-white whitespace-nowrap">{formatCurrency(target)}</span>
-          {batchSiblings.length > 0 && <span className="text-[7px] text-cyan-400 font-bold">Inclui saldo de split</span>}
+          {batchSiblings.length > 0 && <span className="text-[7px] text-cyan-400 font-bold">Rateio ({batchSiblings.length + 1} rubricas)</span>}
         </div>
         <div className="flex flex-col gap-1.5 p-3 bg-black/20 rounded-xl md:rounded-2xl border border-white/5 min-w-0">
           <span className="text-[8px] uppercase font-black text-slate-500 tracking-widest leading-none truncate">Soma Itens</span>
@@ -144,9 +145,14 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
   const filteredModalEntries = auxData.availableEntries.filter(e => {
     const q = entrySearch.trim().toLowerCase();
     if (!q) return true;
-    const formattedVal = formatCurrency(Math.abs(Number(e.value) || 0)).toLowerCase();
+    const displayVal = (e as any).batch_total_value ?? Math.abs(Number(e.value) || 0);
+    const formattedVal = formatCurrency(displayVal).toLowerCase();
+    const batchRubricsText = Array.isArray((e as any).batch_rubrics) ? (e as any).batch_rubrics.join(' ').toLowerCase() : '';
+    const baseDesc = ((e as any).batch_display_description || '').toLowerCase();
     return (
       e.description?.toLowerCase().includes(q) ||
+      baseDesc.includes(q) ||
+      batchRubricsText.includes(q) ||
       e.programs?.name?.toLowerCase().includes(q) ||
       e.program?.toLowerCase().includes(q) ||
       e.suppliers?.name?.toLowerCase().includes(q) ||
@@ -154,7 +160,7 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
       e.schools?.name?.toLowerCase().includes(q) ||
       e.school?.toLowerCase().includes(q) ||
       formattedVal.includes(q) ||
-      String(Math.abs(Number(e.value) || 0)).includes(q)
+      String(displayVal).includes(q)
     );
   });
 
@@ -193,7 +199,7 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                     <label htmlFor="entry_select" className="text-[9px] sm:text-[10px] font-black uppercase text-primary tracking-widest sm:tracking-[0.2em] mb-2 block opacity-70">1. Lançamento Base</label>
                     <button id="entry_select" onClick={() => setShowEntryModal(true)} className="w-full bg-black/40 border border-white/10 rounded-xl h-12 px-3.5 sm:px-4 flex items-center justify-between gap-2 hover:border-primary/40 hover:bg-black/60 transition-all group/btn min-w-0">
                       <span className={`text-[11px] truncate uppercase tracking-tight ${selectedEntry || linkedContract ? 'text-white font-black' : 'text-slate-600 italic font-bold'}`}>
-                        {selectedEntry ? selectedEntry.description : linkedContract ? `COTAÇÃO INICIAL: ${linkedContract.description.substring(0, 30)}...` : 'Selecionar...'}
+                        {selectedEntry ? ((selectedEntry as any).batch_display_description || selectedEntry.description) : linkedContract ? `COTAÇÃO INICIAL: ${linkedContract.description.substring(0, 30)}...` : 'Selecionar...'}
                       </span>
                       <span className="material-symbols-outlined text-primary/40 group-hover/btn:text-primary transition-all text-base shrink-0">receipt</span>
                     </button>
@@ -232,44 +238,46 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                   </div>
                 </div>
 
-                {/* Batch Siblings (Split Payments) */}
-                {batchSiblings.length > 0 && (
-                  <div className="mt-4 p-4 bg-cyan-500/5 border border-cyan-500/15 rounded-2xl space-y-3">
-                    <div className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-cyan-500 text-sm">call_split</span>
-                      <span className="text-[9px] font-black text-cyan-400 uppercase tracking-widest">Pagamento Dividido — Saldo Vinculado</span>
+                {/* Batch Siblings (Rateio entre Rubricas na Mesma Nota Fiscal) */}
+                {batchSiblings.length > 0 && selectedEntry && (
+                  <div className="mt-4 p-4 bg-cyan-500/5 border border-cyan-500/20 rounded-2xl space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="material-symbols-outlined text-cyan-400 text-sm shrink-0">call_split</span>
+                        <span className="text-[9px] font-black text-cyan-400 uppercase tracking-widest truncate">
+                          Rateio entre Rubricas — Mesma Nota Fiscal
+                        </span>
+                      </div>
+                      <span className="text-[8px] font-black px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/25 uppercase shrink-0">
+                        {batchSiblings.length + 1} partes
+                      </span>
                     </div>
                     <div className="space-y-2">
-                      <div className="flex items-center justify-between p-3 bg-black/30 rounded-xl border border-white/5">
-                        <div className="flex items-center gap-2">
-                          <span className="material-symbols-outlined text-green-500 text-xs">check_circle</span>
-                          <span className="text-[10px] font-bold text-slate-300 uppercase">Parcela Paga</span>
-                        </div>
-                        <span className="text-[11px] font-black text-green-400">{formatCurrency(Math.abs(selectedEntry!.value))}</span>
-                      </div>
-                      {batchSiblings.map(sib => (
-                        <div key={sib.id} className="flex items-center justify-between p-3 bg-black/30 rounded-xl border border-white/5">
-                          <div className="flex items-center gap-2">
-                            <span className={`material-symbols-outlined text-xs ${sib.is_reconciled ? 'text-green-500' : 'text-amber-500'}`}>
-                              {sib.is_reconciled ? 'check_circle' : 'schedule'}
-                            </span>
-                            <span className="text-[10px] font-bold text-slate-300 uppercase truncate">{sib.description}</span>
+                      {[selectedEntry, ...batchSiblings].map((part: any, idx: number) => (
+                        <div key={part.id || idx} className="flex items-center justify-between gap-2 p-2.5 bg-black/30 rounded-xl border border-white/5">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="material-symbols-outlined text-cyan-400 text-xs shrink-0">label</span>
+                            <div className="min-w-0">
+                              <span className="text-[10px] font-bold text-slate-200 uppercase truncate block">
+                                {getBatchItemRubricLabel(part)}
+                              </span>
+                              {part.nature && (
+                                <span className="text-[8px] font-bold text-slate-500 uppercase">
+                                  {part.nature}
+                                </span>
+                              )}
+                            </div>
                           </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span className={`text-[11px] font-black ${sib.is_reconciled ? 'text-green-400' : 'text-amber-400'}`}>
-                              {formatCurrency(Math.abs(Number(sib.value)))}
-                            </span>
-                            <span className={`text-[7px] font-black px-1.5 py-0.5 rounded uppercase ${sib.is_reconciled ? 'bg-green-500/20 text-green-400' : 'bg-amber-500/20 text-amber-400'}`}>
-                              {sib.status || (sib.is_reconciled ? 'Conciliado' : 'Pendente')}
-                            </span>
-                          </div>
+                          <span className="text-[11px] font-black text-white whitespace-nowrap shrink-0">
+                            {formatCurrency(Math.abs(Number(part.value) || 0))}
+                          </span>
                         </div>
                       ))}
                     </div>
-                    <div className="flex items-center justify-between pt-2 border-t border-cyan-500/10">
-                      <span className="text-[8px] font-black text-cyan-400/60 uppercase tracking-widest">Valor Total Original</span>
+                    <div className="flex items-center justify-between pt-2 border-t border-cyan-500/15">
+                      <span className="text-[8px] font-black text-cyan-400/70 uppercase tracking-widest">Valor Total da Nota Fiscal</span>
                       <span className="text-[12px] font-black text-cyan-400">
-                        {formatCurrency(Math.abs(selectedEntry!.value) + batchSiblings.reduce((acc, s) => acc + Math.abs(Number(s.value)), 0))}
+                        {formatCurrency(Math.abs(selectedEntry.value) + batchSiblings.reduce((acc, s) => acc + Math.abs(Number(s.value)), 0))}
                       </span>
                     </div>
                   </div>
@@ -679,7 +687,12 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                     </p>
                   </div>
                 ) : (
-                  filteredModalEntries.map(e => (
+                  filteredModalEntries.map(e => {
+                    const isBatch = ((e as any).batch_count || 0) > 1;
+                    const displayTitle = (e as any).batch_display_description || e.description;
+                    const displayValue = (e as any).batch_total_value ?? Math.abs(e.value);
+                    const batchRubrics: string[] = (e as any).batch_rubrics || [];
+                    return (
                     <button
                       type="button"
                       key={e.id}
@@ -697,12 +710,23 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                       <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                           <span className="text-xs sm:text-sm font-bold text-white leading-snug break-words line-clamp-2 group-hover:text-primary-light transition-colors">
-                            {e.description}
+                            {displayTitle}
                           </span>
                           <span className="bg-primary/20 text-primary text-[9px] font-black px-2 py-0.5 rounded uppercase tracking-tight shrink-0">
                             {e.programs?.name || e.program || 'SEM PROGRAMA'}
                           </span>
+                          {isBatch && (
+                            <span className="bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-[9px] font-black px-2 py-0.5 rounded uppercase tracking-tight shrink-0 flex items-center gap-1">
+                              <span className="material-symbols-outlined text-[11px]">call_split</span>
+                              Rateio ({(e as any).batch_count} rubricas)
+                            </span>
+                          )}
                         </div>
+                        {isBatch && batchRubrics.length > 0 && (
+                          <div className="text-[10px] text-cyan-300/80 font-bold uppercase truncate">
+                            {batchRubrics.join(' • ')}
+                          </div>
+                        )}
                         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-y-0.5 sm:gap-x-2 text-[10px] sm:text-[11px] text-slate-400 uppercase">
                           <span className="truncate max-w-full" title={e.suppliers?.name || e.supplier || 'SEM FORNECEDOR'}>
                             {e.suppliers?.name || e.supplier || 'SEM FORNECEDOR'}
@@ -715,14 +739,15 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                       </div>
                       <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1 shrink-0 pt-2 sm:pt-0 border-t border-white/5 sm:border-t-0">
                         <span className="text-sm sm:text-base font-black text-white whitespace-nowrap">
-                          {formatCurrency(Math.abs(e.value))}
+                          {formatCurrency(displayValue)}
                         </span>
                         <span className="text-[10px] sm:text-[11px] text-slate-400 font-medium whitespace-nowrap">
                           {new Date(e.payment_date || e.date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}
                         </span>
                       </div>
                     </button>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>

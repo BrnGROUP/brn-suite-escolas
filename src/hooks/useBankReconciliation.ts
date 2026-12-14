@@ -31,6 +31,8 @@ export const useBankReconciliation = (user: User) => {
     const filters = useReconciliationFilters(user, bankAccounts);
 
     const {
+        schoolStatusFilter,
+        setSchoolStatusFilter,
         selectedSchoolId,
         setSelectedSchoolId,
         selectedBankAccountId,
@@ -321,6 +323,7 @@ export const useBankReconciliation = (user: User) => {
         isMatching,
         dragActive, setDragActive,
         schools, bankAccounts, programs, rubrics, suppliers,
+        schoolStatusFilter, setSchoolStatusFilter,
         selectedSchoolId, setSelectedSchoolId,
         selectedBankAccountId, setSelectedBankAccountId,
         filterMonth, setFilterMonth,

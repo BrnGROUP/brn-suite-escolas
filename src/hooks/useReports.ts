@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { supabase } from '../lib/supabaseClient';
+import { supabase, fetchAllRows } from '../lib/supabaseClient';
 import { User, UserRole, AccountabilityProcess, FinancialEntry, Supplier } from '../types';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -7,6 +7,11 @@ import {
     isSchoolOperational,
     SchoolStatusFilter
 } from '../lib/schoolStatus';
+import {
+    groupAvailableEntriesByBatch,
+    getBatchTotalValue,
+    getBatchItemRubricLabel
+} from '../lib/batchRateioUtils';
 
 interface ReportsFilters {
     schoolStatus?: SchoolStatusFilter;
@@ -45,34 +50,39 @@ export const useReports = (user: User, filters: ReportsFilters) => {
     const { data: rawAvailableEntries = [], isLoading: loadingEntries } = useQuery({
         queryKey: ['available_entries', user.id, user.schoolId, user.assignedSchools],
         queryFn: async () => {
-            let entriesQuery = supabase
-                .from('financial_entries')
-                .select('*, schools(*), programs(name), rubrics(name), suppliers(id, name, cnpj)')
-                .eq('type', 'Saída');
+            const buildEntriesQuery = () => {
+                let entriesQuery = supabase
+                    .from('financial_entries')
+                    .select('*, schools(*), programs(name), rubrics(name), suppliers(id, name, cnpj)')
+                    .eq('type', 'Saída')
+                    .order('date', { ascending: false })
+                    .order('id', { ascending: true });
 
-            if (user.role !== UserRole.ADMIN && user.role !== UserRole.OPERADOR) {
-                if (user.role === UserRole.DIRETOR || user.role === UserRole.CLIENTE) {
-                    entriesQuery = entriesQuery.eq('school_id', user.schoolId || '');
-                } else if (user.role === UserRole.TECNICO_GEE) {
-                    if (user.assignedSchools && user.assignedSchools.length > 0) {
-                        entriesQuery = entriesQuery.in('school_id', user.assignedSchools);
-                    } else return [];
+                if (user.role !== UserRole.ADMIN && user.role !== UserRole.OPERADOR) {
+                    if (user.role === UserRole.DIRETOR || user.role === UserRole.CLIENTE) {
+                        entriesQuery = entriesQuery.eq('school_id', user.schoolId || '');
+                    } else if (user.role === UserRole.TECNICO_GEE) {
+                        if (user.assignedSchools && user.assignedSchools.length > 0) {
+                            entriesQuery = entriesQuery.in('school_id', user.assignedSchools);
+                        } else return null;
+                    }
                 }
-            }
+                return entriesQuery;
+            };
 
-            const [entriesRes, existingRes] = await Promise.all([
-                entriesQuery,
-                supabase.from('accountability_processes').select('financial_entry_id')
+            if (!buildEntriesQuery()) return [];
+
+            const [allOutflows, existingRes] = await Promise.all([
+                fetchAllRows<FinancialEntry>(() => buildEntriesQuery()!),
+                fetchAllRows<{ financial_entry_id: string | null }>(() =>
+                    supabase.from('accountability_processes').select('financial_entry_id').order('id', { ascending: true })
+                )
             ]);
 
-            const usedIds = new Set((existingRes.data || []).map(p => p.financial_entry_id));
-            return (entriesRes.data || []).filter(e =>
-                !usedIds.has(e.id) &&
-                e.category !== 'Tarifa Bancária' &&
-                e.category !== 'Rendimento de Aplicação' &&
-                e.category !== 'Impostos / Tributos' &&
-                !e.description.startsWith('[SALDO]') // Saldo de split pertence ao processo do lançamento original
-            ) as FinancialEntry[];
+            const usedIds = new Set(
+                existingRes.map((p) => p.financial_entry_id).filter((id): id is string => Boolean(id))
+            );
+            return groupAvailableEntriesByBatch(allOutflows, usedIds);
         },
         enabled: !!user.id
     });
@@ -122,6 +132,51 @@ export const useReports = (user: User, filters: ReportsFilters) => {
 
             // Filter out contract-only quotation processes (they have a contract_id but no financial_entry_id)
             results = results.filter((p: any) => !(p.contract_id && !p.financial_entry_id));
+
+            // Enrich processes whose financial_entry belongs to a batch rateio (batch_id)
+            const batchIds = Array.from(
+                new Set(
+                    results
+                        .map((p: any) => p.financial_entries?.batch_id)
+                        .filter((bid: any): bid is string => Boolean(bid))
+                )
+            );
+
+            if (batchIds.length > 0) {
+                const { data: batchRows } = await supabase
+                    .from('financial_entries')
+                    .select('id, batch_id, value, nature, description, rubric_id, status, is_reconciled, rubrics(name), programs(name)')
+                    .in('batch_id', batchIds);
+
+                const batchMap = new Map<string, any[]>();
+                (batchRows || []).forEach((row: any) => {
+                    if (!row.batch_id) return;
+                    const list = batchMap.get(row.batch_id) || [];
+                    list.push(row);
+                    batchMap.set(row.batch_id, list);
+                });
+
+                results = results.map((p: any) => {
+                    const bid = p.financial_entries?.batch_id;
+                    const entries = bid ? batchMap.get(bid) : undefined;
+                    if (!entries || entries.length <= 1) return p;
+                    const rubricsSet = new Set<string>();
+                    const batchRubrics: string[] = [];
+                    entries.forEach((item: any) => {
+                        const lbl = getBatchItemRubricLabel(item);
+                        if (lbl && !rubricsSet.has(lbl.toUpperCase())) {
+                            rubricsSet.add(lbl.toUpperCase());
+                            batchRubrics.push(lbl);
+                        }
+                    });
+                    return {
+                        ...p,
+                        batch_entries: entries,
+                        batch_rubrics: batchRubrics,
+                        batch_total_value: getBatchTotalValue(p.financial_entries, entries)
+                    };
+                });
+            }
 
             if (filters.programId) {
                 results = results.filter((p: any) => 

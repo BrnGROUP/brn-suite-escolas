@@ -3,6 +3,7 @@ import { normalizeAuthNumber } from './entryDuplicateCheck';
 
 export interface SystemEntry {
   id: string;
+  batch_id?: string | null;
   bank_transaction_ref?: string | null;
   bank_account_id?: string | null;
   is_reconciled: boolean;
@@ -346,6 +347,37 @@ export const autoMatch = (
         review_reason: 'ambiguous',
         candidate_entry_ids: candidateList.map((c) => c.entry.id),
         match_reason: `Empate (${candidateList.length} candidatos)`,
+      };
+      continue;
+    }
+
+    // Check if an unreconciled rateio batch (same batch_id) sums to bt.value within ±maxDateDiffDays
+    const batchGroups = new Map<string, SystemEntry[]>();
+    for (const se of currentSystemEntries) {
+      if (!se.batch_id || se.is_reconciled || usedEntryIds.has(se.id) || isReversedStatus(se.status)) continue;
+      if (!typeMatches(bt, se)) continue;
+      if (getDateDiffDays(se.payment_date || se.date, bt.date) > maxDateDiffDays) continue;
+      const list = batchGroups.get(se.batch_id) || [];
+      list.push(se);
+      batchGroups.set(se.batch_id, list);
+    }
+
+    const matchingBatchEntries: SystemEntry[] = [];
+    for (const group of batchGroups.values()) {
+      if (group.length < 2) continue;
+      const groupSum = group.reduce((acc, se) => acc + Math.abs(Number(se.value) || 0), 0);
+      if (Math.abs(groupSum - bt.value) <= 0.01) {
+        matchingBatchEntries.push(...group);
+      }
+    }
+
+    if (matchingBatchEntries.length > 0) {
+      results[idx] = {
+        ...bt,
+        status: 'review',
+        review_reason: 'rateio_batch',
+        candidate_entry_ids: matchingBatchEntries.map((c) => c.id),
+        match_reason: `Rateio (${matchingBatchEntries.length} partes)`,
       };
       continue;
     }

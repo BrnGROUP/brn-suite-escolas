@@ -1,5 +1,6 @@
 import { formatCurrency, numberToWords, numberToWordsPure, getSchoolDayBefore, getQuoteDate, formatCNPJ, escapeHtml, escapeHtmlDeep } from './printUtils';
 import { getOrdemAuthorizationText, isChamadaPublicaEntry, CustomOrderAuthorizationRule } from './orderAuthorizationText';
+import { formatBatchRubricLabel, getBatchBaseDescription, getBatchTotalValue } from './batchRateioUtils';
 
 export interface OrderTemplateOptions {
     customRules?: CustomOrderAuthorizationRule[];
@@ -20,6 +21,7 @@ export interface DocumentProcess {
     category?: string;
     monthly_value?: number;
     is_chamada_publica?: boolean;
+    batch_entries?: any[];
 }
 
 const getForoByCity = (city: string = '') => {
@@ -78,7 +80,7 @@ export const extractDocumentData = (rawProcess: DocumentProcess) => {
         quotes = [{
             supplier_name: sup.name,
             supplier_cnpj: sup.cnpj,
-            total_value: Math.abs(entry.value || 0),
+            total_value: getBatchTotalValue(entry, process.batch_entries),
             is_winner: true,
             supplier_id: sup.id,
             suppliers: sup
@@ -100,11 +102,19 @@ export const extractDocumentData = (rawProcess: DocumentProcess) => {
                 : new Date()));
     const paymentDate = entry?.payment_date ? new Date(entry.payment_date + 'T12:00:00') : null;
 
+    const rubricDisplay = formatBatchRubricLabel(entry, process.batch_entries, contract);
+    const descriptionDisplay =
+        (Array.isArray(process.batch_entries) && process.batch_entries.length > 1
+            ? getBatchBaseDescription(process.batch_entries)
+            : entry?.description) || '';
+
     return {
         entry,
         contract,
         school,
         program,
+        rubricDisplay,
+        descriptionDisplay,
         quotes,
         winnerQuote,
         competitorQuotes,
@@ -326,8 +336,8 @@ export const getDocumentBaseCSS = (
 };
 
 export const generateAtaHTML = (process: DocumentProcess) => {
-    const { entry, contract, school, program, winnerQuote, allQuotes, invoiceDate, secretaryName } = extractDocumentData(process);
-    const rubricName = (entry as any)?.rubrics?.name || contract?.rubrics?.name || (entry as any)?.rubric;
+    const { entry, school, program, rubricDisplay, descriptionDisplay, winnerQuote, allQuotes, invoiceDate, secretaryName } = extractDocumentData(process);
+    const rubricName = rubricDisplay;
 
     const docDate = getSchoolDayBefore(invoiceDate, 2);
     const meetingTime = docDate.getDate() % 2 === 0 ? '15:30' : '09:00';
@@ -359,7 +369,7 @@ ${getDocumentBaseCSS(customStyles, false, '0')}
 
         <!-- Paragraph 1 -->
         <div class="text-justified" style="font-size: 13px; line-height: 1.65; margin-bottom: 30px;">
-            Às ${meetingTime} horas do dia <strong>${docDate.getDate()} DE ${docDate.toLocaleString('pt-BR', { month: 'long' }).toUpperCase()} DE ${docDate.getFullYear()}</strong>, foi realizada pesquisa de preços para <strong>${entry?.description?.toUpperCase()}</strong>, com recursos oriundos do programa <strong>${program?.name || 'PNAE/FNDE'}</strong>${rubricName ? ` - <strong>${rubricName}</strong>` : ''}, entre as empresas:
+            Às ${meetingTime} horas do dia <strong>${docDate.getDate()} DE ${docDate.toLocaleString('pt-BR', { month: 'long' }).toUpperCase()} DE ${docDate.getFullYear()}</strong>, foi realizada pesquisa de preços para <strong>${(descriptionDisplay || entry?.description || '').toUpperCase()}</strong>, com recursos oriundos do programa <strong>${program?.name || 'PNAE/FNDE'}</strong>${rubricName ? ` - <strong>${rubricName}</strong>` : ''}, entre as empresas:
         </div>
 
         <!-- Proponents Section -->
@@ -408,8 +418,8 @@ ${getDocumentBaseCSS(customStyles, false, '0')}
 
 
 export const generateConsolidacaoHTML = (process: DocumentProcess) => {
-    const { school, program, allQuotes, invoiceDate, entry, paymentDate, contract, directorName } = extractDocumentData(process);
-    const rubricName = (entry as any)?.rubrics?.name || contract?.rubrics?.name || (entry as any)?.rubric;
+    const { school, program, rubricDisplay, allQuotes, invoiceDate, entry, paymentDate, contract, directorName } = extractDocumentData(process);
+    const rubricName = rubricDisplay;
     const items = (process.items || process.accountability_items || []);
 
     const getExercicioDate = () => {
@@ -569,8 +579,8 @@ ${getDocumentBaseCSS(customStyles, true, '1.5cm')}
 };
 
 export const generateOrdemHTML = (process: DocumentProcess, options?: OrderTemplateOptions) => {
-    const { school, winner, invoiceDate, program, entry, contract, directorName } = extractDocumentData(process);
-    const rubricName = (entry as any)?.rubrics?.name || contract?.rubrics?.name || (entry as any)?.rubric;
+    const { school, winner, invoiceDate, program, rubricDisplay, entry, contract, directorName } = extractDocumentData(process);
+    const rubricName = rubricDisplay;
     
     const category = (process.category || contract?.category || entry?.category || '').toUpperCase().trim();
     const isService = !(
@@ -694,7 +704,7 @@ ${getDocumentBaseCSS(customStyles, false, '1.5cm 1cm 1.5cm 1cm')}
 };
 
 export const generateReciboHTML = (process: DocumentProcess) => {
-    const { entry, school, program, winner, supplier, invoiceDate, paymentDate } = extractDocumentData(process);
+    const { entry, school, program, rubricDisplay, winner, supplier, invoiceDate, paymentDate } = extractDocumentData(process);
 
     const dispInvoiceDate = invoiceDate ? invoiceDate.toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : '___/___/_____';
     const dispPaymentDate = paymentDate ? paymentDate.toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : '___/___/_____';
@@ -706,7 +716,7 @@ export const generateReciboHTML = (process: DocumentProcess) => {
 
     const totalValue = (winner?.total_value || 0) - (process.discount || 0);
 
-    const rubricName = (entry as any)?.rubrics?.name || process.contract?.rubrics?.name || (entry as any)?.rubric;
+    const rubricName = rubricDisplay;
     const programName = program?.name?.toUpperCase() || 'PNAE/FNDE';
     const programDisplay = rubricName ? `${programName} - ${rubricName.toUpperCase()}` : programName;
 
@@ -810,9 +820,8 @@ ${getDocumentBaseCSS(customStyles, false, '0')}
 };
 
 export const generateCotacaoHTML = (process: DocumentProcess, supplierIdx: number = 0) => {
-    const { school, allQuotes, invoiceDate, program, entry } = extractDocumentData(process);
-    const contract = process.contract;
-    const rubricName = (entry as any)?.rubrics?.name || contract?.rubrics?.name || (entry as any)?.rubric;
+    const { school, allQuotes, invoiceDate, program, rubricDisplay } = extractDocumentData(process);
+    const rubricName = rubricDisplay;
     const quote = allQuotes[supplierIdx];
 
     if (!quote) return '<h1>Erro: Cotação não encontrada</h1>';

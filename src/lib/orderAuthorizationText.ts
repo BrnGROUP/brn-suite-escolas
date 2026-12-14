@@ -1,4 +1,5 @@
 import { getSchoolDayBefore } from './printUtils';
+import { isMixedRubricBatch } from './batchRateioUtils';
 
 export type OrderCategoryKind =
     | 'CONTRACT_INTERNET'
@@ -357,18 +358,23 @@ const extractOrderContext = (
             contract?.programs?.name ||
             ''
     );
-    const rubricId = String(
-        entry?.rubric_id ||
-            (typeof rubric === 'object' ? rubric?.id : '') ||
-            contract?.rubric_id ||
-            ''
-    );
-    const rubricName = String(
-        (typeof rubric === 'object' ? rubric?.name : rubric) ||
-            (typeof entry?.rubric === 'string' ? entry.rubric : '') ||
-            contract?.rubrics?.name ||
-            ''
-    );
+    const mixedRubricBatch = isMixedRubricBatch(rawProcess?.batch_entries);
+    const rubricId = mixedRubricBatch
+        ? ''
+        : String(
+              entry?.rubric_id ||
+                  (typeof rubric === 'object' ? rubric?.id : '') ||
+                  contract?.rubric_id ||
+                  ''
+          );
+    const rubricName = mixedRubricBatch
+        ? ''
+        : String(
+              (typeof rubric === 'object' ? rubric?.name : rubric) ||
+                  (typeof entry?.rubric === 'string' ? entry.rubric : '') ||
+                  contract?.rubrics?.name ||
+                  ''
+          );
 
     const rawCategory = String(
         rawProcess?.category || entry?.category || contract?.category || ''

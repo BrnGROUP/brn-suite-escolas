@@ -19,20 +19,42 @@ const ManualMatchModal: React.FC<ManualMatchModalProps> = ({
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [showSplitConfirm, setShowSplitConfirm] = useState(false);
     const [filterByType, setFilterByType] = useState(true);
+    const [onlyRateios, setOnlyRateios] = useState(false);
 
-    // Map system entries to include display names of supplier, program, and rubric
+    // Map system entries to include display names and batch rateio metadata (total invoice value & sibling IDs)
     const mappedEntries = React.useMemo(() => {
-        return systemEntries.map(e => ({
-            ...e,
-            supplierName: suppliers.find(s => s.id === e.supplier_id)?.name || 'Geral/Outros',
-            programName: programs.find(p => p.id === e.program_id)?.name || 'Sem Programa',
-            rubricName: rubrics.find(r => r.id === e.rubric_id)?.name || 'Sem Rubrica'
-        }));
+        const batchStats = new Map<string, { total: number; count: number; ids: string[] }>();
+        systemEntries.forEach((e: any) => {
+            if (!e.batch_id) return;
+            const prev = batchStats.get(e.batch_id) || { total: 0, count: 0, ids: [] };
+            batchStats.set(e.batch_id, {
+                total: Number((prev.total + Math.abs(Number(e.value) || 0)).toFixed(2)),
+                count: prev.count + 1,
+                ids: [...prev.ids, e.id],
+            });
+        });
+
+        return systemEntries.map(e => {
+            const bStat = e.batch_id ? batchStats.get(e.batch_id) : undefined;
+            const isRateio = Boolean(bStat && bStat.count > 1);
+            return {
+                ...e,
+                supplierName: suppliers.find(s => s.id === e.supplier_id)?.name || 'Geral/Outros',
+                programName: programs.find(p => p.id === e.program_id)?.name || 'Sem Programa',
+                rubricName: rubrics.find(r => r.id === e.rubric_id)?.name || 'Sem Rubrica',
+                isRateio,
+                batchTotal: isRateio ? bStat!.total : Math.abs(Number(e.value) || 0),
+                batchCount: isRateio ? bStat!.count : 1,
+                batchIds: isRateio ? bStat!.ids : [e.id],
+            };
+        });
     }, [systemEntries, suppliers, programs, rubrics]);
 
     const filteredEntries = mappedEntries
         .filter(e => {
             if (e.is_reconciled) return false;
+
+            if (onlyRateios && !e.isRateio) return false;
 
             // Option to strictly match standard accounting types (C = Entrada, D = Saída)
             if (filterByType) {
@@ -44,37 +66,64 @@ const ManualMatchModal: React.FC<ManualMatchModalProps> = ({
             if (!manualSearch.trim()) return true;
 
             const searchLower = manualSearch.toLowerCase().trim();
+            const searchDigits = searchLower.replace(/\D/g, '');
 
-            // Match text fields
+            // Match text fields (including "rateio" keyword)
             const matchesText = 
                 e.description.toLowerCase().includes(searchLower) ||
                 e.supplierName.toLowerCase().includes(searchLower) ||
                 e.programName.toLowerCase().includes(searchLower) ||
+                e.rubricName.toLowerCase().includes(searchLower) ||
+                (e.isRateio && 'rateio'.includes(searchLower)) ||
                 (e.document_number && e.document_number.toLowerCase().includes(searchLower));
 
             if (matchesText) return true;
 
-            // Match numeric values in multiple BRL/standard formats
-            const valNum = Math.abs(Number(e.value)); // use absolute value for comparisons
-            const valStr = valNum.toString();
-            const valFixed = valNum.toFixed(2);
-            const valBrl = valNum.toLocaleString('pt-BR', { minimumFractionDigits: 2 });
-            const valBrlNoDec = valNum.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
-            const valCurrency = valNum.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).toLowerCase();
+            const matchesNumericAmount = (amount: number) => {
+                const valNum = Math.abs(Number(amount) || 0);
+                const valStr = valNum.toString();
+                const valFixed = valNum.toFixed(2);
+                const valBrl = valNum.toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+                const valBrlNoDec = valNum.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+                const valNoDots = valBrl.replace(/\./g, '');
+                const valCurrency = valNum.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).toLowerCase();
 
-            return (
-                valStr.includes(searchLower) ||
-                valFixed.includes(searchLower) ||
-                valBrl.includes(searchLower) ||
-                valBrlNoDec.includes(searchLower) ||
-                valCurrency.includes(searchLower)
-            );
+                if (
+                    valStr.includes(searchLower) ||
+                    valFixed.includes(searchLower) ||
+                    valBrl.includes(searchLower) ||
+                    valBrlNoDec.includes(searchLower) ||
+                    valNoDots.includes(searchLower) ||
+                    valCurrency.includes(searchLower)
+                ) {
+                    return true;
+                }
+                if (searchDigits) {
+                    const digits = valBrl.replace(/\D/g, '');
+                    const intDigits = String(Math.trunc(valNum));
+                    if (digits.includes(searchDigits) || intDigits.includes(searchDigits)) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+
+            // Match BOTH individual line value AND total invoice value (for rateios)
+            if (matchesNumericAmount(e.value)) return true;
+            if (e.isRateio && matchesNumericAmount(e.batchTotal)) return true;
+
+            return false;
         })
         .sort((a, b) => {
             const candidateIds = bt.candidate_entry_ids || [];
             const aIsCand = candidateIds.includes(a.id) ? 0 : 1;
             const bIsCand = candidateIds.includes(b.id) ? 0 : 1;
             if (aIsCand !== bIsCand) return aIsCand - bIsCand;
+
+            // Prioritize rateio batches whose total invoice value matches the bank transaction
+            const aBatchExact = a.isRateio && Math.abs(a.batchTotal - bt.value) <= 0.01 ? 0 : 1;
+            const bBatchExact = b.isRateio && Math.abs(b.batchTotal - bt.value) <= 0.01 ? 0 : 1;
+            if (aBatchExact !== bBatchExact) return aBatchExact - bBatchExact;
 
             const aValDiff = Math.abs(Math.abs(Number(a.value)) - bt.value);
             const bValDiff = Math.abs(Math.abs(Number(b.value)) - bt.value);
@@ -96,6 +145,20 @@ const ManualMatchModal: React.FC<ManualMatchModalProps> = ({
         setSelectedIds(prev =>
             prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]
         );
+    };
+
+    const selectWholeBatch = (batchIds: string[]) => {
+        const availableIds = batchIds.filter(id => {
+            const found = mappedEntries.find(e => e.id === id);
+            return found && !found.is_reconciled;
+        });
+        setSelectedIds(prev => {
+            const allSelected = availableIds.every(id => prev.includes(id));
+            if (allSelected) {
+                return prev.filter(id => !availableIds.includes(id));
+            }
+            return Array.from(new Set([...prev, ...availableIds]));
+        });
     };
 
     const handleConfirm = () => {
@@ -139,18 +202,31 @@ const ManualMatchModal: React.FC<ManualMatchModalProps> = ({
                 <div className="flex h-[480px]">
                     {/* Left Side: Search & List */}
                     <div className="flex-1 flex flex-col p-6 gap-4 border-r border-white/5 min-w-0">
-                        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+                        <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
                             <div className="relative flex-1">
                                 <span className="absolute left-4 top-1/2 -translate-y-1/2 material-symbols-outlined text-slate-500 text-sm">search</span>
                                 <input
                                     type="text"
                                     value={manualSearch}
                                     onChange={e => setManualSearch(e.target.value)}
-                                    placeholder="Buscar por descrição, fornecedor, programa ou valor..."
-                                    className="w-full bg-card-dark border border-white/10 rounded-2xl pl-10 pr-4 py-3 text-xs text-white outline-none focus:border-indigo-500 transition-all"
+                                    placeholder="Buscar por descrição, fornecedor, NF ou valor (parcial ou total da nota)..."
+                                    className="w-full bg-card-dark border border-white/10 rounded-2xl pl-10 pr-4 py-3 text-xs text-white outline-none focus:border-cyan-500 transition-all"
                                 />
                             </div>
-                            <label className="flex items-center gap-2 cursor-pointer px-4 py-2 bg-white/5 border border-white/10 rounded-2xl select-none hover:bg-white/10 transition-all shrink-0">
+                            <button
+                                type="button"
+                                onClick={() => setOnlyRateios(v => !v)}
+                                className={`flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-2xl border text-[10px] font-black uppercase tracking-wider transition-all shrink-0 ${
+                                    onlyRateios
+                                        ? 'bg-cyan-500 text-slate-950 border-cyan-500'
+                                        : 'bg-cyan-500/5 text-cyan-300 border-cyan-500/25 hover:bg-cyan-500/15'
+                                }`}
+                                title="Filtrar apenas lançamentos em rateio"
+                            >
+                                <span className="material-symbols-outlined text-[15px]">call_split</span>
+                                Rateios
+                            </button>
+                            <label className="flex items-center gap-2 cursor-pointer px-3.5 py-2.5 bg-white/5 border border-white/10 rounded-2xl select-none hover:bg-white/10 transition-all shrink-0">
                                 <input
                                     type="checkbox"
                                     checked={filterByType}
@@ -194,6 +270,19 @@ const ManualMatchModal: React.FC<ManualMatchModalProps> = ({
                                                     {isSuggestedCandidate && (
                                                         <span className="text-[8px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 shrink-0">
                                                             Candidato
+                                                        </span>
+                                                    )}
+                                                    {entry.isRateio && (
+                                                        <span
+                                                            onClick={(ev) => {
+                                                                ev.stopPropagation();
+                                                                selectWholeBatch(entry.batchIds);
+                                                            }}
+                                                            title={`Rateio (${entry.batchCount} partes) — Total da Nota: ${entry.batchTotal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}. Clique para selecionar todo o lote.`}
+                                                            className="inline-flex items-center gap-1 text-[8px] font-black uppercase px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 hover:bg-cyan-500/30 shrink-0"
+                                                        >
+                                                            <span className="material-symbols-outlined text-[11px]">call_split</span>
+                                                            Rateio ({entry.batchCount}) • Total {entry.batchTotal.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                                                         </span>
                                                     )}
                                                     {isReversed && (
