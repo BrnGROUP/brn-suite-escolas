@@ -87,4 +87,37 @@ describe('semesterClosureUtils — Cálculos e Validações de Fechamento Semest
         expect(validation.canExecuteClosure).toBe(false);
         expect(validation.blockingReasons.length).toBeGreaterThan(0);
     });
+
+    it('dispensa conciliação bancária para lançamentos do PNAE, mas mantém bloqueio se estiverem com status Pendente', () => {
+        const pnaeEntries = [
+            { id: 'pnae-in', program_id: 'prog-pnae', nature: 'Custeio', type: 'Entrada' as const, value: 4630.6, date: '2026-06-30', status: 'Pago', category: 'Repasse / Crédito', is_reconciled: false },
+            { id: 'pnae-paid', program_id: 'prog-pnae', nature: 'Custeio', type: 'Saída' as const, value: -1000, date: '2026-06-15', status: 'Pago', category: 'Compra de Produtos', is_reconciled: false },
+            { id: 'pnae-pend', program_id: 'prog-pnae', nature: 'Custeio', type: 'Saída' as const, value: -4748.44, date: '2026-06-20', status: 'Pendente', category: 'Compra de Produtos', is_reconciled: false },
+            { id: 'peh-ok', program_id: 'prog-peh', nature: 'Custeio', type: 'Entrada' as const, value: 5000, date: '2026-05-01', status: 'Conciliado', category: 'Repasse / Crédito', is_reconciled: true },
+        ];
+
+        const validation = computeClosureValidations({
+            semesterEntries: pnaeEntries,
+            allSchoolEntriesForBatches: pnaeEntries,
+            processes: [{ financial_entry_id: 'pnae-paid' }, { financial_entry_id: 'pnae-pend' }],
+            uploads: [1, 2, 3, 4, 5, 6].map((m) => ({ month: m, year: 2026, pdf_url: 'ok' })),
+            year: 2026,
+            semesterNumber: 1,
+            negativeLinesCount: 0,
+            hasLines: true,
+            nonReconcilableProgramIds: new Set(['prog-pnae']),
+        });
+
+        // PNAE não cobra conciliação bancária (apenas o 1 lançamento não-PNAE conta em Lançamentos Conciliados)
+        expect(validation.allReconciled).toBe(true);
+        expect(validation.totalEntries).toBe(1);
+        expect(validation.reconciledCount).toBe(1);
+        expect(validation.unreconciledItems).toHaveLength(0);
+
+        // Porém o PNAE com status Pendente continua exigindo resolução em Pendências!
+        expect(validation.pendingCount).toBe(1);
+        expect(validation.pendingItems[0]!.id).toBe('pnae-pend');
+        expect(validation.pendingItems[0]!.value).toBe(4748.44);
+        expect(validation.canExecuteClosure).toBe(false);
+    });
 });

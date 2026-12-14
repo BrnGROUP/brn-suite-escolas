@@ -17,6 +17,7 @@ import {
     printClosureDocument
 } from '../lib/closureDocuments';
 import ProgramDocumentsPanel from '../components/closure/ProgramDocumentsPanel';
+import AdminOverrideClosureModal from '../components/closure/AdminOverrideClosureModal';
 
 const currentYear = new Date().getFullYear();
 const currentSemester = new Date().getMonth() < 6 ? 1 : 2;
@@ -31,6 +32,7 @@ const SemesterClosure: React.FC<{ user: User }> = ({ user }) => {
     const [year, setYear] = useState(currentYear);
     const [semesterNumber, setSemesterNumber] = useState<1 | 2>(currentSemester as 1 | 2);
     const [openValidationDrawer, setOpenValidationDrawer] = useState<ActiveValidationDrawer>(null);
+    const [showAdminOverrideModal, setShowAdminOverrideModal] = useState(false);
 
     const {
         existingClosure,
@@ -279,29 +281,75 @@ const SemesterClosure: React.FC<{ user: User }> = ({ user }) => {
             {selectedSchoolId && !loadingClosure && !isCalculating && (
                 <>
                     {/* Status & Opening Balance Banners */}
-                    {isClosed && (
-                        <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-4 flex flex-wrap items-center gap-4">
-                            <span className="material-symbols-outlined text-emerald-400 text-2xl">verified</span>
-                            <div className="flex-1 min-w-[200px]">
-                                <p className="text-emerald-300 font-bold text-sm">Período {semesterLabel} Encerrado Oficialmente</p>
-                                <p className="text-xs text-slate-400">
-                                    Encerrado por {existingClosure?.users?.name || '—'} em{' '}
-                                    {existingClosure?.executed_at ? new Date(existingClosure.executed_at).toLocaleDateString('pt-BR') : '—'}
-                                </p>
+                    {isClosed && (() => {
+                        const snap = (existingClosure as any)?.summary_snapshot;
+                        const wasAdminOverride = Boolean(snap?.admin_override);
+                        const ignoredReasons: string[] = Array.isArray(snap?.ignored_blocking_reasons) ? snap.ignored_blocking_reasons : [];
+                        return (
+                        <div className={`rounded-2xl p-4 sm:p-5 border space-y-3 ${
+                            wasAdminOverride
+                                ? 'bg-amber-500/10 border-amber-500/40'
+                                : 'bg-emerald-500/10 border-emerald-500/30'
+                        }`}>
+                            <div className="flex flex-wrap items-center gap-4">
+                                <span className={`material-symbols-outlined text-2xl ${wasAdminOverride ? 'text-amber-400' : 'text-emerald-400'}`}>
+                                    {wasAdminOverride ? 'gpp_maybe' : 'verified'}
+                                </span>
+                                <div className="flex-1 min-w-[200px]">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <p className={`font-bold text-sm ${wasAdminOverride ? 'text-amber-200' : 'text-emerald-300'}`}>
+                                            {wasAdminOverride
+                                                ? `Período ${semesterLabel} Encerrado com Pendências (Exceção ADM)`
+                                                : `Período ${semesterLabel} Encerrado Oficialmente`}
+                                        </p>
+                                        {wasAdminOverride && (
+                                            <span className="px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[9px] font-black uppercase tracking-wider">
+                                                Atenção • Pendências Registradas
+                                            </span>
+                                        )}
+                                    </div>
+                                    <p className="text-xs text-slate-400 mt-0.5">
+                                        Encerrado por {existingClosure?.users?.name || snap?.override_by || '—'} em{' '}
+                                        {existingClosure?.executed_at ? new Date(existingClosure.executed_at).toLocaleDateString('pt-BR') : '—'}
+                                    </p>
+                                </div>
+                                {user.role === UserRole.ADMIN && (
+                                    <button
+                                        type="button"
+                                        onClick={reopenClosure}
+                                        disabled={isReopening}
+                                        className="px-4 py-2 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-bold uppercase rounded-xl transition-all flex items-center gap-2"
+                                    >
+                                        <span className="material-symbols-outlined text-sm">lock_open</span>
+                                        {isReopening ? 'Reabrindo...' : 'Reabrir Período'}
+                                    </button>
+                                )}
                             </div>
-                            {user.role === UserRole.ADMIN && (
-                                <button
-                                    type="button"
-                                    onClick={reopenClosure}
-                                    disabled={isReopening}
-                                    className="px-4 py-2 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-bold uppercase rounded-xl transition-all flex items-center gap-2"
-                                >
-                                    <span className="material-symbols-outlined text-sm">lock_open</span>
-                                    {isReopening ? 'Reabrindo...' : 'Reabrir Período'}
-                                </button>
+                            {wasAdminOverride && (
+                                <div className="p-3.5 rounded-xl bg-black/30 border border-rose-500/25 space-y-2 text-xs">
+                                    {snap?.override_reason && (
+                                        <p className="text-amber-100">
+                                            <strong className="text-amber-300 uppercase text-[10px] tracking-wider mr-1.5">Justificativa ADM:</strong>
+                                            {snap.override_reason}
+                                        </p>
+                                    )}
+                                    {ignoredReasons.length > 0 && (
+                                        <div>
+                                            <p className="text-[10px] font-black uppercase tracking-wider text-rose-300 mb-1">
+                                                Pendências existentes no momento do fechamento:
+                                            </p>
+                                            <ul className="list-disc list-inside text-rose-200/90 space-y-0.5">
+                                                {ignoredReasons.map((r, i) => (
+                                                    <li key={i}>{r}</li>
+                                                ))}
+                                            </ul>
+                                        </div>
+                                    )}
+                                </div>
                             )}
                         </div>
-                    )}
+                        );
+                    })()}
 
                     {isReopened && (
                         <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex items-center gap-3">
@@ -698,25 +746,59 @@ const SemesterClosure: React.FC<{ user: User }> = ({ user }) => {
                                         )}
                                     </div>
                                 </div>
-                                <button
-                                    type="button"
-                                    onClick={executeClosure}
-                                    disabled={isExecuting || !validationChecks.canExecuteClosure}
-                                    className={`px-7 py-3 rounded-xl text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 whitespace-nowrap transition-all shrink-0 ${
-                                        validationChecks.canExecuteClosure
-                                            ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/20'
-                                            : 'bg-white/5 text-slate-500 border border-white/10 cursor-not-allowed'
-                                    }`}
-                                >
-                                    {isExecuting ? (
-                                        <><span className="material-symbols-outlined animate-spin text-sm">sync</span> Executando...</>
-                                    ) : (
-                                        <><span className="material-symbols-outlined text-base">lock</span> Executar Encerramento</>
-                                    )}
-                                </button>
+                                {validationChecks.canExecuteClosure ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => executeClosure()}
+                                        disabled={isExecuting}
+                                        className="px-7 py-3 rounded-xl text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 whitespace-nowrap transition-all shrink-0 bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/20"
+                                    >
+                                        {isExecuting ? (
+                                            <><span className="material-symbols-outlined animate-spin text-sm">sync</span> Executando...</>
+                                        ) : (
+                                            <><span className="material-symbols-outlined text-base">lock</span> Executar Encerramento</>
+                                        )}
+                                    </button>
+                                ) : user.role === UserRole.ADMIN && activeLines.length > 0 ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowAdminOverrideModal(true)}
+                                        disabled={isExecuting}
+                                        className="px-6 py-3 rounded-xl text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 whitespace-nowrap transition-all shrink-0 bg-amber-500/20 hover:bg-rose-600 text-amber-200 hover:text-white border border-amber-500/40 hover:border-rose-500 shadow-lg shadow-rose-900/20"
+                                    >
+                                        <span className="material-symbols-outlined text-base">admin_panel_settings</span>
+                                        Encerrar com Pendências (ADM)
+                                    </button>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        disabled
+                                        className="px-7 py-3 rounded-xl text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 whitespace-nowrap transition-all shrink-0 bg-white/5 text-slate-500 border border-white/10 cursor-not-allowed"
+                                    >
+                                        <span className="material-symbols-outlined text-base">lock</span> Executar Encerramento
+                                    </button>
+                                )}
                             </div>
                         </div>
                     )}
+
+                    <AdminOverrideClosureModal
+                        isOpen={showAdminOverrideModal}
+                        onClose={() => setShowAdminOverrideModal(false)}
+                        schoolName={schoolName}
+                        semesterLabel={semesterLabel}
+                        nextSemesterLabel={nextSemesterLabel}
+                        dateStart={dateStart}
+                        dateEnd={dateEnd}
+                        totalToReprogram={summaryStats.totalToReprogram}
+                        negativeLinesCount={summaryStats.negativeLinesCount}
+                        blockingReasons={validationChecks.blockingReasons}
+                        isExecuting={isExecuting}
+                        onConfirm={async (reason) => {
+                            await executeClosure({ adminOverride: true, overrideReason: reason });
+                            setShowAdminOverrideModal(false);
+                        }}
+                    />
                 </>
             )}
 
@@ -730,20 +812,25 @@ const SemesterClosure: React.FC<{ user: User }> = ({ user }) => {
                         </h3>
                     </div>
                     <div className="divide-y divide-white/5">
-                        {closureHistory.map((h: any) => (
+                        {closureHistory.map((h: any) => {
+                            const hasOverride = h.status === 'Concluído' && Boolean(h.summary_snapshot?.admin_override);
+                            return (
                             <button
                                 key={h.id}
                                 type="button"
                                 onClick={() => handleOpenHistoryItem(h)}
+                                title={hasOverride && h.summary_snapshot?.override_reason ? `Exceção ADM: ${h.summary_snapshot.override_reason}` : undefined}
                                 className="w-full px-6 py-4 flex items-center justify-between gap-4 hover:bg-white/[0.03] transition-colors text-left"
                             >
                                 <div className="flex items-center gap-3 min-w-0">
                                     <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                                        h.status === 'Concluído'
-                                            ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]'
-                                            : h.status === 'Reaberto'
-                                                ? 'bg-amber-500'
-                                                : 'bg-slate-500'
+                                        hasOverride
+                                            ? 'bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.6)]'
+                                            : h.status === 'Concluído'
+                                                ? 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]'
+                                                : h.status === 'Reaberto'
+                                                    ? 'bg-amber-500'
+                                                    : 'bg-slate-500'
                                     }`} />
                                     <div className="min-w-0">
                                         <p className="text-sm font-bold text-white">{h.semester}</p>
@@ -751,15 +838,22 @@ const SemesterClosure: React.FC<{ user: User }> = ({ user }) => {
                                     </div>
                                 </div>
                                 <div className="text-right shrink-0">
-                                    <span className={`text-[10px] font-black uppercase px-2 py-1 rounded ${
-                                        h.status === 'Concluído'
-                                            ? 'bg-emerald-500/10 text-emerald-400'
-                                            : h.status === 'Reaberto'
-                                                ? 'bg-amber-500/10 text-amber-400'
-                                                : 'bg-slate-500/10 text-slate-400'
-                                    }`}>
-                                        {h.status}
-                                    </span>
+                                    <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                        {hasOverride && (
+                                            <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded bg-rose-500/15 border border-rose-500/35 text-rose-300">
+                                                Com Pendências (ADM)
+                                            </span>
+                                        )}
+                                        <span className={`text-[10px] font-black uppercase px-2 py-1 rounded ${
+                                            h.status === 'Concluído'
+                                                ? 'bg-emerald-500/10 text-emerald-400'
+                                                : h.status === 'Reaberto'
+                                                    ? 'bg-amber-500/10 text-amber-400'
+                                                    : 'bg-slate-500/10 text-slate-400'
+                                        }`}>
+                                            {h.status}
+                                        </span>
+                                    </div>
                                     {h.executed_at && (
                                         <p className="text-[9px] text-slate-500 mt-1">
                                             {new Date(h.executed_at).toLocaleDateString('pt-BR')} • {h.users?.name || '—'}
@@ -767,7 +861,8 @@ const SemesterClosure: React.FC<{ user: User }> = ({ user }) => {
                                     )}
                                 </div>
                             </button>
-                        ))}
+                            );
+                        })}
                     </div>
                 </div>
             )}

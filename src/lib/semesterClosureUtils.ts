@@ -362,6 +362,7 @@ export const computeClosureValidations = (params: {
     semesterNumber: 1 | 2;
     negativeLinesCount: number;
     hasLines: boolean;
+    nonReconcilableProgramIds?: Set<string>;
 }): ClosureValidationResult => {
     const {
         semesterEntries,
@@ -372,6 +373,7 @@ export const computeClosureValidations = (params: {
         semesterNumber,
         negativeLinesCount,
         hasLines,
+        nonReconcilableProgramIds,
     } = params;
 
     // Ignore reversed entries for operational checks
@@ -389,7 +391,13 @@ export const computeClosureValidations = (params: {
             program_id: e.program_id,
         }));
 
-    const unreconciledItems: ClosureValidationItem[] = activeEntries
+    // Programs without bank statements (e.g. PNAE) are not reconciled against OFX statements,
+    // though pending/unaccounted checks still apply normally to them.
+    const reconcilableEntries = activeEntries.filter(
+        (e) => !(e.program_id && nonReconcilableProgramIds?.has(e.program_id))
+    );
+
+    const unreconciledItems: ClosureValidationItem[] = reconcilableEntries
         .filter((e) => !e.is_reconciled)
         .map((e) => ({
             id: e.id,
@@ -401,8 +409,8 @@ export const computeClosureValidations = (params: {
             program_id: e.program_id,
         }));
 
-    const reconciledCount = activeEntries.length - unreconciledItems.length;
-    const allReconciled = activeEntries.length === 0 || unreconciledItems.length === 0;
+    const reconciledCount = reconcilableEntries.length - unreconciledItems.length;
+    const allReconciled = reconcilableEntries.length === 0 || unreconciledItems.length === 0;
 
     // Accountability check: exclude tariffs/taxes/returns/investments & unify rateios by batch_id
     const processedIds = new Set(processes.map((p) => p.financial_entry_id));
@@ -489,7 +497,7 @@ export const computeClosureValidations = (params: {
         allAccountable,
         allStatements,
         pendingCount: pendingItems.length,
-        totalEntries: activeEntries.length,
+        totalEntries: reconcilableEntries.length,
         reconciledCount,
         exitEntries: eligibleExits.length,
         unaccountedCount: unaccountedItems.length,

@@ -609,9 +609,15 @@ export const useDashboard = (user: User) => {
             }
         });
 
-        // Alert: Conciliation Divergence (only past dates > 7 days, ignoring pending & reversed)
+        // Alert: Conciliation Divergence (only past dates > 7 days, ignoring pending, reversed & PNAE which has no bank statements)
+        const pnaeProgramIds = new Set(
+            (auxData.programs || [])
+                .filter((p: any) => String(p.name || '').toUpperCase().includes('PNAE'))
+                .map((p: any) => p.id)
+        );
         const unreconciledOld = scopeEntries.filter((e: any) => {
             if (e.is_reconciled) return false;
+            if (e.program_id && pnaeProgramIds.has(e.program_id)) return false;
             if (e.status === TransactionStatus.PENDENTE) return false;
             if (String(e.status || '').toLowerCase().includes('estornado')) return false;
             const diffMs = today.getTime() - new Date(e.date).getTime();

@@ -284,6 +284,16 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
 
     const summaryStats = useMemo(() => summarizeClosureLines(activeLines), [activeLines]);
 
+    const pnaeProgramIds = useMemo(
+        () =>
+            new Set(
+                (auxData.programs || [])
+                    .filter((p: any) => String(p.name || '').toUpperCase().includes('PNAE'))
+                    .map((p: any) => p.id)
+            ),
+        [auxData.programs]
+    );
+
     const validationChecks = useMemo(() => {
         if (!calcBundle) {
             return {
@@ -313,25 +323,60 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
             semesterNumber,
             negativeLinesCount: summaryStats.negativeLinesCount,
             hasLines: activeLines.length > 0,
+            nonReconcilableProgramIds: pnaeProgramIds,
         });
-    }, [calcBundle, year, semesterNumber, summaryStats.negativeLinesCount, activeLines.length]);
+    }, [calcBundle, year, semesterNumber, summaryStats.negativeLinesCount, activeLines.length, pnaeProgramIds]);
 
-    // Execute closure (strictly blocked until critical validations pass)
+    // Execute closure (strictly blocked for non-admins; ADM may force-close with mandatory justification & audit log)
     const executeClosureMutation = useMutation({
-        mutationFn: async () => {
+        mutationFn: async (options?: { adminOverride?: boolean; overrideReason?: string }) => {
             if (!schoolId) throw new Error('Escola não selecionada');
-            if (!validationChecks.canExecuteClosure) {
-                throw new Error(
-                    `Não é possível encerrar o semestre com pendências críticas:\n• ${validationChecks.blockingReasons.join('\n• ')}`
-                );
+            if (activeLines.length === 0) {
+                throw new Error('Nenhum saldo ou movimentação encontrada para o período.');
             }
 
-            const confirmed = await confirm({
-                title: 'Executar Fechamento Semestral',
-                message: `Confirma o encerramento oficial do semestre ${semesterLabel} para esta escola?\n\nIsso irá:\n• Travar todos os lançamentos do período (${dateStart} a ${dateEnd})\n• Reprogramar ${summaryStats.totalToReprogram.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} para ${nextSemesterLabel}\n\nEsta ação poderá ser revertida apenas por um Administrador.`,
-                isDestructive: true
-            });
-            if (!confirmed) throw new Error('CANCELLED');
+            const isAdminOverride = Boolean(options?.adminOverride) && !validationChecks.canExecuteClosure;
+            const trimmedReason = String(options?.overrideReason || '').trim();
+
+            if (!validationChecks.canExecuteClosure) {
+                if (!isAdminOverride || user.role !== UserRole.ADMIN) {
+                    throw new Error(
+                        `Não é possível encerrar o semestre com pendências críticas:\n• ${validationChecks.blockingReasons.join('\n• ')}`
+                    );
+                }
+                if (trimmedReason.length < 10) {
+                    throw new Error('Informe uma justificativa de pelo menos 10 caracteres para o encerramento excepcional.');
+                }
+            }
+
+            if (!isAdminOverride) {
+                const confirmed = await confirm({
+                    title: 'Executar Fechamento Semestral',
+                    message: `Confirma o encerramento oficial do semestre ${semesterLabel} para esta escola?\n\nIsso irá:\n• Travar todos os lançamentos do período (${dateStart} a ${dateEnd})\n• Reprogramar ${summaryStats.totalToReprogram.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} para ${nextSemesterLabel}\n\nEsta ação poderá ser revertida apenas por um Administrador.`,
+                    isDestructive: true
+                });
+                if (!confirmed) throw new Error('CANCELLED');
+            }
+
+            const snapshotPayload = {
+                ...((existingClosure as any)?.summary_snapshot || {}),
+                stats: summaryStats,
+                validation: {
+                    totalEntries: validationChecks.totalEntries,
+                    reconciledCount: validationChecks.reconciledCount,
+                    exitEntries: validationChecks.exitEntries,
+                    unaccountedCount: validationChecks.unaccountedCount,
+                    pendingCount: validationChecks.pendingCount,
+                    missingMonths: validationChecks.missingMonths,
+                    negativeLinesCount: summaryStats.negativeLinesCount,
+                },
+                openingBalanceSource,
+                admin_override: isAdminOverride,
+                override_reason: isAdminOverride ? trimmedReason : null,
+                override_by: isAdminOverride ? user.name : null,
+                override_at: isAdminOverride ? new Date().toISOString() : null,
+                ignored_blocking_reasons: isAdminOverride ? [...validationChecks.blockingReasons] : [],
+            };
 
             // 1. Create or update closure record
             let closure: any;
@@ -342,19 +387,7 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
                         status: 'Concluído',
                         executed_by: user.id,
                         executed_at: new Date().toISOString(),
-                        summary_snapshot: {
-                            ...((existingClosure as any)?.summary_snapshot || {}),
-                            stats: summaryStats,
-                            validation: {
-                                totalEntries: validationChecks.totalEntries,
-                                reconciledCount: validationChecks.reconciledCount,
-                                exitEntries: validationChecks.exitEntries,
-                                unaccountedCount: validationChecks.unaccountedCount,
-                                pendingCount: validationChecks.pendingCount,
-                                missingMonths: validationChecks.missingMonths,
-                            },
-                            openingBalanceSource,
-                        },
+                        summary_snapshot: snapshotPayload,
                         updated_at: new Date().toISOString()
                     })
                     .eq('id', existingClosure.id)
@@ -379,18 +412,7 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
                         status: 'Concluído',
                         executed_by: user.id,
                         executed_at: new Date().toISOString(),
-                        summary_snapshot: {
-                            stats: summaryStats,
-                            validation: {
-                                totalEntries: validationChecks.totalEntries,
-                                reconciledCount: validationChecks.reconciledCount,
-                                exitEntries: validationChecks.exitEntries,
-                                unaccountedCount: validationChecks.unaccountedCount,
-                                pendingCount: validationChecks.pendingCount,
-                                missingMonths: validationChecks.missingMonths,
-                            },
-                            openingBalanceSource,
-                        }
+                        summary_snapshot: snapshotPayload,
                     })
                     .select()
                     .single();
@@ -452,10 +474,27 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
                 if (reprogErr) throw reprogErr;
             }
 
-            return closure;
+            if (isAdminOverride) {
+                try {
+                    const schoolLabel = auxData.schools.find((s: any) => s.id === schoolId)?.name || schoolId;
+                    await supabase.from('audit_logs').insert({
+                        user_name: user.name,
+                        action: 'ADMIN_OVERRIDE_CLOSURE',
+                        details: `ADMIN OVERRIDE: Fechamento ${semesterLabel} (${schoolLabel}) encerrado com pendências. Justificativa: "${trimmedReason}". Pendências ignoradas: ${validationChecks.blockingReasons.join('; ')}`,
+                    });
+                } catch (logErr) {
+                    console.error('Failed to record admin override audit log:', logErr);
+                }
+            }
+
+            return { closure, isAdminOverride };
         },
-        onSuccess: () => {
-            addToast('Fechamento semestral executado com sucesso!', 'success');
+        onSuccess: (result: any) => {
+            if (result?.isAdminOverride) {
+                addToast('Semestre encerrado com pendências (Exceção ADM registrada em auditoria).', 'warning');
+            } else {
+                addToast('Fechamento semestral executado com sucesso!', 'success');
+            }
             queryClient.invalidateQueries({ queryKey: ['semester_closure'] });
             queryClient.invalidateQueries({ queryKey: ['closure_history'] });
             queryClient.invalidateQueries({ queryKey: ['closure_calc'] });
@@ -555,7 +594,8 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
         isSavingDocExtras: saveProgramDocExtrasMutation.isPending,
 
         // Actions
-        executeClosure: () => executeClosureMutation.mutate(),
+        executeClosure: (options?: { adminOverride?: boolean; overrideReason?: string }) =>
+            executeClosureMutation.mutateAsync(options),
         reopenClosure: () => reopenClosureMutation.mutate(),
         saveProgramDocExtras: (programId: string, extras: ProgramClosureDocExtras) =>
             saveProgramDocExtrasMutation.mutateAsync({ programId, extras }),
