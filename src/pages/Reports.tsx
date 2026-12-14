@@ -5,6 +5,7 @@ import {
   filterOperationalSchools,
   filterSchoolsByStatus,
   getSchoolStatus,
+  isSchoolOperational,
   SCHOOL_STATUS_FILTER_OPTIONS,
   SchoolStatusFilter
 } from '../lib/schoolStatus';
@@ -683,7 +684,7 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
         editingId={editingEntryId}
         editingBatchId={null}
         auxData={auxData}
-        accessibleSchools={operationalSchools}
+        accessibleSchools={filterableSchools.filter((s: any) => isSchoolOperational(s))}
         onSave={() => refresh()}
       />
       <AccountabilityProcessModal

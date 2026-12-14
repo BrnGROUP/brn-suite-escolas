@@ -374,12 +374,16 @@ ${getDocumentBaseCSS(customStyles, false, '0')}
 
         <!-- Proponents Section -->
         <div style="display: flex; flex-direction: column; gap: 22px; margin-bottom: 32px; font-size: 13px; line-height: 1.55;">
-            ${allQuotes.map((q: any, i: number) => `
+            ${allQuotes.map((q: any, i: number) => {
+                const discount = q.is_winner ? Math.max(0, Number(process.discount || 0)) : 0;
+                const finalValue = Math.max(0, Number(q.total_value || 0) - discount);
+                return `
             <div>
                 <div style="margin: 0 0 2px 0;"><strong>${i + 1} -</strong> ${q.supplier_name?.toUpperCase()}</div>
                 <div style="padding-left: 6px; margin: 0 0 2px 0;"><strong>CNPJ:</strong> &nbsp;${formatCNPJ(q.supplier_cnpj)}</div>
-                <div style="margin: 0;"><strong>VALOR:</strong> &nbsp;<strong>${formatCurrency(q.total_value)}</strong> &nbsp;(${numberToWords(q.total_value)})</div>
-            </div>`).join('')}
+                <div style="margin: 0;"><strong>VALOR:</strong> &nbsp;<strong>${formatCurrency(finalValue)}</strong> &nbsp;(${numberToWords(finalValue)})</div>
+            </div>`;
+            }).join('')}
         </div>
 
         <!-- Paragraph 2 -->
@@ -548,20 +552,35 @@ ${getDocumentBaseCSS(customStyles, true, '1.5cm')}
 
         <div style="break-inside: avoid; page-break-inside: avoid;">
             <div class="bloco-title uppercase">BLOCO IV - APURAÇÃO DAS PROPOSTAS</div>
-            <table>
+            ${(() => {
+                const discount = Math.max(0, Number(process.discount || 0));
+                const grossWinner = Number(allQuotes[0]?.total_value || 0);
+                const discountPct = grossWinner > 0 ? (discount / grossWinner) * 100 : 0;
+                const discountPctStr = `${discountPct.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+                const discountRowHtml = discount > 0.0001
+                    ? `<tr class="font-bold" style="color: #dc2626;">
+                    <td style="color: #dc2626;">DESCONTO</td>
+                    <td class="text-right" style="color: #dc2626;">- ${formatCurrency(discount)} (${discountPctStr})</td>
+                    <td class="text-right">${allQuotes[1] ? '—' : ''}</td>
+                    <td class="text-right">${allQuotes[2] ? '—' : ''}</td>
+                </tr>`
+                    : '';
+                return `<table>
                 <tr class="font-bold bg-gray">
                     <td>VALOR TOTAL DAS PROPOSTAS</td>
-                    <td class="text-right">${formatCurrency(allQuotes[0]?.total_value || 0)}</td>
+                    <td class="text-right">${formatCurrency(grossWinner)}</td>
                     <td class="text-right">${formatCurrency(allQuotes[1]?.total_value || 0)}</td>
                     <td class="text-right">${formatCurrency(allQuotes[2]?.total_value || 0)}</td>
                 </tr>
+                ${discountRowHtml}
                 <tr class="font-bold">
                     <td>VALOR TOTAL COM DESCONTO</td>
-                    <td class="text-right text-blue-700">${formatCurrency(allQuotes[0]?.total_value - (process.discount || 0))}</td>
+                    <td class="text-right text-blue-700">${formatCurrency(Math.max(0, grossWinner - discount))}</td>
                     <td class="text-right">${allQuotes[1] ? formatCurrency(allQuotes[1]?.total_value) : ''}</td>
                     <td class="text-right">${allQuotes[2] ? formatCurrency(allQuotes[2]?.total_value) : ''}</td>
                 </tr>
-            </table>
+            </table>`;
+            })()}
 
             <div class="grid grid-cols-2 gap-8 mt-8">
                 <div class="text-center font-bold">
@@ -674,10 +693,22 @@ ${getDocumentBaseCSS(customStyles, false, '1.5cm 1cm 1.5cm 1cm')}
                 `).join('')}
             </tbody>
             <tfoot>
+                ${(() => {
+                    const discount = Math.max(0, Number(process.discount || 0));
+                    const grossTotal = Number(winner?.total_value || 0);
+                    const netTotal = Math.max(0, grossTotal - discount);
+                    const discountRow = discount > 0.0001
+                        ? `<tr class="font-bold" style="color: #dc2626;">
+                    <td colspan="5" class="text-right uppercase" style="color: #dc2626;">DESCONTO</td>
+                    <td class="text-right" style="color: #dc2626;">- ${formatCurrency(discount)}</td>
+                </tr>`
+                        : '';
+                    return `${discountRow}
                 <tr>
                     <td colspan="5" class="text-right font-bold bg-gray uppercase">TOTAL</td>
-                    <td class="text-right font-bold">${formatCurrency((winner?.total_value || 0) - (process.discount || 0))}</td>
-                </tr>
+                    <td class="text-right font-bold">${formatCurrency(netTotal)}</td>
+                </tr>`;
+                })()}
             </tfoot>
         </table>
         <div style="break-inside: avoid; page-break-inside: avoid;">
@@ -921,10 +952,23 @@ ${getDocumentBaseCSS(customStyles, false, '1.5cm 1cm 1.5cm 1cm')}
     }).join('')}
             </tbody>
             <tfoot>
+                ${(() => {
+                    const isWinnerQuote = Boolean(quote.is_winner);
+                    const discount = isWinnerQuote ? Math.max(0, Number(process.discount || 0)) : 0;
+                    const grossQuoteTotal = Number(quote.total_value || 0);
+                    const finalQuoteTotal = Math.max(0, grossQuoteTotal - discount);
+                    const discountRow = discount > 0.0001
+                        ? `<tr class="font-bold" style="color: #dc2626;">
+                    <td colspan="5" class="text-center uppercase" style="color: #dc2626;">DESCONTO</td>
+                    <td class="text-right" style="color: #dc2626;">- ${formatCurrency(discount)}</td>
+                </tr>`
+                        : '';
+                    return `${discountRow}
                 <tr class="bg-gray font-bold">
                     <td colspan="5" class="text-center uppercase">VALOR TOTAL</td>
-                    <td class="text-right">${formatCurrency(quote.total_value)}</td>
-                </tr>
+                    <td class="text-right">${formatCurrency(finalQuoteTotal)}</td>
+                </tr>`;
+                })()}
             </tfoot>
         </table>
         <div style="break-inside: avoid; page-break-inside: avoid;">

@@ -5,9 +5,9 @@ import { generateRelatorioGerencialHTML, generateLivroTomboHTML, generateLivroTo
 import { TransactionStatus, User, UserRole } from '../types';
 import { usePermissions, useAccessibleSchools } from '../hooks/usePermissions';
 import {
-    filterOperationalSchools,
     filterSchoolsByStatus,
     getIncludedSchoolIds,
+    isSchoolOperational,
     SchoolStatusFilter
 } from '../lib/schoolStatus';
 import StatsCards from '../components/financial/StatsCards';
@@ -72,13 +72,14 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
     // Permissions and accessibility
     const entryPerm = usePermissions(user, 'entries');
     const accessibleSchools = useAccessibleSchools(user, schools);
-    const operationalSchools = useMemo(
-        () => filterOperationalSchools(accessibleSchools),
-        [accessibleSchools]
-    );
     const filterableSchools = useMemo(
         () => filterSchoolsByStatus(accessibleSchools, filters.schoolStatus),
         [accessibleSchools, filters.schoolStatus]
+    );
+    // Schools selectable in creation modals: obey current schoolStatus filter (default: Apenas Ativas) and never allow Inativas
+    const modalSchools = useMemo(
+        () => filterableSchools.filter((s) => isSchoolOperational(s)),
+        [filterableSchools]
     );
 
     const { addToast } = useToast();
@@ -464,7 +465,7 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                 editingId={editingId}
                 editingBatchId={editingBatchId}
                 auxData={auxData}
-                accessibleSchools={operationalSchools}
+                accessibleSchools={modalSchools}
                 onSave={() => refresh()}
             />
 
@@ -473,7 +474,7 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                 onClose={() => setShowReprogrammedModal(false)}
                 reprogrammedBalances={reprogrammedBalances}
                 fetchReprogrammedBalances={fetchReprogrammedBalances}
-                accessibleSchools={operationalSchools}
+                accessibleSchools={modalSchools}
                 programs={programs}
                 rubrics={rubrics}
                 periods={periods}

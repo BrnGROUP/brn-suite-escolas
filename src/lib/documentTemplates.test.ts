@@ -401,4 +401,66 @@ describe('documentTemplates', () => {
         expect(ordemHtml).toContain('Item Extra 30');
         expect(cotacaoHtml).toContain('Item Extra 30');
     });
+
+    it('exibe desconto em vermelho na Ordem de Compra, Consolidação (valor e %) e Cotação do vencedor quando houver desconto', () => {
+        const discountedProcess = {
+            ...mockProcess,
+            discount: 0.39,
+            quotes: [
+                {
+                    supplier_name: 'COOPMATA',
+                    supplier_cnpj: '11.111.111/0001-11',
+                    total_value: 1611.5,
+                    is_winner: true,
+                    accountability_quote_items: [],
+                },
+                {
+                    supplier_name: 'COOPSABORES',
+                    supplier_cnpj: '22.222.222/0001-22',
+                    total_value: 1654.97,
+                    is_winner: false,
+                    accountability_quote_items: [],
+                },
+            ],
+        };
+
+        // 1. Ordem de Compra: linha DESCONTO em vermelho acima do TOTAL
+        const ordemHtml = generateOrdemHTML(discountedProcess);
+        expect(ordemHtml).toContain('color: #dc2626;');
+        expect(ordemHtml).toContain('DESCONTO');
+        expect(ordemHtml).toContain('0,39');
+        expect(ordemHtml).toContain('1.611,11');
+        expect(ordemHtml.indexOf('>DESCONTO<')).toBeLessThan(ordemHtml.lastIndexOf('>TOTAL<'));
+
+        // 2. Consolidação (Bloco IV): valor normal e em porcentagem na cor vermelha
+        const consolidacaoHtml = generateConsolidacaoHTML(discountedProcess);
+        expect(consolidacaoHtml).toContain('color: #dc2626;');
+        expect(consolidacaoHtml).toContain('0,39');
+        expect(consolidacaoHtml).toContain('(0,02%)');
+        expect(consolidacaoHtml).toContain('1.611,11');
+
+        // 3. Cotação do vencedor: linha DESCONTO em vermelho acima de VALOR TOTAL (com valor líquido)
+        const winnerCotacaoHtml = generateCotacaoHTML(discountedProcess, 0);
+        expect(winnerCotacaoHtml).toContain('color: #dc2626;');
+        expect(winnerCotacaoHtml).toContain('DESCONTO');
+        expect(winnerCotacaoHtml).toContain('0,39');
+        expect(winnerCotacaoHtml).toContain('1.611,11');
+        expect(winnerCotacaoHtml.indexOf('DESCONTO')).toBeLessThan(winnerCotacaoHtml.lastIndexOf('VALOR TOTAL'));
+
+        // 4. Cotação de concorrente não recebe desconto do vencedor
+        const competitorCotacaoHtml = generateCotacaoHTML(discountedProcess, 1);
+        expect(competitorCotacaoHtml).not.toContain('color: #dc2626;');
+        expect(competitorCotacaoHtml).toContain('1.654,97');
+
+        // 5. Ata: valor final do vencedor já considera o desconto (numérico e por extenso), concorrente mantém valor integral
+        const ataHtml = generateAtaHTML(discountedProcess);
+        expect(ataHtml).toContain('1.611,11');
+        expect(ataHtml).toContain('mil seiscentos e onze reais e onze centavos');
+        expect(ataHtml).not.toContain('1.611,50');
+        expect(ataHtml).toContain('1.654,97');
+
+        // 6. Processo sem desconto não exibe linha vermelha
+        const noDiscountOrdem = generateOrdemHTML({ ...discountedProcess, discount: 0 });
+        expect(noDiscountOrdem).not.toContain('color: #dc2626;');
+    });
 });

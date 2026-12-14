@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { TransactionStatus, User, UserRole } from '../../types';
 import { ENTRY_CATEGORIES, EXIT_CATEGORIES } from '../../lib/constants';
+import { getSchoolStatus } from '../../lib/schoolStatus';
 import CurrencyInput from '../common/CurrencyInput';
 import { ExistingEntrySnapshot } from '../../lib/entryDuplicateCheck';
 
@@ -138,7 +139,11 @@ export const EntryFormFields: React.FC<EntryFormFieldsProps> = ({
     }, [selectedProgramId, filteredPrograms]);
 
     const schoolOptions = React.useMemo(() => 
-        filteredSchools.map(s => <option key={s.id} value={s.id}>{s.name}</option>), 
+        filteredSchools.map(s => {
+            const st = getSchoolStatus(s);
+            const suffix = st === 'isolada' ? ' [Isolada]' : st === 'inativa' ? ' [Inativa]' : '';
+            return <option key={s.id} value={s.id}>{String(s.name || '').trim()}{suffix}</option>;
+        }), 
         [filteredSchools]
     );
 

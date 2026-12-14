@@ -4,6 +4,7 @@ import { TransactionStatus, TransactionNature, User, UserRole } from '../types';
 import { useToast } from '../context/ToastContext';
 import { useFileUpload } from './useFileUpload';
 import { ENTRY_CATEGORIES, EXIT_CATEGORIES } from '../lib/constants';
+import { isSchoolOperational } from '../lib/schoolStatus';
 import { updateContractStatusFromEntries } from '../lib/contractStatusHelper';
 import {
     DuplicateCheckResult,
@@ -847,15 +848,26 @@ export const useEntryForm = ({
         }
     }, [selectedBankAccountId, date, paymentDate, fetchLinkedStatement, isOpen]);
 
-    // Filters logic
+    // Filters logic (exclude inactive schools for new entries, while preserving the current school when editing)
     const filteredSchools = React.useMemo(() => {
-        if (!schoolSearch) return accessibleSchools;
+        const baseList = accessibleSchools.filter(
+            (school) => isSchoolOperational(school) || school.id === selectedSchoolId
+        );
+        const listWithSelected =
+            selectedSchoolId && !baseList.some((s) => s.id === selectedSchoolId)
+                ? [
+                      ...baseList,
+                      ...((auxData?.schools || []).filter((s: any) => s.id === selectedSchoolId)),
+                  ]
+                : baseList;
+
+        if (!schoolSearch) return listWithSelected;
         const s = schoolSearch.toLowerCase().trim();
-        return accessibleSchools.filter(school => 
-            school.id === selectedSchoolId || 
+        return listWithSelected.filter((school) =>
+            school.id === selectedSchoolId ||
             school.name.toLowerCase().includes(s)
         );
-    }, [accessibleSchools, schoolSearch, selectedSchoolId]);
+    }, [accessibleSchools, auxData?.schools, schoolSearch, selectedSchoolId]);
 
     const filteredPrograms = React.useMemo(() => {
         if (!programSearch) return programs;
