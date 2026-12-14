@@ -36,6 +36,7 @@ const ACCOUNTABILITY_DOC_CATEGORIES = [
   'Nota Fiscal',
   'Recibo / Quitação',
   'Comprovante de Pagamento',
+  'Justificativa / Complementar',
   'Outros'
 ];
 
@@ -510,7 +511,11 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                       onChange={async (e) => {
                         const file = e.target.files?.[0];
                         if (!file) return;
-                        await handleUploadAttachment(file, cat);
+                        try {
+                          await handleUploadAttachment(file, cat);
+                        } finally {
+                          e.target.value = '';
+                        }
                       }} />
                   </label>
                 ))}

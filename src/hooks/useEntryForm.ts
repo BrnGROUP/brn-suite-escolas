@@ -495,6 +495,8 @@ export const useEntryForm = ({
             addToast('Upload concluído com sucesso!', 'success');
         } catch (error: any) {
             console.error('Upload error details:', error);
+        } finally {
+            e.target.value = '';
         }
     };
 

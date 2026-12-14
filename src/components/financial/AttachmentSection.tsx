@@ -96,6 +96,9 @@ export const AttachmentSection: React.FC<AttachmentSectionProps> = ({
                                 cats.push({ label: 'Extrato Bancário', icon: 'account_balance' });
                             }
 
+                            // Documentos complementares (Justificativas, Ofícios, Outros) — sempre disponível e compartilhado com a Prestação de Contas
+                            cats.push({ label: 'Justificativa / Outros', icon: 'note_add' });
+
                             return cats.map(c => (
                                 <label 
                                     key={c.label} 
