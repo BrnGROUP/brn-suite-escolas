@@ -21,6 +21,9 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
     stats,
     flowData,
     pieData,
+    pieByProgram,
+    programSummary,
+    availableYears,
     alerts,
     filters, setFilters,
     showBroadcast, setShowBroadcast,
@@ -38,76 +41,144 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
   );
   const [showFilters, setShowFilters] = useState(false);
 
+  const extraAdvancedCount = useMemo(() => {
+    let count = 0;
+    if (filters.schoolStatus !== 'ativa') count += 1;
+    if (filters.rubric) count += 1;
+    if (filters.nature) count += 1;
+    if (filters.supplier) count += 1;
+    return count;
+  }, [filters]);
+
+  const scrollToAlerts = () => {
+    const el = document.getElementById('dashboard-alerts');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   return (
     <div className="flex flex-col gap-6 w-full">
       {/* Filters Summary & Actions */}
-      <div className="flex flex-col gap-4">
-        <div className="flex items-center justify-between gap-4 bg-card-dark/50 p-3 rounded-xl border border-border-dark overflow-x-auto">
-          <div className="flex items-center gap-2">
-            <Button
-              variant={showFilters ? 'primary' : 'secondary'}
-              size="sm"
-              onClick={() => setShowFilters(!showFilters)}
-              icon={showFilters ? 'close' : 'filter_list'}
-            >
-              {showFilters ? 'Fechar Filtros' : 'Filtros Avançados'}
-            </Button>
-
-            {!showFilters && (
-              <div className="hidden sm:flex items-center gap-2 overflow-x-auto scrollbar-hide">
-                {filters.schoolStatus !== 'ativa' && (
-                  <span className="px-2 py-1 rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/30 text-[10px] font-bold whitespace-nowrap">
-                    {SCHOOL_STATUS_FILTER_OPTIONS.find(o => o.value === filters.schoolStatus)?.label}
-                  </span>
-                )}
-                {filters.schoolId && filters.schoolId !== (user.schoolId || '') && (
-                  <span className="px-2 py-1 rounded-lg bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 text-[10px] font-bold whitespace-nowrap">
-                    {availableOptions.schools.find(s => s.id === filters.schoolId)?.name?.substring(0, 15)}...
-                  </span>
-                )}
-                {filters.program && (
-                  <span className="px-2 py-1 rounded-lg bg-blue-500/20 text-blue-400 border border-blue-500/30 text-[10px] font-bold whitespace-nowrap">
-                    {availableOptions.programs.find(p => p.id === filters.program)?.name}
-                  </span>
-                )}
-              </div>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 bg-[#111a22] p-3 rounded-2xl border border-white/10">
+          {/* Inline Quick Filters (School, Program, Period) */}
+          <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+            {!user.schoolId && (
+              <select
+                id="dash_quick_school"
+                title="Filtrar por Escola"
+                aria-label="Filtrar por Escola"
+                value={filters.schoolId}
+                onChange={(e) => setFilters(prev => ({ ...prev, schoolId: e.target.value }))}
+                className="h-9 bg-[#1c2936] text-white text-xs px-3 rounded-xl border border-white/10 outline-none focus:border-primary max-w-[230px] min-w-[160px] flex-1 sm:flex-none"
+              >
+                <option value="">
+                  Todas as Escolas ({SCHOOL_STATUS_FILTER_OPTIONS.find(o => o.value === filters.schoolStatus)?.label})
+                </option>
+                {selectableSchools.map(s => {
+                  const st = getSchoolStatus(s);
+                  const suffix = st === 'isolada' ? ' [Isolada]' : st === 'inativa' ? ' [Inativa]' : '';
+                  return (
+                    <option key={s.id} value={s.id}>{s.name}{suffix}</option>
+                  );
+                })}
+              </select>
             )}
+
+            <select
+              id="dash_quick_program"
+              title="Filtrar por Programa"
+              aria-label="Filtrar por Programa"
+              value={filters.program}
+              onChange={(e) => setFilters(prev => ({ ...prev, program: e.target.value, rubric: '' }))}
+              className="h-9 bg-[#1c2936] text-white text-xs px-3 rounded-xl border border-white/10 outline-none focus:border-primary max-w-[200px] min-w-[140px]"
+            >
+              <option value="">Todos os Programas</option>
+              {availableOptions.programs.map(p => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+
+            <select
+              id="dash_quick_period"
+              title="Filtrar por Período"
+              aria-label="Filtrar por Período"
+              value={filters.period}
+              onChange={(e) => setFilters(prev => ({ ...prev, period: e.target.value }))}
+              className="h-9 bg-[#1c2936] text-white text-xs px-3 rounded-xl border border-white/10 outline-none focus:border-primary min-w-[135px]"
+            >
+              <option value="">Todo o Período</option>
+              <option value="last_12m">Últimos 12 meses</option>
+              {availableYears.map(y => (
+                <option key={y} value={`year:${y}`}>Ano {y}</option>
+              ))}
+              {(availableOptions.periods || []).map((p: any, i: number) => (
+                <option key={p.id || `p-${i}`} value={p.name}>{p.name}</option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => setShowFilters(!showFilters)}
+              className={`h-9 px-3.5 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-all border inline-flex items-center gap-1.5 ${
+                showFilters
+                  ? 'bg-primary text-white border-primary shadow-lg shadow-primary/20'
+                  : 'bg-white/5 text-slate-200 border-white/10 hover:bg-white/10'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[16px] leading-none">
+                {showFilters ? 'close' : 'tune'}
+              </span>
+              <span>{showFilters ? 'Fechar' : 'Mais Filtros'}</span>
+              {!showFilters && extraAdvancedCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-md bg-primary text-white text-[10px] font-black leading-none">
+                  {extraAdvancedCount}
+                </span>
+              )}
+            </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          {/* Right Action Cluster */}
+          <div className="flex items-center gap-2 shrink-0 ml-auto">
             {user.role === UserRole.ADMIN && (
               <Button
                 variant="secondary"
                 size="sm"
                 onClick={() => setShowBroadcast(true)}
                 icon="campaign"
-                className="text-[10px] font-black uppercase tracking-widest"
+                className="h-9 text-[10px] font-black uppercase tracking-widest"
               >
                 <span className="hidden md:inline">Comunicado</span>
               </Button>
             )}
             {stats.pendencias > 0 && (
-              <div className="flex items-center gap-1.5 px-2 md:px-3 py-1.5 bg-orange-500/10 border border-orange-500/20 rounded-lg animate-pulse shrink-0">
-                <span className="material-symbols-outlined text-orange-500 text-sm">priority_high</span>
-                <span className="text-[10px] font-black text-orange-500 uppercase">{stats.pendencias} <span className="hidden sm:inline">Pendentes</span></span>
-              </div>
+              <button
+                type="button"
+                onClick={scrollToAlerts}
+                title="Ir para os alertas e pendências"
+                className="h-9 flex items-center gap-1.5 px-3 bg-orange-500/10 hover:bg-orange-500/20 border border-orange-500/25 rounded-xl transition-colors shrink-0"
+              >
+                <span className="material-symbols-outlined text-orange-400 text-sm">priority_high</span>
+                <span className="text-[10px] font-black text-orange-400 uppercase whitespace-nowrap">
+                  {stats.pendencias} <span className="hidden sm:inline">Pendentes</span>
+                </span>
+              </button>
             )}
             <Button
               variant="primary"
-              size="md"
+              size="sm"
               onClick={() => refresh()}
               isLoading={loading}
               icon="refresh"
-              className="w-10 h-10 md:w-auto p-0 md:px-5"
+              className="h-9 px-3.5"
             >
               <span className="hidden md:inline">Atualizar</span>
             </Button>
           </div>
         </div>
 
-        {/* Collapsible Filters Area */}
+        {/* Collapsible Extra Filters Area */}
         {showFilters && (
-          <div className="bg-[#111a22] border border-surface-border rounded-2xl p-4 md:p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 items-end animate-in fade-in slide-in-from-top-4">
+          <div className="bg-[#111a22] border border-surface-border rounded-2xl p-4 md:p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end animate-in fade-in slide-in-from-top-4">
             {!user.schoolId && (
               <div className="flex flex-col gap-2 w-full">
                 <label htmlFor="dash_status_filter" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Status das Escolas</label>
@@ -125,50 +196,6 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
                 </select>
               </div>
             )}
-
-            <div className="flex flex-col gap-2 w-full">
-              <label htmlFor="dash_school_filter" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Escola</label>
-              {user.schoolId ? (
-                <div className="text-white font-bold capitalize h-10 px-3 flex items-center bg-[#1c2936] rounded-xl border border-white/10 truncate text-xs">
-                  {availableOptions.schools.find(s => s.id === user.schoolId)?.name || 'Minha Escola'}
-                </div>
-              ) : (
-                <select
-                  id="dash_school_filter"
-                  title="Filtrar por Escola"
-                  aria-label="Filtrar por Escola"
-                  value={filters.schoolId}
-                  onChange={(e) => setFilters(prev => ({ ...prev, schoolId: e.target.value }))}
-                  className="w-full bg-[#1c2936] text-white text-xs h-10 px-3 rounded-xl border border-white/10 outline-none focus:border-primary"
-                >
-                  <option value="">Todas as Escolas ({SCHOOL_STATUS_FILTER_OPTIONS.find(o => o.value === filters.schoolStatus)?.label})</option>
-                  {selectableSchools.map(s => {
-                    const st = getSchoolStatus(s);
-                    const suffix = st === 'isolada' ? ' [Isolada]' : st === 'inativa' ? ' [Inativa]' : '';
-                    return (
-                      <option key={s.id} value={s.id}>{s.name}{suffix}</option>
-                    );
-                  })}
-                </select>
-              )}
-            </div>
-
-            <div className="flex flex-col gap-2 w-full">
-              <label htmlFor="dash_program_filter" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Conta / Programa</label>
-              <select
-                id="dash_program_filter"
-                title="Filtrar por Conta/Programa"
-                aria-label="Filtrar por Conta/Programa"
-                value={filters.program}
-                onChange={(e) => setFilters(prev => ({ ...prev, program: e.target.value, rubric: '' }))}
-                className="w-full bg-[#1c2936] text-white text-xs h-10 px-3 rounded-xl border border-white/10 outline-none focus:border-primary"
-              >
-                <option value="">Todas</option>
-                {availableOptions.programs.map(p => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-              </select>
-            </div>
 
             <div className="flex flex-col gap-2 w-full">
               <label htmlFor="dash_rubric_filter" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Rubrica</label>
@@ -215,7 +242,7 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
                 variant="secondary"
                 size="sm"
                 className="w-full h-10 text-xs rounded-xl"
-                onClick={() => setFilters({ schoolId: user.schoolId || '', schoolStatus: 'ativa', program: '', rubric: '', nature: '', supplier: '' })}
+                onClick={() => setFilters({ schoolId: user.schoolId || '', schoolStatus: 'ativa', program: '', rubric: '', nature: '', supplier: '', period: '' })}
               >
                 Limpar Filtros
               </Button>
@@ -226,13 +253,22 @@ const Dashboard: React.FC<{ user: User }> = ({ user }) => {
 
       <DashboardStats stats={stats} loading={loading} />
 
-      <DashboardCharts flowData={flowData} pieData={pieData} />
-
-      <DashboardAlerts
-        alerts={alerts}
-        selectedAlert={selectedAlert}
-        setSelectedAlert={setSelectedAlert}
+      <DashboardCharts
+        flowData={flowData}
+        pieData={pieData}
+        pieByProgram={pieByProgram}
+        programSummary={programSummary}
+        activeProgramId={filters.program}
+        onSelectProgram={(programId) => setFilters(prev => ({ ...prev, program: programId, rubric: '' }))}
       />
+
+      <div id="dashboard-alerts">
+        <DashboardAlerts
+          alerts={alerts}
+          selectedAlert={selectedAlert}
+          setSelectedAlert={setSelectedAlert}
+        />
+      </div>
 
       {/* Broadcast Modal */}
       {showBroadcast && (

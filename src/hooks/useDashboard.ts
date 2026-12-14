@@ -14,7 +14,59 @@ export interface DashboardFilters {
     rubric: string;
     supplier: string;
     nature: string;
+    period: string;
 }
+
+export interface ProgramSummaryItem {
+    id: string;
+    name: string;
+    repasses: number;
+    reprogramado: number;
+    despesa: number;
+    saldo: number;
+    executionPct: number;
+}
+
+const NON_ACCOUNTABILITY_CATEGORIES = new Set([
+    'tarifa bancária',
+    'tarifa bancaria',
+    'aplicação financeira',
+    'aplicacao financeira',
+    'impostos / tributos',
+    'devolução de recurso (fnde/estado)',
+    'devolucao de recurso (fnde/estado)',
+    'devolução de recurso',
+    'devolucao de recurso',
+    'rendimento de aplicação',
+    'rendimento de aplicacao',
+]);
+
+const resolvePeriodDateRange = (period: string): { startDate?: string; endDate?: string } => {
+    if (!period) return {};
+    if (period === 'last_12m') {
+        const end = new Date();
+        const start = new Date(end.getFullYear(), end.getMonth() - 11, 1);
+        return {
+            startDate: start.toISOString().split('T')[0],
+            endDate: end.toISOString().split('T')[0],
+        };
+    }
+    if (period.startsWith('year:')) {
+        const year = Number(period.slice(5));
+        if (!Number.isNaN(year)) {
+            return { startDate: `${year}-01-01`, endDate: `${year}-12-31` };
+        }
+    }
+    const yearMatch = period.match(/\d{4}/);
+    const year = yearMatch ? parseInt(yearMatch[0], 10) : new Date().getFullYear();
+    if (period.includes('1º') || period.includes('.1')) {
+        return { startDate: `${year}-01-01`, endDate: `${year}-06-30` };
+    }
+    if (period.includes('2º') || period.includes('.2')) {
+        return { startDate: `${year}-07-01`, endDate: `${year}-12-31` };
+    }
+    return { startDate: `${year}-01-01`, endDate: `${year}-12-31` };
+};
 
 export const useDashboard = (user: User) => {
     const queryClient = useQueryClient();
@@ -27,7 +79,8 @@ export const useDashboard = (user: User) => {
         program: '',
         rubric: '',
         supplier: '',
-        nature: ''
+        nature: '',
+        period: ''
     });
 
     const [broadcastForm, setBroadcastForm] = useState({
@@ -41,8 +94,8 @@ export const useDashboard = (user: User) => {
 
     // -- QUERIES --
 
-    // 1. Auxiliary Data (Schools, Programs, Rubrics, Suppliers, Bank Accounts)
-    const { data: auxData = { schools: [], programs: [], rubrics: [], suppliers: [], bankAccounts: [] } } = useAuxData();
+    // 1. Auxiliary Data (Schools, Programs, Rubrics, Suppliers, Bank Accounts, Periods)
+    const { data: auxData = { schools: [], programs: [], rubrics: [], suppliers: [], bankAccounts: [], paymentMethods: [], periods: [] } } = useAuxData();
 
     // 2. Pending Users (Admin Only)
     const { data: pendingUsersCount = 0 } = useQuery({
@@ -188,62 +241,129 @@ export const useDashboard = (user: User) => {
         }
         if (filters.supplier) {
             filteredEntries = filteredEntries.filter((e: any) => e.supplier_id === filters.supplier);
-            // Reprogrammed balances don't have supplier usually, so ignore supplier filter for them or filter out?
-            // Assuming simplified logic: if supplier filter is on, maybe reprog shouldn't count? 
-            // Current Dashboard logic doesn't filter reprog by supplier. 
-            // "if (filters.supplier) filtered = filtered.filter..." -> only affects entries.
+        }
+
+        // Available years derived from scope entries (for quick period selector)
+        const yearSet = new Set<number>([new Date().getFullYear()]);
+        scopeEntries.forEach((e: any) => {
+            if (!e.date) return;
+            const y = new Date(e.date).getUTCFullYear();
+            if (!Number.isNaN(y) && y > 2000 && y < 2100) yearSet.add(y);
+        });
+        const availableYears = Array.from(yearSet).sort((a, b) => b - a);
+
+        if (filters.period) {
+            const { startDate, endDate } = resolvePeriodDateRange(filters.period);
+            if (startDate) {
+                filteredEntries = filteredEntries.filter((e: any) => String(e.date || '').slice(0, 10) >= startDate);
+            }
+            if (endDate) {
+                filteredEntries = filteredEntries.filter((e: any) => String(e.date || '').slice(0, 10) <= endDate);
+            }
         }
 
         // 2. Calculate Stats
         const reprogrammedVal = filteredReprog.reduce((acc: number, curr: any) => acc + Number(curr.value || 0), 0);
         const stats = calculateFinancialStats(filteredEntries, reprogrammedVal);
 
-        const monthsMap: Record<string, { name: string, receita: number, despesa: number }> = {};
+        const monthsMap: Record<string, { year: number; month: number; shortMonth: string; receita: number; despesa: number }> = {};
         const natureMap: Record<string, number> = {};
+        const programMap: Record<string, { id: string; name: string; repasses: number; reprogramado: number; despesa: number }> = {};
 
+        const getProgramBucket = (programId?: string | null) => {
+            const id = programId || 'sem-programa';
+            if (!programMap[id]) {
+                const name = auxData.programs.find((p: any) => p.id === id)?.name || 'Sem Programa';
+                programMap[id] = { id, name, repasses: 0, reprogramado: 0, despesa: 0 };
+            }
+            return programMap[id]!;
+        };
+
+        filteredReprog.forEach((r: any) => {
+            const bucket = getProgramBucket(r.program_id);
+            bucket.reprogramado += Number(r.value || 0);
+        });
+
+        const distinctYears = new Set<number>();
         filteredEntries.forEach((e: any) => {
-            const val = Number(e.value);
+            const val = Number(e.value) || 0;
             const absVal = Math.abs(val);
 
             // Charts Data - Flow
             const dateObj = new Date(e.date);
-            const monthKey = `${dateObj.getUTCFullYear()}-${dateObj.getUTCMonth()}`;
-            const monthName = dateObj.toLocaleDateString('pt-BR', { month: 'short', timeZone: 'UTC' });
+            const year = dateObj.getUTCFullYear();
+            const month = dateObj.getUTCMonth();
+            if (!Number.isNaN(year) && !Number.isNaN(month)) {
+                distinctYears.add(year);
+                const monthKey = `${year}-${String(month + 1).padStart(2, '0')}`;
+                const shortMonth = dateObj
+                    .toLocaleDateString('pt-BR', { month: 'short', timeZone: 'UTC' })
+                    .replace('.', '');
 
-            if (!monthsMap[monthKey]) {
-                monthsMap[monthKey] = { name: monthName, receita: 0, despesa: 0 };
+                if (!monthsMap[monthKey]) {
+                    monthsMap[monthKey] = { year, month, shortMonth, receita: 0, despesa: 0 };
+                }
+                if (e.type === 'Entrada') monthsMap[monthKey].receita += absVal;
+                else monthsMap[monthKey].despesa += absVal;
             }
-            if (e.type === 'Entrada') monthsMap[monthKey].receita += val;
-            else monthsMap[monthKey].despesa += absVal;
 
-            // Charts Data - Pie (Nature)
-            if (e.nature) {
+            // Charts Data - Pie (Expense distribution by Nature)
+            if (e.type === 'Saída' && e.nature) {
                 natureMap[e.nature] = (natureMap[e.nature] || 0) + absVal;
             }
+
+            // Program summary breakdown
+            const bucket = getProgramBucket(e.program_id);
+            if (e.type === 'Entrada') bucket.repasses += absVal;
+            else bucket.despesa += absVal;
         });
 
         // 3. Final Formats
-        const sortedMonths = Object.keys(monthsMap)
-            .sort((a, b) => {
-                const [y1 = 0, m1 = 0] = a.split('-').map(Number);
-                const [y2 = 0, m2 = 0] = b.split('-').map(Number);
-                return y1 !== y2 ? y1 - y2 : m1 - m2;
-            })
-            .map(key => monthsMap[key])
-            .filter((m): m is { name: string, receita: number, despesa: number } => !!m);
+        const showYearSuffix = distinctYears.size > 1;
+        const sortedMonthEntries = Object.entries(monthsMap).sort(([k1], [k2]) => k1.localeCompare(k2));
 
         let accBal = stats.reprogramado;
-        const flowData = sortedMonths.map(m => {
+        const flowData = sortedMonthEntries.map(([monthKey, m]) => {
             accBal = Number((accBal + (m.receita - m.despesa)).toFixed(2));
             return {
-                name: m.name,
+                monthKey,
+                year: m.year,
+                name: showYearSuffix ? `${m.shortMonth}/${String(m.year).slice(-2)}` : m.shortMonth,
                 receita: Number(m.receita.toFixed(2)),
                 despesa: Number(m.despesa.toFixed(2)),
                 saldoAcumulado: accBal
             };
         });
 
-        const pieData = Object.entries(natureMap).map(([name, value]) => ({ name, value }));
+        const pieData = Object.entries(natureMap)
+            .map(([name, value]) => ({ name, value: Number(value.toFixed(2)) }))
+            .sort((a, b) => b.value - a.value);
+
+        const programSummary: ProgramSummaryItem[] = Object.values(programMap)
+            .map((p) => {
+                const available = p.repasses + p.reprogramado;
+                const saldo = Number((available - p.despesa).toFixed(2));
+                const executionPct = available > 0 ? Math.round((p.despesa / available) * 100) : (p.despesa > 0 ? 100 : 0);
+                return {
+                    id: p.id,
+                    name: p.name,
+                    repasses: Number(p.repasses.toFixed(2)),
+                    reprogramado: Number(p.reprogramado.toFixed(2)),
+                    despesa: Number(p.despesa.toFixed(2)),
+                    saldo,
+                    executionPct,
+                };
+            })
+            .filter((p) => p.repasses > 0 || p.reprogramado > 0 || p.despesa > 0)
+            .sort((a, b) => b.despesa - a.despesa);
+
+        const expensePrograms = programSummary.filter((p) => p.despesa > 0);
+        const topPrograms = expensePrograms.slice(0, 5);
+        const othersExpense = expensePrograms.slice(5).reduce((sum, p) => sum + p.despesa, 0);
+        const pieByProgram = [
+            ...topPrograms.map((p) => ({ name: p.name, value: p.despesa })),
+            ...(othersExpense > 0 ? [{ name: 'Outros Programas', value: Number(othersExpense.toFixed(2)) }] : []),
+        ];
 
         // 4. Alerts Generation
         const alerts: any[] = [];
@@ -263,11 +383,11 @@ export const useDashboard = (user: User) => {
             });
         }
 
-        // Alert: Old Pending (only schools in active/selected scope)
+        // Alert: Old Pending (only past dates > 15 days in active/selected scope)
         const longPending = scopeEntries.filter((e: any) => {
             if (e.status !== TransactionStatus.PENDENTE) return false;
-            const diffTime = Math.abs(today.getTime() - new Date(e.date).getTime());
-            return Math.ceil(diffTime / (1000 * 60 * 60 * 24)) > 15;
+            const diffMs = today.getTime() - new Date(e.date).getTime();
+            return diffMs > 15 * 24 * 60 * 60 * 1000;
         });
         if (longPending.length > 0) {
             alerts.push({
@@ -280,16 +400,37 @@ export const useDashboard = (user: User) => {
             });
         }
 
-        // Alert: Missing Accountability
-        const paidExpenses = scopeEntries.filter((e: any) => e.type === 'Saída' && (e.status === TransactionStatus.PAGO || e.status === TransactionStatus.CONCILIADO));
+        // Alert: Missing Accountability (respects unified batch_id rateios and excludes tariffs/taxes/returns)
+        const paidExpenses = scopeEntries.filter((e: any) => {
+            if (e.type !== 'Saída') return false;
+            if (e.status !== TransactionStatus.PAGO && e.status !== TransactionStatus.CONCILIADO) return false;
+            const catNorm = String(e.category || '').trim().toLowerCase();
+            if (NON_ACCOUNTABILITY_CATEGORIES.has(catNorm)) return false;
+            return true;
+        });
         const processedIds = new Set(processes.map((p: any) => p.financial_entry_id));
-        const unaccounted = paidExpenses.filter((e: any) => !processedIds.has(e.id));
+        const processedBatchIds = new Set<string>();
+        entries.forEach((e: any) => {
+            if (e.batch_id && processedIds.has(e.id)) {
+                processedBatchIds.add(e.batch_id);
+            }
+        });
+        const seenUnaccountedBatches = new Set<string>();
+        const unaccounted = paidExpenses.filter((e: any) => {
+            if (processedIds.has(e.id)) return false;
+            if (e.batch_id) {
+                if (processedBatchIds.has(e.batch_id)) return false;
+                if (seenUnaccountedBatches.has(e.batch_id)) return false;
+                seenUnaccountedBatches.add(e.batch_id);
+            }
+            return true;
+        });
 
         if (unaccounted.length > 0) {
             alerts.push({
                 id: 'unaccounted-alert',
                 title: 'Falta Prestação de Contas',
-                description: `${unaccounted.length} pagamentos confirmados ainda não possuem documentação de prestação de contas vinculada.`,
+                description: `${unaccounted.length} pagamentos confirmados (excluindo tarifas/tributos e agrupando rateios) ainda não possuem prestação de contas vinculada.`,
                 severity: 'Crítico',
                 category: 'Gestão',
                 timestamp: today.toISOString()
@@ -361,8 +502,15 @@ export const useDashboard = (user: User) => {
         activeSchools.forEach((sch: any) => {
             const schAccounts = auxData.bankAccounts.filter((ba: any) => ba.school_id === sch.id);
 
-            periodsToCheck.forEach(period => {
-                schAccounts.forEach(acc => {
+            schAccounts.forEach(acc => {
+                const missingDetails: string[] = [];
+
+                periodsToCheck.forEach(period => {
+                    const monthShort = new Date(period.year, period.month - 1)
+                        .toLocaleString('pt-BR', { month: 'short' })
+                        .replace('.', '');
+                    const periodItems: string[] = [];
+
                     const types = ['Conta Corrente', 'Conta Investimento'];
                     types.forEach(type => {
                         const uploadRecord = (uploads || []).find((u: any) =>
@@ -373,20 +521,18 @@ export const useDashboard = (user: User) => {
                         );
 
                         const isContaCorrente = type === 'Conta Corrente';
-                        let missingParts = [];
+                        const missingParts: string[] = [];
 
                         const isOFXExempt = uploadRecord?.file_url === 'EXEMPT';
                         const isPDFExempt = uploadRecord?.pdf_url === 'EXEMPT';
 
                         if (uploadRecord?.no_movement) {
-                            // If no_movement is true, OFX is NOT required. But PDF IS required according to user!
-                            // Unless the PDF itself was marked as exempt!
                             if (!uploadRecord.pdf_url && !uploadRecord.file_url && !isPDFExempt) {
                                 missingParts.push('PDF');
                             }
                         } else {
                             if (!uploadRecord) {
-                                missingParts.push(isContaCorrente ? 'OFX e PDF' : 'PDF');
+                                missingParts.push(isContaCorrente ? 'OFX/PDF' : 'PDF');
                             } else {
                                 if (isContaCorrente && !uploadRecord.file_url && !isOFXExempt) {
                                     missingParts.push('OFX');
@@ -398,21 +544,31 @@ export const useDashboard = (user: User) => {
                         }
 
                         if (missingParts.length > 0) {
-                            const monthName = new Date(period.year, period.month - 1).toLocaleString('pt-BR', { month: 'long' });
-                            const programName = auxData.programs.find((p: any) => p.id === acc.program_id)?.name || 'Sem Programa Vinculado';
-                            alerts.push({
-                                id: `missing-stmt-${acc.id}-${period.month}-${period.year}-${type}-${missingParts.join('-')}`,
-                                title: 'Extrato Faltante para Conciliar',
-                                description: `A escola ${sch.name} não enviou o extrato de ${type} (${missingParts.join(' e ')}) do programa ${programName} (Ag/Cc: ${acc.agency || ''} ${acc.account_number || ''}) referente a ${monthName}/${period.year}.`,
-                                severity: 'Crítico',
-                                category: 'Conciliação',
-                                schoolId: sch.id,
-                                schoolName: sch.name,
-                                timestamp: today.toISOString()
-                            });
+                            const shortType = isContaCorrente ? 'C. Corrente' : 'Invest.';
+                            periodItems.push(`${shortType} (${missingParts.join('+')})`);
                         }
                     });
+
+                    if (periodItems.length > 0) {
+                        missingDetails.push(`${monthShort}/${period.year}: ${periodItems.join(', ')}`);
+                    }
                 });
+
+                if (missingDetails.length > 0) {
+                    const programName = auxData.programs.find((p: any) => p.id === acc.program_id)?.name || 'Sem Programa Vinculado';
+                    const accountLabel = `${acc.agency ? `Ag ${acc.agency} ` : ''}${acc.account_number ? `Cc ${acc.account_number}` : acc.name || ''}`.trim();
+                    alerts.push({
+                        id: `missing-stmt-${acc.id}`,
+                        title: `Extratos Pendentes — ${programName}`,
+                        description: `${accountLabel ? `${accountLabel} • ` : ''}${missingDetails.join(' • ')}`,
+                        severity: 'Crítico',
+                        category: 'Conciliação',
+                        schoolId: sch.id,
+                        schoolName: sch.name,
+                        missingMonthsCount: missingDetails.length,
+                        timestamp: today.toISOString()
+                    });
+                }
             });
         });
 
@@ -452,19 +608,20 @@ export const useDashboard = (user: User) => {
             }
         });
 
-        // Alert: Conciliation Divergence
+        // Alert: Conciliation Divergence (only past dates > 7 days, ignoring pending & reversed)
         const unreconciledOld = scopeEntries.filter((e: any) => {
             if (e.is_reconciled) return false;
-            if (e.status === TransactionStatus.PENDENTE) return false; // Ignore those truly pending
-            const diffTime = Math.abs(today.getTime() - new Date(e.date).getTime());
-            return Math.ceil(diffTime / (1000 * 60 * 60 * 24)) > 7; // More than 7 days without reconciliation
+            if (e.status === TransactionStatus.PENDENTE) return false;
+            if (String(e.status || '').toLowerCase().includes('estornado')) return false;
+            const diffMs = today.getTime() - new Date(e.date).getTime();
+            return diffMs > 7 * 24 * 60 * 60 * 1000;
         });
 
         if (unreconciledOld.length > 0) {
             alerts.push({
                 id: 'conciliation-divergence',
                 title: 'Divergência na Conciliação',
-                description: `Existem ${unreconciledOld.length} lançamentos confirmados há mais de 7 dias que não coincidem com nenhum extrato bancário enviado.`,
+                description: `Existem ${unreconciledOld.length} lançamentos confirmados há mais de 7 dias sem conciliação bancária.`,
                 severity: 'Crítico',
                 category: 'Conciliação',
                 timestamp: today.toISOString()
@@ -475,6 +632,9 @@ export const useDashboard = (user: User) => {
             stats,
             flowData,
             pieData,
+            pieByProgram,
+            programSummary,
+            availableYears,
             alerts
         };
     }, [rawData, filters, auxData, user.role, pendingUsersCount]);

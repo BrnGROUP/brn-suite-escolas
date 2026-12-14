@@ -58,6 +58,14 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
         return '';
     };
 
+    const formatEntryDate = (entry: any): string => {
+        const raw = entry?.payment_date || entry?.date;
+        if (!raw) return '';
+        const d = new Date(raw);
+        if (Number.isNaN(d.getTime())) return '';
+        return d.toLocaleDateString('pt-BR', { timeZone: 'UTC' });
+    };
+
     const getReviewPreview = (bt: BankTransaction) => {
         const candidateIds = bt.candidate_entry_ids || [];
         if (candidateIds.length === 0) return null;
@@ -69,12 +77,14 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
         if (bt.review_reason === 'rateio_batch') {
             const desc = getBatchBaseDescription(candidates) || candidates[0]?.description || '';
             const supplier = getEntrySupplierName(candidates[0]);
-            return { desc, supplier };
+            const date = formatEntryDate(candidates[0]);
+            return { desc, supplier, date };
         }
         if (bt.review_reason === 'reversed_only' && candidates.length === 1) {
             return {
                 desc: candidates[0]?.description || '',
                 supplier: getEntrySupplierName(candidates[0]),
+                date: formatEntryDate(candidates[0]),
             };
         }
         return null;
@@ -242,17 +252,26 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                                                 </span>
                                                             )}
                                                         </div>
-                                                        {matchedSupplier ? (
-                                                            <span
-                                                                title={matchedSupplier}
-                                                                className="inline-flex items-center gap-1 text-[9px] text-slate-400 font-semibold uppercase tracking-wide mt-0.5 min-w-0"
-                                                            >
-                                                                <span className="material-symbols-outlined text-[11px] text-emerald-400/70 shrink-0">storefront</span>
-                                                                <span className="truncate">{matchedSupplier}</span>
-                                                            </span>
-                                                        ) : (
-                                                            <span className="text-[8px] text-emerald-500/60 font-black uppercase tracking-widest mt-0.5">Lançamento no Sistema</span>
-                                                        )}
+                                                        <div className="flex items-center gap-2 mt-0.5 min-w-0 flex-wrap">
+                                                            {matchedSupplier ? (
+                                                                <span
+                                                                    title={matchedSupplier}
+                                                                    className="inline-flex items-center gap-1 text-[9px] text-slate-400 font-semibold uppercase tracking-wide min-w-0 max-w-full"
+                                                                >
+                                                                    <span className="material-symbols-outlined text-emerald-400/70 shrink-0" style={{ fontSize: '12px' }}>storefront</span>
+                                                                    <span className="truncate">{matchedSupplier}</span>
+                                                                </span>
+                                                            ) : (
+                                                                <span className="text-[8px] text-emerald-500/60 font-black uppercase tracking-widest">Lançamento no Sistema</span>
+                                                            )}
+                                                            {formatEntryDate(matchedEntry) && (
+                                                                <span className="inline-flex items-center gap-1 text-[9px] text-slate-500 font-mono shrink-0">
+                                                                    <span className="text-white/15">•</span>
+                                                                    <span className="material-symbols-outlined text-slate-500 shrink-0" style={{ fontSize: '11px' }}>calendar_today</span>
+                                                                    {formatEntryDate(matchedEntry)}
+                                                                </span>
+                                                            )}
+                                                        </div>
                                                     </div>
                                                 </div>
                                             </div>
@@ -297,7 +316,7 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                                                 title={matchedSupplier}
                                                                 className="inline-flex items-center gap-1 text-[9px] text-slate-400 font-semibold uppercase tracking-wide mt-0.5 min-w-0"
                                                             >
-                                                                <span className="material-symbols-outlined text-[11px] text-emerald-400/70 shrink-0">storefront</span>
+                                                                <span className="material-symbols-outlined text-emerald-400/70 shrink-0" style={{ fontSize: '12px' }}>storefront</span>
                                                                 <span className="truncate">{matchedSupplier}</span>
                                                             </span>
                                                         )}
@@ -334,18 +353,27 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                                                 {reviewPreview.desc}
                                                             </span>
                                                         )}
-                                                        {reviewPreview.supplier ? (
-                                                            <span title={reviewPreview.supplier} className="inline-flex items-center gap-1 text-[9px] text-slate-300 font-semibold uppercase min-w-0">
-                                                                <span className={`material-symbols-outlined text-[11px] shrink-0 ${bt.review_reason === 'rateio_batch' ? 'text-cyan-400/80' : 'text-red-400/80'}`}>storefront</span>
-                                                                <span className="truncate">{reviewPreview.supplier}</span>
-                                                            </span>
-                                                        ) : (
-                                                            <span className="text-[9px] text-slate-300 leading-snug">
-                                                                {bt.review_reason === 'rateio_batch'
-                                                                    ? 'A soma das partes deste rateio corresponde ao valor total do extrato. Vincule o lote.'
-                                                                    : 'Apenas lançamento Estornado compatível. Confirme se este valor realmente saiu no extrato.'}
-                                                            </span>
-                                                        )}
+                                                        <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                                                            {reviewPreview.supplier ? (
+                                                                <span title={reviewPreview.supplier} className="inline-flex items-center gap-1 text-[9px] text-slate-300 font-semibold uppercase min-w-0 max-w-full">
+                                                                    <span className={`material-symbols-outlined shrink-0 ${bt.review_reason === 'rateio_batch' ? 'text-cyan-400/80' : 'text-red-400/80'}`} style={{ fontSize: '12px' }}>storefront</span>
+                                                                    <span className="truncate">{reviewPreview.supplier}</span>
+                                                                </span>
+                                                            ) : (
+                                                                <span className="text-[9px] text-slate-300 leading-snug">
+                                                                    {bt.review_reason === 'rateio_batch'
+                                                                        ? 'A soma das partes deste rateio corresponde ao valor total do extrato. Vincule o lote.'
+                                                                        : 'Apenas lançamento Estornado compatível. Confirme se este valor realmente saiu no extrato.'}
+                                                                </span>
+                                                            )}
+                                                            {reviewPreview.date && (
+                                                                <span className="inline-flex items-center gap-1 text-[9px] text-slate-400 font-mono shrink-0">
+                                                                    <span className="text-white/15">•</span>
+                                                                    <span className="material-symbols-outlined text-slate-400 shrink-0" style={{ fontSize: '11px' }}>calendar_today</span>
+                                                                    {reviewPreview.date}
+                                                                </span>
+                                                            )}
+                                                        </div>
                                                     </div>
                                                 ) : (
                                                     <span className="text-[9px] text-slate-300 leading-snug">
@@ -511,14 +539,23 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                                         </span>
                                                     )}
                                                 </div>
-                                                {matchedSupplier ? (
-                                                    <span className="inline-flex items-center gap-1 text-[9px] text-slate-300 font-semibold uppercase mt-0.5 max-w-full">
-                                                        <span className="material-symbols-outlined text-[11px] text-emerald-400/70 shrink-0">storefront</span>
-                                                        <span className="truncate">{matchedSupplier}</span>
-                                                    </span>
-                                                ) : (
-                                                    <span className="text-[9px] text-emerald-500/60 font-medium">Lançamento Conciliado</span>
-                                                )}
+                                                <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                                                    {matchedSupplier ? (
+                                                        <span className="inline-flex items-center gap-1 text-[9px] text-slate-300 font-semibold uppercase max-w-full">
+                                                            <span className="material-symbols-outlined text-emerald-400/70 shrink-0" style={{ fontSize: '12px' }}>storefront</span>
+                                                            <span className="truncate">{matchedSupplier}</span>
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-[9px] text-emerald-500/60 font-medium">Lançamento Conciliado</span>
+                                                    )}
+                                                    {formatEntryDate(matchedEntry) && (
+                                                        <span className="inline-flex items-center gap-1 text-[9px] text-slate-400 font-mono shrink-0">
+                                                            <span className="text-white/15">•</span>
+                                                            <span className="material-symbols-outlined text-slate-400 shrink-0" style={{ fontSize: '11px' }}>calendar_today</span>
+                                                            {formatEntryDate(matchedEntry)}
+                                                        </span>
+                                                    )}
+                                                </div>
                                             </div>
                                         </div>
                                     </div>
@@ -557,7 +594,7 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                                 </div>
                                                 {matchedSupplier && (
                                                     <span className="inline-flex items-center gap-1 text-[9px] text-slate-300 font-semibold uppercase mt-0.5 max-w-full">
-                                                        <span className="material-symbols-outlined text-[11px] text-emerald-400/70 shrink-0">storefront</span>
+                                                        <span className="material-symbols-outlined text-emerald-400/70 shrink-0" style={{ fontSize: '12px' }}>storefront</span>
                                                         <span className="truncate">{matchedSupplier}</span>
                                                     </span>
                                                 )}
@@ -585,12 +622,21 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                                 {reviewPreview.desc && (
                                                     <span className="text-[10px] text-white/90 font-bold uppercase truncate">{reviewPreview.desc}</span>
                                                 )}
-                                                {reviewPreview.supplier && (
-                                                    <span className="inline-flex items-center gap-1 text-[9px] text-slate-300 font-semibold uppercase min-w-0">
-                                                        <span className={`material-symbols-outlined text-[11px] shrink-0 ${bt.review_reason === 'rateio_batch' ? 'text-cyan-400/80' : 'text-red-400/80'}`}>storefront</span>
-                                                        <span className="truncate">{reviewPreview.supplier}</span>
-                                                    </span>
-                                                )}
+                                                <div className="flex items-center gap-2 flex-wrap">
+                                                    {reviewPreview.supplier && (
+                                                        <span className="inline-flex items-center gap-1 text-[9px] text-slate-300 font-semibold uppercase min-w-0 max-w-full">
+                                                            <span className={`material-symbols-outlined shrink-0 ${bt.review_reason === 'rateio_batch' ? 'text-cyan-400/80' : 'text-red-400/80'}`} style={{ fontSize: '12px' }}>storefront</span>
+                                                            <span className="truncate">{reviewPreview.supplier}</span>
+                                                        </span>
+                                                    )}
+                                                    {reviewPreview.date && (
+                                                        <span className="inline-flex items-center gap-1 text-[9px] text-slate-400 font-mono shrink-0">
+                                                            <span className="text-white/15">•</span>
+                                                            <span className="material-symbols-outlined text-slate-400 shrink-0" style={{ fontSize: '11px' }}>calendar_today</span>
+                                                            {reviewPreview.date}
+                                                        </span>
+                                                    )}
+                                                </div>
                                             </div>
                                         ) : (
                                             <p className="text-[9px] text-slate-300">
