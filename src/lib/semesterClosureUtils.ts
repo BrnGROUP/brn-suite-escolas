@@ -125,6 +125,9 @@ const isReversedStatus = (status?: string | null): boolean =>
 const isNonAccountabilityCategory = (category?: string | null): boolean =>
     NON_ACCOUNTABILITY_CATEGORIES.has(String(category || '').trim().toLowerCase());
 
+const isRemainingBalanceDescription = (description?: string | null): boolean =>
+    String(description || '').trim().toUpperCase().startsWith('[SALDO]');
+
 export const getSemesterDates = (year: number, sem: 1 | 2) => ({
     start: sem === 1 ? `${year}-01-01` : `${year}-07-01`,
     end: sem === 1 ? `${year}-06-30` : `${year}-12-31`,
@@ -429,7 +432,11 @@ export const computeClosureValidations = (params: {
     });
 
     const eligibleExits = activeEntries.filter(
-        (e) => e.type === 'Saída' && !e.skip_accountability && !isNonAccountabilityCategory(e.category)
+        (e) =>
+            e.type === 'Saída' &&
+            !e.skip_accountability &&
+            !isNonAccountabilityCategory(e.category) &&
+            !isRemainingBalanceDescription(e.description)
     );
 
     const seenUnaccountedBatches = new Set<string>();

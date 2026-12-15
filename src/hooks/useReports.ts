@@ -179,6 +179,48 @@ export const useReports = (user: User, filters: ReportsFilters) => {
                 });
             }
 
+            // Enrich processes whose financial_entry has linked partial balance ([SALDO]) children via parent_entry_id
+            const primaryEntryIds = Array.from(
+                new Set(
+                    results
+                        .map((p: any) => p.financial_entry_id || p.financial_entries?.id)
+                        .filter((eid: any): eid is string => Boolean(eid))
+                )
+            );
+
+            if (primaryEntryIds.length > 0) {
+                const { data: partialChildren } = await supabase
+                    .from('financial_entries')
+                    .select('id, parent_entry_id, value, date, payment_date, description, status')
+                    .in('parent_entry_id', primaryEntryIds);
+
+                if (partialChildren && partialChildren.length > 0) {
+                    const childrenMap = new Map<string, any[]>();
+                    partialChildren.forEach((child: any) => {
+                        if (!child.parent_entry_id) return;
+                        const list = childrenMap.get(child.parent_entry_id) || [];
+                        list.push(child);
+                        childrenMap.set(child.parent_entry_id, list);
+                    });
+
+                    results = results.map((p: any) => {
+                        const eid = p.financial_entry_id || p.financial_entries?.id;
+                        const kids = eid ? childrenMap.get(eid) : undefined;
+                        if (!kids || kids.length === 0) return p;
+                        const baseTotal =
+                            typeof p.batch_total_value === 'number'
+                                ? p.batch_total_value
+                                : Math.abs(Number(p.financial_entries?.value || 0));
+                        const kidsSum = kids.reduce((acc, c) => acc + Math.abs(Number(c.value || 0)), 0);
+                        return {
+                            ...p,
+                            partial_balance_children: kids,
+                            batch_total_value: Number((baseTotal + kidsSum).toFixed(2)),
+                        };
+                    });
+                }
+            }
+
             if (filters.programId) {
                 results = results.filter((p: any) => 
                     p.financial_entries?.program_id === filters.programId || 

@@ -69,6 +69,7 @@ export const useAccountabilityProcess = ({
   const [linkedContract, setLinkedContract] = useState<any | null>(null);
   const [schoolContracts, setSchoolContracts] = useState<any[]>([]);
   const [batchSiblings, setBatchSiblings] = useState<any[]>([]);
+  const [partialBalanceChildren, setPartialBalanceChildren] = useState<any[]>([]);
   const [checkingDocId, setCheckingDocId] = useState<string | null>(null);
   const [supplierSearch, setSupplierSearch] = useState('');
   const [entrySearch, setEntrySearch] = useState('');
@@ -78,6 +79,7 @@ export const useAccountabilityProcess = ({
   const resetForm = () => {
     setSelectedEntry(null);
     setBatchSiblings([]);
+    setPartialBalanceChildren([]);
     setProcessStatus('Em Andamento');
     setIsContractBased(false);
     setIsChamadaPublica(false);
@@ -239,6 +241,16 @@ export const useAccountabilityProcess = ({
     } else {
       setBatchSiblings([]);
     }
+
+    if (selectedEntry?.id) {
+      supabase
+        .from('financial_entries')
+        .select('id, date, payment_date, description, value, status, is_reconciled, parent_entry_id')
+        .eq('parent_entry_id', selectedEntry.id)
+        .then(({ data }) => setPartialBalanceChildren(data || []));
+    } else {
+      setPartialBalanceChildren([]);
+    }
   }, [selectedEntry]);
 
   const activeSchoolId = selectedEntry?.school_id || linkedContract?.school_id || (user?.schoolId && user.schoolId !== 'all' ? user.schoolId : null);
@@ -354,7 +366,8 @@ export const useAccountabilityProcess = ({
     const subtotal = items.reduce((acc, it) => acc + (it.quantity || 0) * (it.winner_unit_price || 0), 0);
     const totalAfterDiscount = subtotal - discount;
     const siblingTotal = batchSiblings.reduce((acc, s) => acc + Math.abs(Number(s.value)), 0);
-    const targetValue = selectedEntry ? Math.abs(selectedEntry.value) + siblingTotal : linkedContract?.total_value || 0;
+    const partialTotal = partialBalanceChildren.reduce((acc, c) => acc + Math.abs(Number(c.value)), 0);
+    const targetValue = selectedEntry ? Math.abs(selectedEntry.value) + siblingTotal + partialTotal : linkedContract?.total_value || 0;
 
     if (Math.abs(totalAfterDiscount - targetValue) > 0.01) {
       const errorLabel = selectedEntry ? 'valor da nota' : 'valor total do contrato';
@@ -724,6 +737,7 @@ export const useAccountabilityProcess = ({
     setLinkedContract,
     schoolContracts,
     batchSiblings,
+    partialBalanceChildren,
     checkingDocId,
     setCheckingDocId,
     supplierSearch,

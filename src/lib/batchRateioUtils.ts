@@ -26,6 +26,14 @@ const collapseSpaces = (value?: string | null): string =>
   (value || '').replace(/\s+/g, ' ').trim();
 
 /**
+ * Returns true when an entry represents a partial-payment remaining balance
+ * (created automatically with the "[SALDO]" prefix during split bank reconciliation).
+ * The accountability process already belongs to the primary invoice entry.
+ */
+export const isRemainingBalanceEntry = (description?: string | null): boolean =>
+  String(description || '').trim().toUpperCase().startsWith('[SALDO]');
+
+/**
  * Returns true when an entry has status Estornado / Cancelado.
  * Reversed entries do not require Prestação de Contas (accountability is optional).
  */
@@ -158,16 +166,26 @@ export const groupAvailableEntriesByBatch = (
     }
   }
 
+  // 1b. Index partial-payment ([SALDO]) children by parent_entry_id so the primary entry reflects full invoice value
+  const partialSumByParent = new Map<string, number>();
+  for (const entry of allOutflowEntries) {
+    if (entry.parent_entry_id) {
+      const prev = partialSumByParent.get(entry.parent_entry_id) || 0;
+      partialSumByParent.set(entry.parent_entry_id, Number((prev + Math.abs(Number(entry.value) || 0)).toFixed(2)));
+    }
+  }
+
   // 2. Filter eligible entries (non-skipped Estornado entries remain available as optional)
   const eligible = allOutflowEntries.filter(
     (e) =>
       !e.skip_accountability &&
+      !e.parent_entry_id &&
       !usedEntryIds.has(e.id) &&
       (!e.batch_id || (!usedBatchIds.has(e.batch_id) && !skippedBatchIds.has(e.batch_id))) &&
       e.category !== 'Tarifa Bancária' &&
       e.category !== 'Rendimento de Aplicação' &&
       e.category !== 'Impostos / Tributos' &&
-      !(e.description || '').startsWith('[SALDO]')
+      !isRemainingBalanceEntry(e.description)
   );
 
   // 3. Group eligible rows sharing a batch_id into one representative entry
@@ -176,7 +194,15 @@ export const groupAvailableEntriesByBatch = (
 
   for (const entry of eligible) {
     if (!entry.batch_id) {
-      result.push(entry);
+      const extraPartial = partialSumByParent.get(entry.id) || 0;
+      if (extraPartial > 0) {
+        result.push({
+          ...entry,
+          batch_total_value: Number((Math.abs(Number(entry.value) || 0) + extraPartial).toFixed(2)),
+        });
+      } else {
+        result.push(entry);
+      }
       continue;
     }
     const bucket = batchBuckets.get(entry.batch_id);

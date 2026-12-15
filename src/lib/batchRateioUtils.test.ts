@@ -207,4 +207,40 @@ describe('batchRateioUtils — rateio único na Prestação de Contas', () => {
     expect(requiredIds).toContain('entry-single');
     expect(required).toHaveLength(2); // 1 batch + 1 single non-reversed
   });
+
+  it('soma o valor de [SALDO] vinculado via parent_entry_id no lançamento principal e não lista o [SALDO] separadamente', () => {
+    const partialEntries: any[] = [
+      {
+        id: 'entry-main-1454',
+        school_id: 'school-1',
+        program_id: 'prog-peh',
+        date: '2026-05-21',
+        description: 'MATERIAIS DE LIMPEZA',
+        value: -1454.9,
+        type: 'Saída',
+        status: TransactionStatus.CONCILIADO,
+        category: 'Compra de Produtos',
+        nature: TransactionNature.CUSTEIO,
+      },
+      {
+        id: 'entry-saldo-006',
+        school_id: 'school-1',
+        program_id: 'prog-peh',
+        parent_entry_id: 'entry-main-1454',
+        date: '2026-07-10',
+        description: '[SALDO] MATERIAIS DE LIMPEZA',
+        value: -0.06,
+        type: 'Saída',
+        status: TransactionStatus.PENDENTE,
+        skip_accountability: true,
+        category: 'Compra de Produtos',
+        nature: TransactionNature.CUSTEIO,
+      },
+    ];
+
+    const available = groupAvailableEntriesByBatch(partialEntries, new Set());
+    expect(available).toHaveLength(1);
+    expect(available[0]!.id).toBe('entry-main-1454');
+    expect(available[0]!.batch_total_value).toBe(1454.96);
+  });
 });

@@ -400,10 +400,11 @@ export const useDashboard = (user: User) => {
             });
         }
 
-        // Alert: Missing Accountability (respects unified batch_id rateios and excludes tariffs/taxes/returns/skipped)
+        // Alert: Missing Accountability (respects unified batch_id rateios and excludes tariffs/taxes/returns/skipped/[SALDO])
         const paidExpenses = scopeEntries.filter((e: any) => {
             if (e.type !== 'Saída') return false;
             if (e.skip_accountability) return false;
+            if (String(e.description || '').trim().toUpperCase().startsWith('[SALDO]')) return false;
             if (e.status !== TransactionStatus.PAGO && e.status !== TransactionStatus.CONCILIADO) return false;
             const catNorm = String(e.category || '').trim().toLowerCase();
             if (NON_ACCOUNTABILITY_CATEGORIES.has(catNorm)) return false;

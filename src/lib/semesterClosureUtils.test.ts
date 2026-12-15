@@ -58,6 +58,8 @@ describe('semesterClosureUtils — Cálculos e Validações de Fechamento Semest
             { id: 'e-p2', batch_id: 'b-2', program_id: 'p1', nature: 'Custeio', type: 'Saída' as const, value: -1000, date: '2026-09-01', status: 'Pago', category: 'Compra de Produtos', is_reconciled: false },
             // Estornado não deve contar como pendência
             { id: 'e-est', program_id: 'p1', nature: 'Custeio', type: 'Saída' as const, value: -500, date: '2026-09-05', status: 'Estornado', category: 'Compra de Produtos', is_reconciled: false },
+            // Pagamento complementar [SALDO] não exige nova prestação de contas (já vinculada ao valor principal)
+            { id: 'e-saldo', program_id: 'p1', nature: 'Custeio', type: 'Saída' as const, value: -0.06, date: '2026-07-10', status: 'Conciliado', category: 'Compra de Produtos', description: '[SALDO] MATERIAIS DE LIMPEZA', is_reconciled: true },
         ];
 
         const validation = computeClosureValidations({

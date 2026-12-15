@@ -67,6 +67,8 @@ export const useReconciliationMutations = ({
             auth_number: null,
             payment_date: null,
             status: TransactionStatus.PENDENTE,
+            skip_accountability: true,
+            parent_entry_id: original.parent_entry_id || original.id,
             description: `[SALDO] ${original.description}`,
             batch_id: null, // Force to null so it's a standalone entry, not grouped in Rateio
             created_at: new Date().toISOString(),

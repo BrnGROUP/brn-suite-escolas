@@ -112,6 +112,7 @@ export interface FinancialEntry {
     locked_by_closure_id?: string;
     notes?: string | null;
     skip_accountability?: boolean;
+    parent_entry_id?: string | null;
 }
 
 export interface Alert {

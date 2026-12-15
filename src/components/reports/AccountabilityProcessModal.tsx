@@ -85,6 +85,7 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
     setLinkedContract,
     schoolContracts,
     batchSiblings,
+    partialBalanceChildren,
     checkingDocId,
     setCheckingDocId,
     supplierSearch,
@@ -106,7 +107,8 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
 
   const ValueCounter = () => {
     const siblingTotal = batchSiblings.reduce((acc, s) => acc + Math.abs(Number(s.value)), 0);
-    const target = selectedEntry ? Math.abs(selectedEntry.value) + siblingTotal : (linkedContract?.total_value || 0);
+    const partialTotal = partialBalanceChildren.reduce((acc, c) => acc + Math.abs(Number(c.value)), 0);
+    const target = selectedEntry ? Math.abs(selectedEntry.value) + siblingTotal + partialTotal : (linkedContract?.total_value || 0);
     const subtotal = items.reduce((acc, it) => acc + ((it.quantity || 0) * (it.winner_unit_price || 0)), 0);
     const totalAfterDiscount = subtotal - discount;
     const remaining = target - totalAfterDiscount;
@@ -116,10 +118,11 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3 bg-white/[0.02] p-3.5 sm:p-5 rounded-2xl md:rounded-3xl border border-white/5 shadow-2xl">
         <div className="flex flex-col gap-1.5 p-3 bg-black/20 rounded-xl md:rounded-2xl border border-white/5 min-w-0">
           <span className="text-[8px] uppercase font-black text-slate-500 tracking-widest leading-none truncate">
-            {selectedEntry ? (batchSiblings.length > 0 ? 'Total da Nota' : 'Lançamento') : 'Valor Contrato'}
+            {selectedEntry ? (batchSiblings.length > 0 || partialBalanceChildren.length > 0 ? 'Total da Nota' : 'Lançamento') : 'Valor Contrato'}
           </span>
           <span className="text-xs sm:text-[13px] font-bold text-white whitespace-nowrap">{formatCurrency(target)}</span>
           {batchSiblings.length > 0 && <span className="text-[7px] text-cyan-400 font-bold">Rateio ({batchSiblings.length + 1} rubricas)</span>}
+          {partialBalanceChildren.length > 0 && <span className="text-[7px] text-amber-400 font-bold">+{partialBalanceChildren.length} pagto(s) complementar(es)</span>}
         </div>
         <div className="flex flex-col gap-1.5 p-3 bg-black/20 rounded-xl md:rounded-2xl border border-white/5 min-w-0">
           <span className="text-[8px] uppercase font-black text-slate-500 tracking-widest leading-none truncate">Soma Itens</span>
@@ -318,6 +321,51 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                       <span className="text-[8px] font-black text-cyan-400/70 uppercase tracking-widest">Valor Total da Nota Fiscal</span>
                       <span className="text-[12px] font-black text-cyan-400">
                         {formatCurrency(Math.abs(selectedEntry.value) + batchSiblings.reduce((acc, s) => acc + Math.abs(Number(s.value)), 0))}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Linked Partial Payments ([SALDO]) */}
+                {partialBalanceChildren.length > 0 && selectedEntry && (
+                  <div className="mt-4 p-4 bg-amber-500/5 border border-amber-500/20 rounded-2xl space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="material-symbols-outlined text-amber-400 text-sm shrink-0">payments</span>
+                        <span className="text-[9px] font-black text-amber-300 uppercase tracking-widest truncate">
+                          Pagamento em Partes ([SALDO] Vinculado)
+                        </span>
+                      </div>
+                      <span className="text-[8px] font-black px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/25 uppercase shrink-0">
+                        {partialBalanceChildren.length + 1} pagamentos
+                      </span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {[selectedEntry, ...partialBalanceChildren].map((part: any, idx: number) => (
+                        <div key={part.id || idx} className="flex items-center justify-between gap-2 p-2 bg-black/30 rounded-xl border border-white/5 text-[10px]">
+                          <div className="min-w-0">
+                            <span className="font-bold text-slate-200 uppercase truncate block">
+                              {idx === 0 ? 'Pagamento Principal' : part.description}
+                            </span>
+                            <span className="text-[9px] text-slate-500">
+                              {(part.payment_date || part.date)
+                                ? new Date((part.payment_date || part.date) + 'T12:00:00').toLocaleDateString('pt-BR')
+                                : 'Sem data'}
+                            </span>
+                          </div>
+                          <span className="font-black text-white whitespace-nowrap shrink-0">
+                            {formatCurrency(Math.abs(Number(part.value) || 0))}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex items-center justify-between pt-2 border-t border-amber-500/15">
+                      <span className="text-[8px] font-black text-amber-400/80 uppercase tracking-widest">Total Consolidado da Nota</span>
+                      <span className="text-[12px] font-black text-amber-300">
+                        {formatCurrency(
+                          Math.abs(Number(selectedEntry.value) || 0) +
+                          partialBalanceChildren.reduce((acc, c) => acc + Math.abs(Number(c.value) || 0), 0)
+                        )}
                       </span>
                     </div>
                   </div>
