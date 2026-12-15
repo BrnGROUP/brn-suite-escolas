@@ -1,6 +1,6 @@
 import React from 'react';
 import { User, Supplier } from '../../types';
-import { formatCurrency, printDocument, getContractPrintTitle } from '../../lib/printUtils';
+import { formatCurrency, printDocument, getContractPrintTitle, roundCurrency, sumItemTotals } from '../../lib/printUtils';
 import { generateContratoServicoHTML, generateAditivoHTML } from '../../lib/documentTemplates';
 import { getBatchItemRubricLabel, isReversedEntryStatus } from '../../lib/batchRateioUtils';
 import { useAccountabilityProcess } from '../../hooks/useAccountabilityProcess';
@@ -108,10 +108,10 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
   const ValueCounter = () => {
     const siblingTotal = batchSiblings.reduce((acc, s) => acc + Math.abs(Number(s.value)), 0);
     const partialTotal = partialBalanceChildren.reduce((acc, c) => acc + Math.abs(Number(c.value)), 0);
-    const target = selectedEntry ? Math.abs(selectedEntry.value) + siblingTotal + partialTotal : (linkedContract?.total_value || 0);
-    const subtotal = items.reduce((acc, it) => acc + ((it.quantity || 0) * (it.winner_unit_price || 0)), 0);
-    const totalAfterDiscount = subtotal - discount;
-    const remaining = target - totalAfterDiscount;
+    const target = roundCurrency(selectedEntry ? Math.abs(selectedEntry.value) + siblingTotal + partialTotal : (linkedContract?.total_value || 0));
+    const subtotal = sumItemTotals(items, it => it.quantity, it => it.winner_unit_price);
+    const totalAfterDiscount = roundCurrency(subtotal - discount);
+    const remaining = roundCurrency(target - totalAfterDiscount);
     const isOk = Math.abs(remaining) < 0.01;
 
     return (

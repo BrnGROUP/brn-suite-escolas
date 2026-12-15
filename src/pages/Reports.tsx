@@ -9,7 +9,7 @@ import {
   SCHOOL_STATUS_FILTER_OPTIONS,
   SchoolStatusFilter
 } from '../lib/schoolStatus';
-import { printDocument, getContractPrintTitle, getDocumentPrintTitle } from '../lib/printUtils';
+import { printDocument, getContractPrintTitle, getDocumentPrintTitle, sumItemTotals } from '../lib/printUtils';
 import {
   generateAtaHTML, 
   generateConsolidacaoHTML, 
@@ -260,7 +260,7 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
               supplier_name: contract.suppliers?.name || 'Vencedor',
               supplier_cnpj: contract.suppliers?.cnpj || null,
               is_winner: true,
-              total_value: docItems.reduce((acc: number, it: any) => acc + (it.quantity || 0) * (it.winner_unit_price || 0), 0),
+              total_value: sumItemTotals(docItems, (it: any) => it.quantity, (it: any) => it.winner_unit_price),
               suppliers: contract.suppliers,
               accountability_quote_items: docItems.map((it: any) => ({
                 description: it.description,

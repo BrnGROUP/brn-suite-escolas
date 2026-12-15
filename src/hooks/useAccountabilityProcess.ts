@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabaseClient';
 import { User, FinancialEntry, AccountabilityItem, AccountabilityQuoteItem, Supplier } from '../types';
 import { useToast } from '../context/ToastContext';
 import { parseInvoiceXML } from '../lib/xmlParser';
+import { formatCurrency, roundCurrency, sumItemTotals } from '../lib/printUtils';
 import { isChamadaPublicaEntry } from '../lib/orderAuthorizationText';
 import { useFileUpload } from './useFileUpload';
 
@@ -363,11 +364,13 @@ export const useAccountabilityProcess = ({
       }
     }
 
-    const subtotal = items.reduce((acc, it) => acc + (it.quantity || 0) * (it.winner_unit_price || 0), 0);
-    const totalAfterDiscount = subtotal - discount;
+    const subtotal = sumItemTotals(items, it => it.quantity, it => it.winner_unit_price);
+    const totalAfterDiscount = roundCurrency(subtotal - discount);
     const siblingTotal = batchSiblings.reduce((acc, s) => acc + Math.abs(Number(s.value)), 0);
     const partialTotal = partialBalanceChildren.reduce((acc, c) => acc + Math.abs(Number(c.value)), 0);
-    const targetValue = selectedEntry ? Math.abs(selectedEntry.value) + siblingTotal + partialTotal : linkedContract?.total_value || 0;
+    const targetValue = roundCurrency(
+      selectedEntry ? Math.abs(selectedEntry.value) + siblingTotal + partialTotal : linkedContract?.total_value || 0
+    );
 
     if (Math.abs(totalAfterDiscount - targetValue) > 0.01) {
       const errorLabel = selectedEntry ? 'valor da nota' : 'valor total do contrato';
@@ -468,7 +471,7 @@ export const useAccountabilityProcess = ({
 
       if (!skipCompetitors) {
         for (const comp of competitorQuotes) {
-          const totalVal = comp.items.reduce((acc, curr) => acc + (curr.quantity || 0) * (curr.unit_price || 0), 0);
+          const totalVal = sumItemTotals(comp.items, curr => curr.quantity, curr => curr.unit_price);
           const { data: q, error: qe } = await supabase
             .from('accountability_quotes')
             .insert({
@@ -616,11 +619,13 @@ export const useAccountabilityProcess = ({
     try {
       const text = await file.text();
       // Use helper from Fase 3 central services
-      const { items: newItemsList, competitorPrices } = parseInvoiceXML(text);
+      const { items: newItemsList, competitorPrices, discount: xmlDiscount } = parseInvoiceXML(text);
 
       if (newItemsList.length === 0) {
         return addToast('Nenhum item encontrado no XML.', 'warning');
       }
+
+      const isEmptyInitial = items.length === 1 && !items[0]?.description;
 
       setItems(prev => {
         const current = prev.length === 1 && !prev[0]?.description ? [] : prev;
@@ -643,7 +648,12 @@ export const useAccountabilityProcess = ({
         return updated;
       });
 
-      addToast(`${newItemsList.length} itens importados com sucesso!`, 'success');
+      if (xmlDiscount > 0) {
+        setDiscount(prev => (isEmptyInitial ? xmlDiscount : roundCurrency((prev || 0) + xmlDiscount)));
+      }
+
+      const discountNote = xmlDiscount > 0 ? ` Desconto de ${formatCurrency(xmlDiscount)} aplicado.` : '';
+      addToast(`${newItemsList.length} itens importados com sucesso!${discountNote}`, 'success');
     } catch (error: any) {
       console.error('XML Import Error:', error);
       // Abort and warn Option B

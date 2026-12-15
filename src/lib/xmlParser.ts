@@ -1,3 +1,5 @@
+import { roundCurrency } from './printUtils';
+
 export interface ParsedXMLItem {
   description: string;
   quantity: number;
@@ -8,10 +10,11 @@ export interface ParsedXMLItem {
 export interface ParseXMLResult {
   items: ParsedXMLItem[];
   competitorPrices: { p1: number; p2: number }[];
+  discount: number;
 }
 
 /**
- * Parses an NF-e or NFS-e XML string into structured items and calculated competitor quotes.
+ * Parses an NF-e or NFS-e XML string into structured items, calculated competitor quotes, and total discount.
  *
  * Implements strict schema validation (Option B):
  * If the XML does not match standard NF-e (<det>) or NFS-e (<xDescServ>) formats,
@@ -29,6 +32,7 @@ export const parseInvoiceXML = (text: string): ParseXMLResult => {
 
   const items: ParsedXMLItem[] = [];
   const competitorPrices: { p1: number; p2: number }[] = [];
+  let discount = 0;
 
   // Price factor multipliers (from legacy constants)
   const P1_FACTOR = 1.016;
@@ -37,6 +41,8 @@ export const parseInvoiceXML = (text: string): ParseXMLResult => {
   // 1. Detect Standard NF-e (Products)
   const detElements = xmlDoc.getElementsByTagName('det');
   if (detElements.length > 0) {
+    let itemDiscountSum = 0;
+
     for (let i = 0; i < detElements.length; i++) {
       const det = detElements[i];
       if (!det) continue;
@@ -48,8 +54,13 @@ export const parseInvoiceXML = (text: string): ParseXMLResult => {
       const quantity = parseFloat(prod.getElementsByTagName('qCom')[0]?.textContent || '0');
       const unit = prod.getElementsByTagName('uCom')[0]?.textContent || 'un';
       const winnerPrice = parseFloat(prod.getElementsByTagName('vUnCom')[0]?.textContent || '0');
+      const itemDiscount = parseFloat(prod.getElementsByTagName('vDesc')[0]?.textContent || '0');
 
       if (!description) continue;
+
+      if (!isNaN(itemDiscount) && itemDiscount > 0) {
+        itemDiscountSum += roundCurrency(itemDiscount);
+      }
 
       items.push({
         description: description.trim().toUpperCase(),
@@ -63,6 +74,16 @@ export const parseInvoiceXML = (text: string): ParseXMLResult => {
         p2: Number((winnerPrice * P2_FACTOR).toFixed(2))
       });
     }
+
+    // Prefer official NF-e total discount (<ICMSTot><vDesc>), fallback to sum of item-level <prod><vDesc>
+    const icmsTot = xmlDoc.getElementsByTagName('ICMSTot')[0];
+    const totalVDescText = icmsTot?.getElementsByTagName('vDesc')[0]?.textContent;
+    const parsedTotalVDesc = totalVDescText ? parseFloat(totalVDescText) : 0;
+    if (!isNaN(parsedTotalVDesc) && parsedTotalVDesc > 0) {
+      discount = roundCurrency(parsedTotalVDesc);
+    } else if (itemDiscountSum > 0) {
+      discount = roundCurrency(itemDiscountSum);
+    }
   }
   // 2. Detect NFS-e (Services - National Standard)
   else {
@@ -72,6 +93,14 @@ export const parseInvoiceXML = (text: string): ParseXMLResult => {
     if (xDescServ) {
       const totalValue = parseFloat(vServ || '0');
       const finalVal = isNaN(totalValue) ? 0 : totalValue;
+
+      const nfseDiscountText =
+        xmlDoc.getElementsByTagName('vDescIncond')[0]?.textContent ||
+        xmlDoc.getElementsByTagName('DescontoIncondicionado')[0]?.textContent;
+      const parsedNfseDiscount = nfseDiscountText ? parseFloat(nfseDiscountText) : 0;
+      if (!isNaN(parsedNfseDiscount) && parsedNfseDiscount > 0) {
+        discount = roundCurrency(parsedNfseDiscount);
+      }
 
       // Try to split items by '***' or other delimiters if present
       if (xDescServ.includes('***')) {
@@ -129,5 +158,5 @@ export const parseInvoiceXML = (text: string): ParseXMLResult => {
     }
   }
 
-  return { items, competitorPrices };
+  return { items, competitorPrices, discount };
 };

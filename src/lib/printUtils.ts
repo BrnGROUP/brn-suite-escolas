@@ -4,6 +4,38 @@ export const formatCurrency = (value: number) => {
 };
 
 /**
+ * Rounds a monetary value to 2 decimal places using half-up precision,
+ * avoiding IEEE-754 floating-point drift (e.g. 1.005 -> 1.01).
+ */
+export const roundCurrency = (value: number): number => {
+    const num = Number(value) || 0;
+    if (!Number.isFinite(num) || num === 0) return 0;
+    return Math.round((num + Math.sign(num) * 1e-10) * 100) / 100;
+};
+
+/**
+ * Calculates an invoice item's line total rounded to 2 decimal places,
+ * matching the official SEFAZ NF-e rule (<vProd> = round2(qCom * vUnCom)).
+ */
+export const calcItemTotal = (quantity: number | undefined | null, unitPrice: number | undefined | null): number => {
+    const qty = Number(quantity) || 0;
+    const price = Number(unitPrice) || 0;
+    return roundCurrency(qty * price);
+};
+
+/**
+ * Sums item line totals after per-item 2-decimal rounding (SEFAZ NF-e rule).
+ */
+export const sumItemTotals = <T>(
+    items: T[],
+    getQty: (item: T) => number | undefined | null,
+    getUnitPrice: (item: T) => number | undefined | null
+): number => {
+    const total = items.reduce((acc, item) => acc + calcItemTotal(getQty(item), getUnitPrice(item)), 0);
+    return roundCurrency(total);
+};
+
+/**
  * Formats unit prices with at least 2 decimal places and up to 6 significant decimal places
  * so fractional NF-e unit prices (e.g. R$ 5,2385) remain exact without adding trailing zeros to 2-decimal prices.
  */

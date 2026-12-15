@@ -1,5 +1,6 @@
 import React from 'react';
 import { AccountabilityItem, AccountabilityQuoteItem } from '../../types';
+import { calcItemTotal, formatCurrency } from '../../lib/printUtils';
 
 interface AccountabilityItemsTableProps {
   items: Partial<AccountabilityItem>[];
@@ -165,6 +166,18 @@ export const AccountabilityItemsTable: React.FC<AccountabilityItemsTableProps> =
                 <span className="material-symbols-outlined text-[18px] sm:text-[20px]">delete</span>
                 <span className="sm:hidden text-[10px] font-bold ml-2">Remover Item</span>
               </button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between pt-1.5 border-t border-white/[0.04] text-[10px]">
+            <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500/80">
+              Item {String(idx + 1).padStart(2, '0')}
+            </span>
+            <div className="flex items-center gap-1.5 tabular-nums">
+              <span className="text-[9px] font-bold uppercase tracking-widest text-slate-500/80">Subtotal</span>
+              <span className="text-[11px] font-bold text-slate-300">
+                {formatCurrency(calcItemTotal(item.quantity, item.winner_unit_price))}
+              </span>
             </div>
           </div>
 

@@ -1,4 +1,4 @@
-import { formatCurrency, formatUnitPrice, numberToWords, numberToWordsPure, getSchoolDayBefore, getQuoteDate, formatCNPJ, escapeHtml, escapeHtmlDeep } from './printUtils';
+import { formatCurrency, formatUnitPrice, calcItemTotal, numberToWords, numberToWordsPure, getSchoolDayBefore, getQuoteDate, formatCNPJ, escapeHtml, escapeHtmlDeep } from './printUtils';
 import { getOrdemAuthorizationText, isChamadaPublicaEntry, CustomOrderAuthorizationRule } from './orderAuthorizationText';
 import { formatBatchRubricLabel, getBatchBaseDescription, getBatchTotalValue } from './batchRateioUtils';
 
@@ -540,12 +540,12 @@ ${getDocumentBaseCSS(customStyles, true, '1.5cm')}
                     <td class="${pC === minP && pC > 0 ? 'bg-yellow-100' : ''}">${pC ? formatUnitPrice(pC) : ''}</td>
                     <td>${formatUnitPrice(minP)}</td>
                     <td>Prop (${pA === minP ? 'A' : pB === minP ? 'B' : 'C'})</td>
-                    <td>${pA === minP ? formatCurrency(pA * it.quantity) : ''}</td>
-                    <td>${pB === minP ? formatCurrency(pB * it.quantity) : ''}</td>
-                    <td>${pC === minP ? formatCurrency(pC * it.quantity) : ''}</td>
-                    <td>${pA ? formatCurrency(pA * it.quantity) : ''}</td>
-                    <td>${pB ? formatCurrency(pB * it.quantity) : ''}</td>
-                    <td>${pC ? formatCurrency(pC * it.quantity) : ''}</td>
+                    <td>${pA === minP ? formatCurrency(calcItemTotal(it.quantity, pA)) : ''}</td>
+                    <td>${pB === minP ? formatCurrency(calcItemTotal(it.quantity, pB)) : ''}</td>
+                    <td>${pC === minP ? formatCurrency(calcItemTotal(it.quantity, pC)) : ''}</td>
+                    <td>${pA ? formatCurrency(calcItemTotal(it.quantity, pA)) : ''}</td>
+                    <td>${pB ? formatCurrency(calcItemTotal(it.quantity, pB)) : ''}</td>
+                    <td>${pC ? formatCurrency(calcItemTotal(it.quantity, pC)) : ''}</td>
                 </tr>`;
     }).join('')}
             </tbody>
@@ -692,7 +692,7 @@ ${getDocumentBaseCSS(customStyles, false, '1.5cm 1cm 1.5cm 1cm')}
                     <td class="text-center">${it.unit || ''}</td>
                     <td class="text-center">${it.quantity || ''}</td>
                     <td class="text-right">${it.winner_unit_price ? formatUnitPrice(it.winner_unit_price) : ''}</td>
-                    <td class="text-right font-bold">${it.description ? formatCurrency((it.quantity || 0) * (it.winner_unit_price || 0)) : ''}</td>
+                    <td class="text-right font-bold">${it.description ? formatCurrency(calcItemTotal(it.quantity, it.winner_unit_price)) : ''}</td>
                 </tr>
                 `).join('')}
             </tbody>
@@ -952,7 +952,7 @@ ${getDocumentBaseCSS(customStyles, false, '1.5cm 1cm 1.5cm 1cm')}
                     <td class="text-center">${it.unit || ''}</td>
                     <td class="text-center">${it.quantity || ''}</td>
                     <td class="text-right">${price ? formatUnitPrice(price) : ''}</td>
-                    <td class="text-right font-bold">${price ? formatCurrency(price * it.quantity) : ''}</td>
+                    <td class="text-right font-bold">${price ? formatCurrency(calcItemTotal(it.quantity, price)) : ''}</td>
                 </tr>`;
     }).join('')}
             </tbody>

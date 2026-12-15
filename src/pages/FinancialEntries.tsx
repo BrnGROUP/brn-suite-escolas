@@ -23,6 +23,7 @@ import { filterReprogrammedBalances } from '../lib/financialCalculations';
 import { useToast } from '../context/ToastContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { updateContractStatusFromEntries } from '../lib/contractStatusHelper';
+import { calcItemTotal } from '../lib/printUtils';
 
 const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
     const { confirm } = useConfirm();
@@ -261,7 +262,7 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                                 description: item.description,
                                 quantity: Number(item.quantity || 1),
                                 unitPrice: Number(item.winner_unit_price || 0),
-                                totalPrice: Number(item.quantity || 1) * Number(item.winner_unit_price || 0),
+                                totalPrice: calcItemTotal(item.quantity ?? 1, item.winner_unit_price),
                                 paymentNumber: e.auth_number || '-',
                                 paymentDate: e.payment_date || ''
                             });
