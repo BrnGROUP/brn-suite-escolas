@@ -83,7 +83,6 @@ const FilterBar: React.FC<FilterBarProps> = ({
         if (filters.supplier) count += 1;
         if (filters.startDate || filters.endDate) count += 1;
         if (filters.nature) count += 1;
-        if (filters.search?.trim()) count += 1;
         return count;
     }, [filters]);
 
@@ -206,12 +205,12 @@ const FilterBar: React.FC<FilterBarProps> = ({
 
     return (
         <div className="flex flex-col gap-3">
-            {/* Row 1: Primary Flow Control + Advanced Filters Action */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
+            {/* Row 1: Primary Flow Control + Inline Quick Search + Advanced Filters Action */}
+            <div className="flex flex-wrap items-center gap-2.5">
                 <div
                     role="group"
                     aria-label="Filtros principais de fluxo"
-                    className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-[#111a22] border border-white/10"
+                    className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl bg-[#111a22] border border-white/10 shrink-0"
                 >
                     {flowFilters.map((item) => {
                         const isActive = quickFilter === item.id;
@@ -234,6 +233,35 @@ const FilterBar: React.FC<FilterBarProps> = ({
                             </button>
                         );
                     })}
+                </div>
+
+                {/* Compact Inline Search Input */}
+                <div className="relative flex-1 min-w-[200px] sm:min-w-[240px] lg:max-w-[340px] xl:max-w-[380px]">
+                    <span
+                        className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-500 pointer-events-none"
+                        style={{ fontSize: '16px' }}
+                    >
+                        search
+                    </span>
+                    <input
+                        type="text"
+                        aria-label="Pesquisar Lançamento"
+                        value={filters.search}
+                        onChange={e => setFilters({ ...filters, search: e.target.value })}
+                        placeholder="Pesquisar descrição, valor, NF, fornecedor..."
+                        className="w-full h-9 bg-[#111a22] text-white text-xs pl-9 pr-8 rounded-xl border border-white/10 outline-none focus:border-primary placeholder:text-slate-500 transition-colors"
+                    />
+                    {filters.search && (
+                        <button
+                            type="button"
+                            aria-label="Limpar pesquisa"
+                            title="Limpar pesquisa"
+                            onClick={() => setFilters({ ...filters, search: '' })}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-md flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+                        >
+                            <span className="material-symbols-outlined" style={{ fontSize: '14px' }}>close</span>
+                        </button>
+                    )}
                 </div>
 
                 <div className="flex items-center gap-2 ml-auto shrink-0">
@@ -408,11 +436,7 @@ const FilterBar: React.FC<FilterBarProps> = ({
                             {filteredSuppliers.map((s: any, i: number) => <option key={s.id || `supplier-${i}`} value={s.id}>{s.name}{s.cnpj ? ` (${s.cnpj})` : ''}</option>)}
                         </select>
                     </div>
-                    <div className="md:col-span-3 lg:col-span-4 flex flex-col gap-2">
-                        <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Pesquisar Lançamento</label>
-                        <input type="text" aria-label="Pesquisar Lançamento" value={filters.search} onChange={e => setFilters({ ...filters, search: e.target.value })} className="w-full bg-[#1c2936] text-white text-xs h-10 px-4 rounded-xl border border-white/10 outline-none focus:border-primary" placeholder="Busque por descrição, valor (ou total da NF), escola, fornecedor..." />
-                    </div>
-                    <div className="md:col-span-1 lg:col-span-2 grid grid-cols-2 gap-2">
+                    <div className="md:col-span-3 lg:col-span-2 lg:col-start-5 grid grid-cols-2 gap-2">
                         <button onClick={clearFilters} className="bg-white/5 border border-white/10 text-white text-[10px] font-black uppercase tracking-tighter h-10 rounded-xl hover:bg-white/10 transition-colors">Limpar</button>
                         <button onClick={onPrintReport} className="bg-blue-600 border border-blue-500 text-white text-[10px] font-black uppercase tracking-tighter h-10 rounded-xl hover:bg-blue-700 transition-colors flex items-center justify-center gap-2">
                             <span className="material-symbols-outlined text-sm">print</span>
