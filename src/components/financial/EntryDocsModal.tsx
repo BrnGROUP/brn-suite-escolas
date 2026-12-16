@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { supabase } from '../../lib/supabaseClient';
 import { useQuery } from '@tanstack/react-query';
 import { useToast } from '../../context/ToastContext';
-import { printDocument, getContractPrintTitle } from '../../lib/printUtils';
+import { printDocument, getContractPrintTitle, getDocumentPrintTitle } from '../../lib/printUtils';
 import {
     generateAtaHTML,
     generateOrdemHTML,
@@ -26,29 +26,58 @@ interface EntryDocsModalProps {
 const EntryDocsModal: React.FC<EntryDocsModalProps> = ({ isOpen, onClose, entry }) => {
     const { addToast } = useToast();
     const { customRules: orderAuthRules } = useOrderAuthorizationRules();
+    const [isGeneratingReceipt, setIsGeneratingReceipt] = useState(false);
 
     const { data: process, isLoading } = useQuery({
-        queryKey: ['accountability_process_for_entry', entry?.id],
+        queryKey: ['accountability_process_for_entry', entry?.id, entry?.batch_id || null],
         queryFn: async () => {
             if (!entry?.id) return null;
-            const { data, error } = await supabase
+
+            const selectClause = `
+                *, 
+                schools(name),
+                financial_entries(*, schools(*), programs(name), rubrics(name), suppliers(*), payment_methods(name), supplier_contracts(*, schools(*), programs(name), rubrics(name), suppliers(*))),
+                supplier_contracts(*, schools(*), programs(name), rubrics(name), suppliers(*)),
+                accountability_items(*),
+                accountability_quotes(*, suppliers(*), accountability_quote_items(*))
+            `;
+
+            let batchRows: any[] | null = null;
+            if (entry.batch_id) {
+                const { data: siblings } = await supabase
+                    .from('financial_entries')
+                    .select('id, batch_id, value, nature, description, rubric_id, status, is_reconciled, rubrics(name), programs(name)')
+                    .eq('batch_id', entry.batch_id);
+                batchRows = siblings || null;
+            }
+
+            let { data, error } = await supabase
                 .from('accountability_processes')
-                .select(`
-                    *, 
-                    schools(name),
-                    financial_entries(*, schools(*), programs(name), rubrics(name), suppliers(*), payment_methods(name), supplier_contracts(*, schools(*), programs(name), rubrics(name), suppliers(*))),
-                    supplier_contracts(*, schools(*), programs(name), rubrics(name), suppliers(*)),
-                    accountability_items(*),
-                    accountability_quotes(*, suppliers(*), accountability_quote_items(*))
-                `)
+                .select(selectClause)
                 .eq('financial_entry_id', entry.id)
                 .maybeSingle();
 
             if (error) throw error;
+
+            // If this entry is a rateio sibling, resolve the unified process linked to any sibling in the same batch
+            if (!data && batchRows && batchRows.length > 1) {
+                const siblingIds = batchRows.map((row: any) => row.id).filter(Boolean);
+                const { data: batchProc, error: batchProcErr } = await supabase
+                    .from('accountability_processes')
+                    .select(selectClause)
+                    .in('financial_entry_id', siblingIds)
+                    .limit(1)
+                    .maybeSingle();
+
+                if (batchProcErr) throw batchProcErr;
+                data = batchProc;
+            }
+
             if (!data) return null;
             return {
                 ...data,
-                contract: (data as any).supplier_contracts || (data as any).financial_entries?.supplier_contracts || null
+                contract: (data as any).supplier_contracts || (data as any).financial_entries?.supplier_contracts || null,
+                ...(batchRows && batchRows.length > 1 ? { batch_entries: batchRows } : {})
             };
         },
         enabled: !!entry?.id && isOpen
@@ -96,22 +125,51 @@ const EntryDocsModal: React.FC<EntryDocsModalProps> = ({ isOpen, onClose, entry 
                     addToast(firstWarning, 'warning');
                 }
             }
-            const printTitle = type === 'contrato' ? getContractPrintTitle(printProcess) : undefined;
+            const printTitle = type === 'contrato'
+                ? getContractPrintTitle(printProcess)
+                : getDocumentPrintTitle(printProcess, type);
             printDocument(html, printTitle);
         } catch (error: any) {
             addToast(error.message, 'error');
         }
     };
 
-    const handlePrintDirectReceipt = () => {
-        if (!entry) return;
-        const mockProcess = {
-            id: 'mock',
-            financial_entries: [entry],
-            quotes: [],
-            discount: 0
-        };
-        handlePrint(mockProcess, 'recibo');
+    const handlePrintDirectReceipt = async () => {
+        if (!entry || isGeneratingReceipt) return;
+        setIsGeneratingReceipt(true);
+        try {
+            const [entryRes, batchRes] = await Promise.all([
+                supabase
+                    .from('financial_entries')
+                    .select('*, schools(*), programs(name), rubrics(name), suppliers(*), payment_methods(name)')
+                    .eq('id', entry.id)
+                    .maybeSingle(),
+                entry.batch_id
+                    ? supabase
+                          .from('financial_entries')
+                          .select('id, batch_id, value, nature, description, rubric_id, status, is_reconciled, rubrics(name), programs(name)')
+                          .eq('batch_id', entry.batch_id)
+                    : Promise.resolve({ data: null, error: null })
+            ]);
+
+            if (entryRes.error) throw entryRes.error;
+
+            const hydratedEntry = entryRes.data || entry;
+            const batchEntries = batchRes.data && batchRes.data.length > 1 ? batchRes.data : undefined;
+
+            const mockProcess = {
+                id: 'mock',
+                financial_entries: [hydratedEntry],
+                ...(batchEntries ? { batch_entries: batchEntries } : {}),
+                quotes: [],
+                discount: 0
+            };
+            handlePrint(mockProcess, 'recibo');
+        } catch (error: any) {
+            addToast(`Erro ao carregar dados completos do recibo: ${error?.message || 'falha inesperada'}`, 'error');
+        } finally {
+            setIsGeneratingReceipt(false);
+        }
     };
 
     return (
@@ -189,20 +247,44 @@ const EntryDocsModal: React.FC<EntryDocsModalProps> = ({ isOpen, onClose, entry 
 
                         </div>
                     ) : (
-                        <div className="flex flex-col items-center justify-center py-6 gap-4 text-center">
-                            <div className="w-16 h-16 rounded-full bg-red-500/10 text-red-400 flex items-center justify-center mb-2">
-                                <span className="material-symbols-outlined text-3xl">sentiment_dissatisfied</span>
+                        <div className="flex flex-col items-center justify-center py-4 gap-4 text-center">
+                            <div className="w-full p-4 rounded-2xl bg-amber-500/10 border border-amber-500/25 flex items-start gap-3 text-left">
+                                <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
+                                    <span className="material-symbols-outlined text-2xl">warning</span>
+                                </div>
+                                <div className="space-y-1 min-w-0">
+                                    <h3 className="text-amber-200 font-black text-xs uppercase tracking-wider">
+                                        Prestação de Contas ainda não criada
+                                    </h3>
+                                    <p className="text-xs text-amber-100/80 leading-relaxed">
+                                        Este lançamento ainda não possui um processo de prestação de contas vinculado.
+                                        Ata, Ordem de Compra, Consolidação e Cotações só ficam disponíveis após criar a
+                                        prestação na aba <strong>Prestação de Contas</strong>.
+                                    </p>
+                                </div>
                             </div>
-                            <h3 className="text-white font-bold">Sem Prestação de Contas</h3>
-                            <p className="text-sm text-slate-400 max-w-[300px]">
-                                Este lançamento ainda não possui um processo de prestação de contas vinculado.
+
+                            <p className="text-[11px] text-slate-400 max-w-sm leading-relaxed">
+                                Precisa apenas do recibo agora? Você pode emitir um <strong>recibo avulso</strong> abaixo
+                                — os dados completos da escola e do fornecedor (incluindo CNPJ e carimbo) serão carregados automaticamente.
                             </p>
 
-                            <div className="w-full h-px bg-white/5 my-2"></div>
-
-                            <button onClick={handlePrintDirectReceipt} className="w-full p-4 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 rounded-2xl transition-all flex items-center justify-center gap-3 group">
-                                <span className="material-symbols-outlined text-2xl group-hover:scale-110 transition-transform">payments</span>
-                                <span className="text-[11px] font-black uppercase tracking-widest">Gerar Recibo Avulso</span>
+                            <button
+                                onClick={handlePrintDirectReceipt}
+                                disabled={isGeneratingReceipt}
+                                className="w-full p-4 bg-primary/10 hover:bg-primary/20 disabled:opacity-60 disabled:cursor-wait text-primary border border-primary/20 rounded-2xl transition-all flex items-center justify-center gap-3 group"
+                            >
+                                {isGeneratingReceipt ? (
+                                    <>
+                                        <div className="w-5 h-5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                                        <span className="text-[11px] font-black uppercase tracking-widest">Carregando dados do recibo...</span>
+                                    </>
+                                ) : (
+                                    <>
+                                        <span className="material-symbols-outlined text-2xl group-hover:scale-110 transition-transform">payments</span>
+                                        <span className="text-[11px] font-black uppercase tracking-widest">Gerar Recibo Avulso</span>
+                                    </>
+                                )}
                             </button>
                         </div>
                     )}

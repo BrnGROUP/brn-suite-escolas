@@ -170,6 +170,54 @@ describe('documentTemplates', () => {
         expect(html.toUpperCase()).toContain('FORNECEDOR A LTDA');
     });
 
+    it('deve gerar Recibo Avulso sem imprimir undefined quando endereco da escola estiver ausente', () => {
+        const directReceiptProcess = {
+            id: 'mock',
+            financial_entries: [
+                {
+                    id: 'entry-direct-1',
+                    value: -898.03,
+                    date: '2026-11-17',
+                    invoice_date: '2026-10-20',
+                    payment_date: '2026-11-17',
+                    document_number: '3411',
+                    auth_number: '238842',
+                    programs: { name: 'FNDE / PNAE' },
+                    rubrics: { name: 'Chamada Pública' },
+                    schools: {
+                        name: 'MONSENHOR LUIS CARLOS DE OLIVEIRA BARBOSA',
+                        cnpj: '00.769.209/0001-14',
+                        address: null,
+                        city: 'Ibateguara',
+                        uf: 'AL'
+                    },
+                    suppliers: {
+                        id: 'sup-1',
+                        name: 'COOPERATIVA VALE DO PARAIBA',
+                        cnpj: '31.239.326/0001-08',
+                        address: 'AV INDUSTRIAL, 1500A',
+                        cep: '57780-000',
+                        city: 'Capela',
+                        uf: 'AL',
+                        stamp_url: 'https://example.com/stamp.png'
+                    }
+                }
+            ],
+            quotes: [],
+            discount: 0
+        };
+
+        const html = generateReciboHTML(directReceiptProcess as any);
+        expect(html).not.toContain('undefined');
+        expect(html).toContain('31.239.326/0001-08');
+        expect(html).toContain('AV INDUSTRIAL, 1500A');
+        expect(html).toContain('57780-000');
+        expect(html).toContain('Capela/AL');
+        expect(html).toContain('https://example.com/stamp.png');
+        expect(html).toContain('ENDEREÇO NÃO INFORMADO');
+        expect(html).toContain('898,03');
+    });
+
     it('deve gerar Cotacao HTML corretamente', () => {
         const html = generateCotacaoHTML(mockProcess, 0);
         expect(html).toContain('PLANILHA DE PESQUISA DE PREÇOS');

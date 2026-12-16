@@ -750,7 +750,10 @@ export const generateReciboHTML = (process: DocumentProcess) => {
         ? paymentDate.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) 
         : '_____ de _______________________ de 20___';
 
-    const totalValue = (winner?.total_value || 0) - (process.discount || 0);
+    const totalValue = Math.max(
+        0,
+        (winner?.total_value ?? Math.abs(Number(entry?.value || 0))) - (process.discount || 0)
+    );
 
     const rubricName = rubricDisplay;
     const programName = program?.name?.toUpperCase() || 'PNAE/FNDE';
@@ -826,7 +829,7 @@ ${getDocumentBaseCSS(customStyles, false, '0')}
 
         <div class="p-8 text-justified text-[14px] bg-gray-50/30 rounded-2xl border border-gray-100">
             RECEBEMOS DO <strong>${(school?.conselho_escolar || `CONSELHO ESCOLAR DA ESCOLA ESTADUAL ${school?.name || 'UNIDADE EXECUTORA'}`).toUpperCase()}</strong>, 
-            CNPJ <strong>${formatCNPJ(school?.cnpj)}</strong>, SITUADO NA <strong>${school?.address?.toUpperCase()}${school?.city ? `, NO MUNICÍPIO DE ${school.city.toUpperCase()}` : ''}${school?.uf ? ` - ${school.uf.toUpperCase()}` : ''}${school?.cep ? `, CEP: ${school.cep}` : ''}</strong>, 
+            CNPJ <strong>${formatCNPJ(school?.cnpj)}</strong>, SITUADO NA <strong>${(school?.address || 'ENDEREÇO NÃO INFORMADO').toUpperCase()}${school?.city ? `, NO MUNICÍPIO DE ${school.city.toUpperCase()}` : ''}${school?.uf ? ` - ${school.uf.toUpperCase()}` : ''}${school?.cep ? `, CEP: ${school.cep}` : ''}</strong>, 
             A IMPORTÂNCIA DE <strong>${formatCurrency(totalValue)} (${numberToWords(totalValue).toUpperCase()})</strong>, 
             REFERENTE A COMPRA DE PRODUTOS CONFORME NOTA FISCAL DE Nº <strong>${entry?.document_number || entry?.invoice_number || '_______'}</strong>, 
             DATADA DE <strong>${dispInvoiceDate}</strong>.
