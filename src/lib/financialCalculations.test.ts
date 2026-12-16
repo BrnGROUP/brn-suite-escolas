@@ -85,6 +85,23 @@ describe('calculateFinancialStats', () => {
     const stats = calculateFinancialStats(entries);
     expect(stats.rendimentos).toBe(80);
   });
+
+  it('should completely exclude suspended entries (is_suspended = true) from all calculations', () => {
+    const entries: EntryLike[] = [
+      { value: 1000, type: 'Entrada', status: TransactionStatus.RECEBIDO, category: 'Repasse', is_suspended: false },
+      { value: 500, type: 'Entrada', status: TransactionStatus.RECEBIDO, category: 'Repasse', is_suspended: true },
+      { value: -300, type: 'Saída', status: TransactionStatus.PAGO, category: 'Compra', is_suspended: false },
+      { value: -200, type: 'Saída', status: TransactionStatus.PENDENTE, category: 'Compra', is_suspended: true },
+    ];
+
+    const stats = calculateFinancialStats(entries, 100);
+    expect(stats.receita).toBe(1000);
+    expect(stats.despesa).toBe(300);
+    expect(stats.saldo).toBe(700);
+    expect(stats.totalDisponivel).toBe(800);
+    expect(stats.pendencias).toBe(0);
+    expect(stats.repasses).toBe(1000);
+  });
 });
 
 describe('filterReprogrammedBalances', () => {

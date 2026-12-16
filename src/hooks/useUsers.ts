@@ -1,16 +1,30 @@
 import { useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
-import { User, UserRole, School, RolePermission } from '../types';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+    User,
+    UserRole,
+    School,
+    Supplier,
+    RolePermission,
+    UserPermission,
+    PermissionResource
+} from '../types';
 import { useToast } from '../context/ToastContext';
 import { useConfirm } from '../context/ConfirmContext';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+    canModifyUserPermissions,
+    DEFAULT_ROLE_PERMISSIONS,
+    isUserPendingApproval
+} from '../lib/permissions';
+import { computeFieldDiff, logAuditEvent } from '../lib/auditLogger';
 
 export interface SupportRequest {
     id: string;
-    user_id: string;
+    user_id?: string;
     name: string;
     email: string;
-    phone: string;
+    phone?: string;
     message: string;
     status: 'Pendente' | 'Em Atendimento' | 'Resolvido';
     created_at: string;
@@ -22,39 +36,24 @@ export interface UserForm {
     email: string;
     role: UserRole;
     schoolId?: string;
+    supplierId?: string;
     gee?: string;
     assignedSchools?: string[];
     active: boolean;
     avatar_url?: string;
 }
 
-const DEFAULT_ROLE_PERMISSIONS = [
-    { role: 'Administrador', resource: 'entries', can_view: true, can_create: true, can_edit: true, can_delete: true },
-    { role: 'Administrador', resource: 'schools', can_view: true, can_create: true, can_edit: true, can_delete: true },
-    { role: 'Administrador', resource: 'reports', can_view: true, can_create: true, can_edit: true, can_delete: true },
-    { role: 'Administrador', resource: 'settings', can_view: true, can_create: true, can_edit: true, can_delete: true },
-    { role: 'Administrador', resource: 'users', can_view: true, can_create: true, can_edit: true, can_delete: true },
-    { role: 'Operador', resource: 'entries', can_view: true, can_create: true, can_edit: true, can_delete: true },
-    { role: 'Operador', resource: 'schools', can_view: true, can_create: true, can_edit: true, can_delete: true },
-    { role: 'Operador', resource: 'reports', can_view: true, can_create: true, can_edit: true, can_delete: true },
-    { role: 'Operador', resource: 'settings', can_view: true, can_create: true, can_edit: true, can_delete: true },
-    { role: 'Operador', resource: 'users', can_view: true, can_create: true, can_edit: true, can_delete: false },
-    { role: 'Diretor', resource: 'entries', can_view: true, can_create: true, can_edit: true, can_delete: true },
-    { role: 'Diretor', resource: 'schools', can_view: true, can_create: false, can_edit: true, can_delete: false },
-    { role: 'Diretor', resource: 'reports', can_view: true, can_create: true, can_edit: true, can_delete: true },
-    { role: 'Diretor', resource: 'settings', can_view: true, can_create: false, can_edit: false, can_delete: false },
-    { role: 'Diretor', resource: 'users', can_view: false, can_create: false, can_edit: false, can_delete: false },
-    { role: 'Técnico GEE', resource: 'entries', can_view: true, can_create: false, can_edit: false, can_delete: false },
-    { role: 'Técnico GEE', resource: 'schools', can_view: true, can_create: false, can_edit: false, can_delete: false },
-    { role: 'Técnico GEE', resource: 'reports', can_view: true, can_create: false, can_edit: true, can_delete: false },
-    { role: 'Técnico GEE', resource: 'settings', can_view: true, can_create: false, can_edit: false, can_delete: false },
-    { role: 'Técnico GEE', resource: 'users', can_view: false, can_create: false, can_edit: false, can_delete: false },
-    { role: 'Cliente', resource: 'entries', can_view: true, can_create: false, can_edit: false, can_delete: false },
-    { role: 'Cliente', resource: 'schools', can_view: true, can_create: false, can_edit: false, can_delete: false },
-    { role: 'Cliente', resource: 'reports', can_view: true, can_create: false, can_edit: false, can_delete: false },
-    { role: 'Cliente', resource: 'settings', can_view: false, can_create: false, can_edit: false, can_delete: false },
-    { role: 'Cliente', resource: 'users', can_view: false, can_create: false, can_edit: false, can_delete: false },
-];
+type PermissionFieldKey = 'canView' | 'canCreate' | 'canEdit' | 'canSuspend' | 'canDelete';
+
+const fieldToDbColumn = (field: PermissionFieldKey): keyof Pick<RolePermission, 'can_view' | 'can_create' | 'can_edit' | 'can_suspend' | 'can_delete'> => {
+    switch (field) {
+        case 'canView': return 'can_view';
+        case 'canCreate': return 'can_create';
+        case 'canEdit': return 'can_edit';
+        case 'canSuspend': return 'can_suspend';
+        case 'canDelete': return 'can_delete';
+    }
+};
 
 export const useUsers = (currentUser: User) => {
     const queryClient = useQueryClient();
@@ -78,12 +77,13 @@ export const useUsers = (currentUser: User) => {
         queryFn: async () => {
             const { data, error } = await supabase.from('users').select('*').order('name');
             if (error) throw error;
-            return data.map(u => ({
+            return (data || []).map(u => ({
                 id: u.id,
                 name: u.name,
                 email: u.email,
                 role: u.role as UserRole,
                 schoolId: u.school_id,
+                supplierId: u.supplier_id,
                 assignedSchools: u.assigned_schools,
                 active: u.active ?? true,
                 gee: u.gee,
@@ -97,7 +97,7 @@ export const useUsers = (currentUser: User) => {
         queryFn: async () => {
             const { data, error } = await supabase.from('support_requests').select('*').order('created_at', { ascending: false });
             if (error) throw error;
-            return data as SupportRequest[];
+            return (data || []) as SupportRequest[];
         }
     });
 
@@ -106,7 +106,16 @@ export const useUsers = (currentUser: User) => {
         queryFn: async () => {
             const { data, error } = await supabase.from('schools').select('*').order('name');
             if (error) throw error;
-            return data as School[];
+            return (data || []) as School[];
+        }
+    });
+
+    const { data: suppliers = [] } = useQuery({
+        queryKey: ['suppliers_for_users'],
+        queryFn: async () => {
+            const { data, error } = await supabase.from('suppliers').select('id, name, cnpj').order('name');
+            if (error) throw error;
+            return (data || []) as Supplier[];
         }
     });
 
@@ -115,13 +124,16 @@ export const useUsers = (currentUser: User) => {
         queryFn: async () => {
             const { data, error } = await supabase.from('role_permissions').select('*').order('role', { ascending: true });
             if (error) throw error;
+            return (data || []) as RolePermission[];
+        }
+    });
 
-            if (!data || data.length === 0) {
-                const { data: newData, error: insertError } = await supabase.from('role_permissions').upsert(DEFAULT_ROLE_PERMISSIONS, { onConflict: 'role, resource' }).select();
-                if (insertError) throw insertError;
-                return newData || [];
-            }
-            return data;
+    const { data: userPermissions = [], isLoading: isLoadingUserPerms } = useQuery({
+        queryKey: ['user_permissions'],
+        queryFn: async () => {
+            const { data, error } = await supabase.from('user_permissions').select('*');
+            if (error) throw error;
+            return (data || []) as UserPermission[];
         }
     });
 
@@ -129,10 +141,10 @@ export const useUsers = (currentUser: User) => {
         queryKey: ['closure_summary'],
         queryFn: async () => {
             const [entriesRes, reprogRes] = await Promise.all([
-                supabase.from('financial_entries').select('school_id, program_id, value, type'),
+                supabase.from('financial_entries').select('school_id, program_id, value, type, is_suspended'),
                 supabase.from('reprogrammed_balances').select('school_id, program_id, value')
             ]);
-            const entries = entriesRes.data || [];
+            const entries = (entriesRes.data || []).filter((e: any) => !e.is_suspended);
             const reprogs = reprogRes.data || [];
             const map = new Map();
 
@@ -147,7 +159,7 @@ export const useUsers = (currentUser: User) => {
                 if (!map.has(key)) map.set(key, { school_id: e.school_id, program_id: e.program_id, balance: 0 });
                 const val = Number(e.value);
                 if (e.type === 'Entrada') map.get(key).balance += val;
-                else map.get(key).balance -= val;
+                else map.get(key).balance -= Math.abs(val);
             });
 
             return Array.from(map.values());
@@ -157,14 +169,52 @@ export const useUsers = (currentUser: User) => {
 
     // Mutations
     const saveUserMutation = useMutation({
-        mutationFn: async (userData: any) => {
+        mutationFn: async ({ userData, previous }: { userData: any; previous?: User }) => {
             if (userData.id) {
                 const { error } = await supabase.from('users').update(userData).eq('id', userData.id);
                 if (error) throw error;
+                const wasPending = previous ? isUserPendingApproval(previous) : false;
+                const nextPending = isUserPendingApproval({
+                    role: userData.role,
+                    active: userData.active,
+                    schoolId: userData.school_id,
+                    supplierId: userData.supplier_id,
+                    assignedSchools: userData.assigned_schools,
+                });
+                await logAuditEvent({
+                    user: currentUser,
+                    action: wasPending && !nextPending ? 'APPROVE_USER' : 'UPDATE',
+                    entityType: 'user',
+                    entityId: userData.id,
+                    schoolId: userData.school_id || null,
+                    summary: wasPending && !nextPending
+                        ? `Usuário aprovado e vinculado: ${userData.name} (${userData.role})`
+                        : `Usuário atualizado: ${userData.name} (${userData.role})`,
+                    changes: previous ? computeFieldDiff(
+                        {
+                            name: previous.name,
+                            role: previous.role,
+                            school_id: previous.schoolId || null,
+                            supplier_id: previous.supplierId || null,
+                            gee: previous.gee || null,
+                            active: previous.active ?? true,
+                        },
+                        userData,
+                        ['name', 'role', 'school_id', 'supplier_id', 'gee', 'active']
+                    ) : null,
+                });
             } else {
                 const { id, ...insertData } = userData;
-                const { error } = await supabase.from('users').insert([insertData]);
+                const { data: inserted, error } = await supabase.from('users').insert([insertData]).select('id').single();
                 if (error) throw error;
+                await logAuditEvent({
+                    user: currentUser,
+                    action: 'CREATE',
+                    entityType: 'user',
+                    entityId: inserted?.id || null,
+                    schoolId: userData.school_id || null,
+                    summary: `Novo usuário criado: ${userData.name} (${userData.role})`,
+                });
             }
         },
         onSuccess: () => {
@@ -176,25 +226,13 @@ export const useUsers = (currentUser: User) => {
 
     const deleteUserMutation = useMutation({
         mutationFn: async (userId: string) => {
-            // Deletar registros relacionados de forma sequencial para maior controle
-            // 1. Assinaturas de Contrato (Causa comum de erro de FK)
-            const { error: sigError } = await supabase.from('contract_signatures').delete().eq('user_id', userId);
-            if (sigError) console.warn('Aviso: Erro ao remover assinaturas:', sigError.message);
-
-            // 2. Notificações (Ambas as tabelas possíveis no sistema)
+            const target = users.find(u => u.id === userId);
+            await supabase.from('contract_signatures').delete().eq('user_id', userId);
             await supabase.from('notifications').delete().eq('user_id', userId);
             await supabase.from('accountability_notifications').delete().eq('user_id', userId);
+            await supabase.from('support_requests').delete().eq('user_id', userId);
+            await supabase.from('user_permissions').delete().eq('user_id', userId);
 
-            // 3. Solicitações de Suporte
-            const { error: supportError } = await supabase.from('support_requests').delete().eq('user_id', userId);
-            if (supportError) console.warn('Aviso: Erro ao remover suporte:', supportError.message);
-
-            // 4. Logs de Auditoria (se vinculados por ID em alguma versão)
-            // Tenta deletar de possíveis tabelas de log/histórico que usem user_id
-            await supabase.from('audit_logs').delete().eq('user_id', userId);
-            await supabase.from('xp_logs').delete().eq('user_id', userId);
-
-            // Deleção final do usuário
             const { error } = await supabase.from('users').delete().eq('id', userId);
 
             if (error) {
@@ -203,6 +241,14 @@ export const useUsers = (currentUser: User) => {
                 }
                 throw error;
             }
+
+            await logAuditEvent({
+                user: currentUser,
+                action: 'DELETE',
+                entityType: 'user',
+                entityId: userId,
+                summary: `Usuário excluído: ${target?.name || userId} (${target?.email || '-'})`,
+            });
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['users'] });
@@ -211,9 +257,20 @@ export const useUsers = (currentUser: User) => {
     });
 
     const toggleStatusMutation = useMutation({
-        mutationFn: async ({ userId, active }: { userId: string, active: boolean }) => {
+        mutationFn: async ({ userId, active }: { userId: string; active: boolean }) => {
+            const target = users.find(u => u.id === userId);
             const { error } = await supabase.from('users').update({ active }).eq('id', userId);
             if (error) throw error;
+            await logAuditEvent({
+                user: currentUser,
+                action: active ? 'REACTIVATE' : 'SUSPEND',
+                entityType: 'user',
+                entityId: userId,
+                summary: active
+                    ? `Usuário reativado: ${target?.name || userId}`
+                    : `Usuário desativado: ${target?.name || userId}`,
+                changes: { active: { old: !active, new: active } },
+            });
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['users'] });
@@ -221,7 +278,7 @@ export const useUsers = (currentUser: User) => {
     });
 
     const updateSupportStatusMutation = useMutation({
-        mutationFn: async ({ id, status }: { id: string, status: SupportRequest['status'] }) => {
+        mutationFn: async ({ id, status }: { id: string; status: SupportRequest['status'] }) => {
             const { error } = await supabase.from('support_requests').update({ status }).eq('id', id);
             if (error) throw error;
         },
@@ -231,31 +288,142 @@ export const useUsers = (currentUser: User) => {
     });
 
     const togglePermissionMutation = useMutation({
-        mutationFn: async ({ role, resource, field }: { role: UserRole, resource: RolePermission['resource'], field: string }) => {
-            const dbField = field === 'canView' ? 'can_view' : field === 'canCreate' ? 'can_create' : field === 'canEdit' ? 'can_edit' : 'can_delete';
+        mutationFn: async ({ role, resource, field }: { role: UserRole; resource: PermissionResource; field: PermissionFieldKey }) => {
+            if (role === UserRole.ADMIN) {
+                throw new Error('As permissões do cargo Administrador são protegidas e não podem ser alteradas.');
+            }
+            const dbField = fieldToDbColumn(field);
             const existing = rolePermissions.find(rp => rp.role === role && rp.resource === resource);
-            const newValue = existing ? !(existing as any)[dbField] : true;
+            const oldValue = existing ? Boolean((existing as any)[dbField]) : false;
+            const newValue = !oldValue;
 
-            if (existing) {
+            if (existing?.id) {
                 const { error } = await supabase.from('role_permissions').update({ [dbField]: newValue }).eq('id', existing.id);
                 if (error) throw error;
             } else {
-                const { error } = await supabase.from('role_permissions').insert([{ role, resource, [dbField]: newValue }]);
+                const base = DEFAULT_ROLE_PERMISSIONS.find(rp => rp.role === role && rp.resource === resource) || {
+                    role,
+                    resource,
+                    can_view: false,
+                    can_create: false,
+                    can_edit: false,
+                    can_suspend: false,
+                    can_delete: false,
+                };
+                const { error } = await supabase
+                    .from('role_permissions')
+                    .upsert([{ ...base, [dbField]: newValue }], { onConflict: 'role, resource' });
                 if (error) throw error;
             }
+
+            await logAuditEvent({
+                user: currentUser,
+                action: 'UPDATE_ROLE_PERMISSION',
+                entityType: 'permission',
+                entityId: `${role}:${resource}`,
+                summary: `Permissão do cargo ${role} alterada em "${resource}" (${dbField}: ${oldValue ? 'Sim' : 'Não'} → ${newValue ? 'Sim' : 'Não'})`,
+                changes: { [`${resource}.${dbField}`]: { old: oldValue, new: newValue } },
+            });
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['role_permissions'] });
+            queryClient.invalidateQueries({ queryKey: ['effective_permissions'] });
+        }
+    });
+
+    const setUserPermissionMutation = useMutation({
+        mutationFn: async ({
+            targetUserId,
+            resource,
+            field,
+            value
+        }: {
+            targetUserId: string;
+            resource: PermissionResource;
+            field: PermissionFieldKey;
+            value: boolean | null;
+        }) => {
+            if (!canModifyUserPermissions(currentUser, targetUserId)) {
+                throw new Error('Você não pode alterar suas próprias permissões.');
+            }
+            const targetUser = users.find(u => u.id === targetUserId);
+            const dbField = fieldToDbColumn(field);
+            const existing = userPermissions.find(up => up.user_id === targetUserId && up.resource === resource);
+            const oldValue = existing ? (existing as any)[dbField] : null;
+
+            const payload: any = {
+                user_id: targetUserId,
+                resource,
+                can_view: existing?.can_view ?? null,
+                can_create: existing?.can_create ?? null,
+                can_edit: existing?.can_edit ?? null,
+                can_suspend: existing?.can_suspend ?? null,
+                can_delete: existing?.can_delete ?? null,
+                [dbField]: value,
+                updated_at: new Date().toISOString(),
+                updated_by: currentUser.id,
+            };
+
+            const { error } = await supabase
+                .from('user_permissions')
+                .upsert([payload], { onConflict: 'user_id, resource' });
+            if (error) throw error;
+
+            await logAuditEvent({
+                user: currentUser,
+                action: 'UPDATE_USER_PERMISSION',
+                entityType: 'permission',
+                entityId: `${targetUserId}:${resource}`,
+                summary: `Permissão individual de ${targetUser?.name || targetUserId} alterada em "${resource}" (${dbField}: ${oldValue === null ? 'Padrão' : oldValue ? 'Sim' : 'Não'} → ${value === null ? 'Padrão' : value ? 'Sim' : 'Não'})`,
+                changes: { [`${resource}.${dbField}`]: { old: oldValue, new: value } },
+            });
+        },
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['user_permissions'] });
+            queryClient.invalidateQueries({ queryKey: ['effective_permissions'] });
+        }
+    });
+
+    const resetUserPermissionsMutation = useMutation({
+        mutationFn: async (targetUserId: string) => {
+            if (!canModifyUserPermissions(currentUser, targetUserId)) {
+                throw new Error('Você não pode alterar suas próprias permissões.');
+            }
+            const targetUser = users.find(u => u.id === targetUserId);
+            const { error } = await supabase.from('user_permissions').delete().eq('user_id', targetUserId);
+            if (error) throw error;
+
+            await logAuditEvent({
+                user: currentUser,
+                action: 'RESET_PERMISSIONS',
+                entityType: 'permission',
+                entityId: targetUserId,
+                summary: `Permissões individuais de ${targetUser?.name || targetUserId} restauradas para o padrão do cargo (${targetUser?.role || '-'})`,
+            });
+        },
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['user_permissions'] });
+            queryClient.invalidateQueries({ queryKey: ['effective_permissions'] });
         }
     });
 
     const resetPermissionsMutation = useMutation({
         mutationFn: async () => {
-            const { error } = await supabase.from('role_permissions').upsert(DEFAULT_ROLE_PERMISSIONS, { onConflict: 'role, resource' });
+            const nonAdminDefaults = DEFAULT_ROLE_PERMISSIONS.filter(rp => rp.role !== UserRole.ADMIN);
+            const { error } = await supabase.from('role_permissions').upsert(nonAdminDefaults, { onConflict: 'role, resource' });
             if (error) throw error;
+
+            await logAuditEvent({
+                user: currentUser,
+                action: 'RESET_PERMISSIONS',
+                entityType: 'permission',
+                entityId: 'role_permissions',
+                summary: 'Permissões padrão de todos os cargos restauradas para a configuração inicial de segurança.',
+            });
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['role_permissions'] });
+            queryClient.invalidateQueries({ queryKey: ['effective_permissions'] });
         }
     });
 
@@ -271,6 +439,13 @@ export const useUsers = (currentUser: User) => {
             }
 
             await supabase.from('periods').insert([{ name: closurePeriodName, is_active: true }]);
+            await logAuditEvent({
+                user: currentUser,
+                action: 'CLOSE_SEMESTER',
+                entityType: 'closure',
+                entityId: closurePeriodName,
+                summary: `Encerramento de exercício realizado para o período ${closurePeriodName} (${inserts.length} saldos reprogramados).`,
+            });
         },
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['closure_summary'] });
@@ -281,7 +456,7 @@ export const useUsers = (currentUser: User) => {
 
     // Helper counts
     const counts = {
-        pendingUsers: users.filter(u => u.active === false || (u.role === UserRole.CLIENTE && !u.schoolId)).length,
+        pendingUsers: users.filter(u => isUserPendingApproval(u)).length,
         pendingSupport: supportRequests.filter(r => r.status === 'Pendente').length
     };
 
@@ -290,13 +465,26 @@ export const useUsers = (currentUser: User) => {
         if (!editingUser) return;
         if (!editingUser.name.trim() || !editingUser.email.trim()) return addToast('Nome e Email são obrigatórios', 'warning');
 
+        if (editingUser.active) {
+            if ((editingUser.role === UserRole.DIRETOR || editingUser.role === UserRole.CLIENTE) && !editingUser.schoolId) {
+                return addToast(`Selecione uma escola para vincular ao cargo ${editingUser.role}.`, 'warning');
+            }
+            if (editingUser.role === UserRole.FORNECEDOR && !editingUser.supplierId) {
+                return addToast('Selecione o fornecedor já cadastrado para vincular a este usuário.', 'warning');
+            }
+            if (editingUser.role === UserRole.TECNICO_GEE && (!editingUser.assignedSchools || editingUser.assignedSchools.length === 0)) {
+                return addToast('Selecione ao menos uma escola da GEE para este Técnico.', 'warning');
+            }
+        }
+
         const userData: any = {
             name: editingUser.name.trim(),
             email: editingUser.email.trim().toLowerCase(),
             role: editingUser.role,
-            school_id: (editingUser.role === UserRole.DIRETOR || editingUser.role === UserRole.CLIENTE) ? editingUser.schoolId : null,
-            gee: editingUser.role === UserRole.TECNICO_GEE ? editingUser.gee : null,
-            assigned_schools: editingUser.role === UserRole.TECNICO_GEE ? editingUser.assignedSchools : null,
+            school_id: (editingUser.role === UserRole.DIRETOR || editingUser.role === UserRole.CLIENTE) ? (editingUser.schoolId || null) : null,
+            supplier_id: editingUser.role === UserRole.FORNECEDOR ? (editingUser.supplierId || null) : null,
+            gee: editingUser.role === UserRole.TECNICO_GEE ? (editingUser.gee || null) : null,
+            assigned_schools: editingUser.role === UserRole.TECNICO_GEE ? (editingUser.assignedSchools || []) : null,
             active: editingUser.active,
             avatar_url: editingUser.avatar_url
         };
@@ -305,7 +493,8 @@ export const useUsers = (currentUser: User) => {
             userData.id = editingUser.id;
         }
 
-        saveUserMutation.mutate(userData, {
+        const previous = editingUser.id ? users.find(u => u.id === editingUser.id) : undefined;
+        saveUserMutation.mutate({ userData, previous }, {
             onError: (err: any) => addToast('Erro ao salvar: ' + err.message, 'error'),
             onSuccess: () => addToast('Usuário salvo com sucesso!', 'success')
         });
@@ -334,16 +523,36 @@ export const useUsers = (currentUser: User) => {
         });
     };
 
-    const handleTogglePermission = (role: UserRole, resource: RolePermission['resource'], field: string) => {
+    const handleTogglePermission = (role: UserRole, resource: PermissionResource, field: PermissionFieldKey) => {
         togglePermissionMutation.mutate({ role, resource, field }, {
             onError: (err: any) => addToast('Erro ao salvar permissão: ' + err.message, 'error')
         });
     };
 
+    const handleSetUserPermission = (targetUserId: string, resource: PermissionResource, field: PermissionFieldKey, value: boolean | null) => {
+        setUserPermissionMutation.mutate({ targetUserId, resource, field, value }, {
+            onError: (err: any) => addToast('Erro ao salvar permissão individual: ' + err.message, 'error')
+        });
+    };
+
+    const handleResetUserPermissions = async (targetUserId: string) => {
+        if (!canModifyUserPermissions(currentUser, targetUserId)) {
+            return addToast('Você não pode alterar suas próprias permissões.', 'warning');
+        }
+        if (!await confirm({
+            title: 'Restaurar Permissões do Usuário',
+            message: 'Remover todas as exceções individuais deste usuário e voltar a herdar 100% as permissões do cargo?',
+        })) return;
+        resetUserPermissionsMutation.mutate(targetUserId, {
+            onError: (err: any) => addToast('Erro ao restaurar permissões: ' + err.message, 'error'),
+            onSuccess: () => addToast('Permissões do usuário restauradas para o padrão do cargo!', 'success')
+        });
+    };
+
     const handleResetPermissions = async () => {
         if (!await confirm({
-            title: 'Redefinir Permissões',
-            message: 'Deseja redefinir todas as permissões para os padrões do sistema? Esta ação afetará todos os usuários instantaneamente.',
+            title: 'Redefinir Permissões dos Cargos',
+            message: 'Deseja redefinir todas as permissões padrão de cargos (somente ADM com exclusão)? Esta ação afetará todos os cargos imediatamente.',
             isDestructive: true
         })) return;
         resetPermissionsMutation.mutate(undefined, {
@@ -383,9 +592,9 @@ export const useUsers = (currentUser: User) => {
     };
 
     return {
-        users, schools, supportRequests, rolePermissions, closureSummary,
+        users, schools, suppliers, supportRequests, rolePermissions, userPermissions, closureSummary,
         loading: isLoadingUsers || isLoadingSupport,
-        isLoadingPerms,
+        isLoadingPerms: isLoadingPerms || isLoadingUserPerms,
         isCalculatingClosure,
         showModal, setShowModal,
         editingUser, setEditingUser,
@@ -401,6 +610,8 @@ export const useUsers = (currentUser: User) => {
         counts,
         handleSupportStatus,
         handleTogglePermission,
+        handleSetUserPermission,
+        handleResetUserPermissions,
         handleResetPermissions,
         handleSendAnnouncement,
         handleSaveUser,

@@ -23,6 +23,7 @@ const LandingPage = lazy(() => import('./pages/LandingPage'));
 const Contract = lazy(() => import('./pages/Contract'));
 const ValidateReport = lazy(() => import('./pages/ValidateReport'));
 const SemesterClosure = lazy(() => import('./pages/SemesterClosure'));
+const AuditLogs = lazy(() => import('./pages/AuditLogs'));
 
 const AppRoutes: React.FC = () => {
     const navigate = useNavigate();
@@ -33,15 +34,19 @@ const AppRoutes: React.FC = () => {
             {/* Public Routes */}
             <Route path="/" element={
                 <LandingPage 
-                    onLoginClick={() => navigate('/login')} 
+                    onLoginClick={() => navigate(currentUser ? '/dashboard' : '/login')} 
                     onGuideClick={() => navigate('/guide')} 
                 />
             } />
             <Route path="/login" element={
-                <Login 
-                    onLogin={() => navigate('/dashboard')} 
-                    onBack={() => navigate('/')} 
-                />
+                currentUser ? (
+                    <Navigate to="/dashboard" replace />
+                ) : (
+                    <Login 
+                        onLogin={() => navigate('/dashboard')} 
+                        onBack={() => navigate('/')} 
+                    />
+                )
             } />
             <Route path="/guide" element={
                 <ProgramsGuide onBack={() => navigate('/')} />
@@ -52,26 +57,38 @@ const AppRoutes: React.FC = () => {
 
             {/* Private Routes (AppLayout + ProtectedRoute) */}
             <Route element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
-                <Route path="/dashboard" element={<Dashboard user={currentUser!} />} />
-                <Route path="/entries" element={<FinancialEntries user={currentUser!} />} />
-                <Route path="/reports" element={<Reports user={currentUser!} />} />
+                <Route path="/dashboard" element={
+                    currentUser?.role === UserRole.FORNECEDOR
+                        ? <Navigate to="/reports" replace />
+                        : <Dashboard user={currentUser!} />
+                } />
+                <Route path="/entries" element={
+                    <ProtectedRoute requiredResource="entries">
+                        <FinancialEntries user={currentUser!} />
+                    </ProtectedRoute>
+                } />
+                <Route path="/reports" element={
+                    <ProtectedRoute requiredResource="reports">
+                        <Reports user={currentUser!} />
+                    </ProtectedRoute>
+                } />
                 <Route path="/notifications" element={<Notifications user={currentUser!} />} />
                 <Route path="/settings" element={<Settings user={currentUser!} />} />
                 <Route path="/help" element={<Help user={currentUser!} />} />
                 
-                {/* Role Protected Private Routes */}
+                {/* Role & Permission Protected Private Routes */}
                 <Route path="/reconciliation" element={
-                    <ProtectedRoute allowedRoles={[UserRole.ADMIN, UserRole.OPERADOR, UserRole.TECNICO_GEE]}>
+                    <ProtectedRoute requiredResource="reconciliation">
                         <BankReconciliation user={currentUser!} />
                     </ProtectedRoute>
                 } />
                 <Route path="/vault" element={
-                    <ProtectedRoute allowedRoles={[UserRole.ADMIN, UserRole.OPERADOR, UserRole.TECNICO_GEE]}>
+                    <ProtectedRoute requiredResource="vault">
                         <DocumentSafe user={currentUser!} />
                     </ProtectedRoute>
                 } />
                 <Route path="/schools" element={
-                    <ProtectedRoute allowedRoles={[UserRole.ADMIN, UserRole.OPERADOR, UserRole.TECNICO_GEE]}>
+                    <ProtectedRoute requiredResource="schools">
                         <Schools user={currentUser!} />
                     </ProtectedRoute>
                 } />
@@ -85,8 +102,13 @@ const AppRoutes: React.FC = () => {
                         <Users user={currentUser!} />
                     </ProtectedRoute>
                 } />
+                <Route path="/audit-logs" element={
+                    <ProtectedRoute allowedRoles={[UserRole.ADMIN]}>
+                        <AuditLogs user={currentUser!} />
+                    </ProtectedRoute>
+                } />
                 <Route path="/fechamento" element={
-                    <ProtectedRoute allowedRoles={[UserRole.ADMIN, UserRole.OPERADOR]}>
+                    <ProtectedRoute requiredResource="fechamento">
                         <SemesterClosure user={currentUser!} />
                     </ProtectedRoute>
                 } />

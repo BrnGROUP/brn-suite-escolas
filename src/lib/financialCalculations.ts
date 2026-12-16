@@ -7,6 +7,7 @@ export interface EntryLike {
   category?: string | null;
   nature?: string | null;
   date?: string | null;
+  is_suspended?: boolean | null;
 }
 
 export interface FinancialStats {
@@ -88,6 +89,7 @@ export const calculateFinancialStats = (
   let reembolsos = 0;
 
   entries.forEach((e) => {
+    if (e.is_suspended) return;
     const val = Number(e.value);
     const absVal = Math.abs(val);
 

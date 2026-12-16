@@ -28,6 +28,8 @@ import { supabase } from '../lib/supabaseClient';
 import { usePermissions, useAccessibleSchools } from '../hooks/usePermissions';
 import { useReports } from '../hooks/useReports';
 import { useToast } from '../context/ToastContext';
+import { logAuditEvent } from '../lib/auditLogger';
+import SuspendRecordModal from '../components/common/SuspendRecordModal';
 import { useConfirm } from '../context/ConfirmContext';
 import { formatCurrency } from '../lib/printUtils';
 
@@ -87,6 +89,10 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
 
   // Permissions
   const reportPerm = usePermissions(user, 'reports');
+  const entryPerm = usePermissions(user, 'entries');
+  const isSupplier = user.role === UserRole.FORNECEDOR;
+  const [suspendingProcess, setSuspendingProcess] = useState<AccountabilityProcess | null>(null);
+  const [isSuspendingProcess, setIsSuspendingProcess] = useState(false);
   const accessibleSchools = useAccessibleSchools(user, schools);
   const operationalSchools = useMemo(
     () => filterOperationalSchools(accessibleSchools),
@@ -315,34 +321,146 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
   };
 
   const handleDelete = async (id: string) => {
+    if (!reportPerm.canDelete && user.role !== UserRole.ADMIN) {
+      addToast('Apenas administradores (ou usuários autorizados) podem excluir prestações definitivamente. Utilize a opção Suspender.', 'warning');
+      return;
+    }
     if (!await confirm({
       title: 'Excluir Prestação de Contas',
       message: 'Tem certeza que deseja excluir esta prestação de contas? Esta ação é irreversível.',
       isDestructive: true
     })) return;
 
+    const target = processes.find((p: any) => p.id === id);
     const { error } = await supabase.from('accountability_processes').delete().eq('id', id);
 
     if (error) {
       addToast('Erro ao excluir: ' + error.message, 'error');
     } else {
+      await logAuditEvent({
+        user,
+        action: 'DELETE',
+        entityType: 'accountability',
+        entityId: id,
+        entryId: (target as any)?.financial_entry_id || null,
+        schoolId: (target as any)?.school_id || null,
+        summary: `Prestação de contas excluída: ${(target as any)?.financial_entries?.description || (target as any)?.description || id}`,
+      });
       addToast('Excluído com sucesso.', 'success');
       refresh();
     }
   };
 
+  const handleConfirmSuspendProcess = async (reason: string) => {
+    if (!suspendingProcess) return;
+    if (!reportPerm.canSuspend) {
+      addToast('Você não tem permissão para suspender prestações de contas.', 'warning');
+      return;
+    }
+    setIsSuspendingProcess(true);
+    try {
+      const { error } = await supabase
+        .from('accountability_processes')
+        .update({
+          is_suspended: true,
+          suspended_at: new Date().toISOString(),
+          suspended_by: user.id,
+          suspended_by_name: user.name,
+          suspension_reason: reason,
+        })
+        .eq('id', suspendingProcess.id);
+      if (error) throw error;
+
+      const label = (suspendingProcess as any)?.financial_entries?.description || suspendingProcess.description || 'Prestação de Contas';
+      await logAuditEvent({
+        user,
+        action: 'SUSPEND',
+        entityType: 'accountability',
+        entityId: suspendingProcess.id,
+        entryId: suspendingProcess.financial_entry_id || null,
+        schoolId: suspendingProcess.school_id || null,
+        summary: `Prestação de contas suspensa: ${label} (Motivo: ${reason})`,
+        changes: {
+          is_suspended: { old: false, new: true },
+          suspension_reason: { old: (suspendingProcess as any).suspension_reason || null, new: reason },
+        },
+      });
+      addToast('Prestação de contas suspensa e destacada nos alertas do painel.', 'success');
+      setSuspendingProcess(null);
+      refresh();
+    } catch (err: any) {
+      addToast('Erro ao suspender prestação: ' + err.message, 'error');
+    } finally {
+      setIsSuspendingProcess(false);
+    }
+  };
+
+  const handleReactivateProcess = async (proc: AccountabilityProcess) => {
+    if (!reportPerm.canSuspend) {
+      addToast('Você não tem permissão para reativar prestações de contas.', 'warning');
+      return;
+    }
+    const label = (proc as any)?.financial_entries?.description || proc.description || 'Prestação de Contas';
+    if (!await confirm({
+      title: 'Reativar Prestação de Contas',
+      message: `Deseja reativar "${label}"? Ela voltará a constar como válida no sistema.`,
+    })) return;
+
+    const { error } = await supabase
+      .from('accountability_processes')
+      .update({
+        is_suspended: false,
+        suspended_at: null,
+        suspended_by: null,
+        suspended_by_name: null,
+        suspension_reason: null,
+      })
+      .eq('id', proc.id);
+
+    if (error) {
+      addToast('Erro ao reativar: ' + error.message, 'error');
+      return;
+    }
+
+    await logAuditEvent({
+      user,
+      action: 'REACTIVATE',
+      entityType: 'accountability',
+      entityId: proc.id,
+      entryId: proc.financial_entry_id || null,
+      schoolId: proc.school_id || null,
+      summary: `Prestação de contas reativada: ${label}`,
+      changes: { is_suspended: { old: true, new: false } },
+    });
+    addToast('Prestação de contas reativada com sucesso!', 'success');
+    refresh();
+  };
+
   const handleDeleteContract = async (id: string) => {
+    if (!reportPerm.canDelete && user.role !== UserRole.ADMIN) {
+      addToast('Apenas administradores (ou usuários autorizados) podem excluir contratos.', 'warning');
+      return;
+    }
     if (!await confirm({
       title: 'Excluir Contrato de Fornecedor',
       message: 'Tem certeza que deseja excluir este contrato? Isso não excluirá os lançamentos vinculados.',
       isDestructive: true
     })) return;
 
+    const target = contracts.find((c: any) => c.id === id);
     const { error } = await supabase.from('supplier_contracts').delete().eq('id', id);
 
     if (error) {
       addToast('Erro ao excluir contrato: ' + error.message, 'error');
     } else {
+      await logAuditEvent({
+        user,
+        action: 'DELETE',
+        entityType: 'contract',
+        entityId: id,
+        schoolId: target?.school_id || null,
+        summary: `Contrato excluído: ${target?.description || id}`,
+      });
       addToast('Contrato excluído com sucesso.', 'success');
       refresh();
     }
@@ -485,7 +603,7 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
           </div>
 
           {/* Action Buttons */}
-          {reportPerm.canCreate && user.role !== UserRole.DIRETOR && (
+          {reportPerm.canCreate && !isSupplier && (
             <div className="flex items-center gap-2 md:gap-3 flex-wrap">
               <button
                 onClick={() => setShowNewContractModal(true)}
@@ -662,8 +780,15 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
           processes={processes}
           onEdit={handleEditProcess}
           onDelete={handleDelete}
+          onSuspend={(proc) => setSuspendingProcess(proc)}
+          onReactivate={handleReactivateProcess}
           onPrint={handlePrint}
           onEditEntry={handleEditEntry}
+          canEdit={reportPerm.canEdit}
+          canSuspend={reportPerm.canSuspend}
+          canDelete={reportPerm.canDelete}
+          canEditEntry={entryPerm.canEdit}
+          isSupplier={isSupplier}
         />
       ) : (
         <ContractsTable
@@ -673,6 +798,9 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
           onPrint={handlePrintContract}
           onPrintAll={handlePrintAllContractDocs}
           onManageDocuments={handleManageDocuments}
+          canEdit={reportPerm.canEdit}
+          canDelete={reportPerm.canDelete}
+          isSupplier={isSupplier}
         />
       )}
 
@@ -722,6 +850,15 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
         onSave={refresh}
         editingId={editingContractId}
         defaultSchoolId={filters.schoolId}
+      />
+
+      <SuspendRecordModal
+        isOpen={Boolean(suspendingProcess)}
+        onClose={() => setSuspendingProcess(null)}
+        onConfirm={handleConfirmSuspendProcess}
+        title="Suspender Prestação de Contas"
+        recordLabel={(suspendingProcess as any)?.financial_entries?.description || suspendingProcess?.description || 'Prestação de Contas'}
+        isSubmitting={isSuspendingProcess}
       />
 
       {selectedContractForDocs && (

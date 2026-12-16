@@ -9,11 +9,15 @@ interface FinancialTableProps {
     loading: boolean;
     selectedIds: string[];
     canEdit: boolean;
+    canSuspend?: boolean;
+    canDelete?: boolean;
     isAdmin: boolean;
     onToggleSelect: (id: string) => void;
     onToggleSelectAll: () => void;
     onEdit: (entry: FinancialEntryExtended) => void;
     onDelete: (entry: FinancialEntryExtended) => void;
+    onSuspend?: (entry: FinancialEntryExtended) => void;
+    onReactivate?: (entry: FinancialEntryExtended) => void;
     onManageDocs: (entry: FinancialEntryExtended) => void;
     onConciliate: (id: string, currentStatus: string) => void;
 }
@@ -23,14 +27,19 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
     loading,
     selectedIds,
     canEdit,
+    canSuspend = false,
+    canDelete = false,
     isAdmin,
     onToggleSelect,
     onToggleSelectAll,
     onEdit,
     onDelete,
+    onSuspend,
+    onReactivate,
     onManageDocs,
     onConciliate
 }) => {
+    const showCheckboxes = canEdit || canDelete;
     const [notePreviewEntry, setNotePreviewEntry] = React.useState<FinancialEntryExtended | null>(null);
 
     React.useEffect(() => {
@@ -87,7 +96,7 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
                         const hasPaymentVoucher = !!(entry.attachments && entry.attachments.some((a: any) => a.category === 'Comprovante' || a.category === 'Comprovante de Pagamento' || a.name?.toLowerCase().includes('comprovante')));
 
                         return (
-                            <div key={entry.id} className="p-4 flex flex-col gap-4 hover:bg-white/[0.02] transition-colors relative overflow-hidden group">
+                            <div key={entry.id} className={`p-4 flex flex-col gap-4 transition-colors relative overflow-hidden group ${entry.is_suspended ? 'bg-rose-500/[0.06] border-l-4 border-l-rose-500' : 'hover:bg-white/[0.02]'}`}>
                                 {/* Subtle background glow for entry type */}
                                 <div className={`absolute -right-4 -top-4 w-16 h-16 rounded-full blur-2xl opacity-10 transition-opacity ${entry.type === 'Entrada' ? 'bg-green-500' : 'bg-red-500'}`} />
 
@@ -102,7 +111,16 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
                                             </span>
                                         </div>
                                         <h4 className="text-sm text-white font-bold leading-tight mt-1 line-clamp-2 flex items-center gap-2 flex-wrap">
-                                            <span>{entry.description}</span>
+                                            <span className={entry.is_suspended ? 'line-through text-slate-400' : ''}>{entry.description}</span>
+                                            {entry.is_suspended && (
+                                                <span
+                                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[9px] font-black uppercase tracking-wider shrink-0"
+                                                    title={entry.suspension_reason ? `Suspenso${entry.suspended_by_name ? ` por ${entry.suspended_by_name}` : ''}: ${entry.suspension_reason}` : 'Lançamento suspenso (fora dos cálculos)'}
+                                                >
+                                                    <span className="material-symbols-outlined text-[12px]">pause_circle</span>
+                                                    Suspenso
+                                                </span>
+                                            )}
                                             {entry.batch_id && (entry.batch_count || 0) > 1 && (
                                                 <span
                                                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[9px] font-black uppercase tracking-wider shrink-0"
@@ -129,7 +147,7 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
                                         </h4>
                                     </div>
                                     <div className="flex flex-col items-end gap-1.5 shrink-0">
-                                        <div className={`text-base font-black tracking-tight ${entry.value < 0 || entry.type === 'Saída' ? 'text-red-400' : 'text-green-400'}`}>
+                                        <div className={`text-base font-black tracking-tight ${entry.is_suspended ? 'line-through text-slate-500' : (entry.value < 0 || entry.type === 'Saída' ? 'text-red-400' : 'text-green-400')}`}>
                                             {(entry.type === 'Saída' ? -Math.abs(entry.value) : entry.value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                                         </div>
                                         {entry.batch_id && entry.batch_total_value && (entry.batch_count || 0) > 1 && (
@@ -186,19 +204,30 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
                                         <span className="material-symbols-outlined text-sm">payments</span>
                                         {entry.payment_method}
                                     </div>
-                                    {canEdit && (
-                                        <div className="flex items-center gap-2">
-                                            <button onClick={() => onManageDocs(entry)} className="w-11 h-11 rounded-xl bg-blue-500/10 text-blue-400 flex items-center justify-center transition-all active:scale-95 shadow-sm border border-blue-500/20" title="Documentos (Recibo, Ata, etc)">
-                                                <span className="material-symbols-outlined text-[20px]">description</span>
-                                            </button>
-                                            <button onClick={() => onEdit(entry)} className="w-11 h-11 rounded-xl bg-primary/10 text-primary flex items-center justify-center transition-all active:scale-95 shadow-sm border border-primary/20">
+                                    <div className="flex items-center gap-2">
+                                        <button onClick={() => onManageDocs(entry)} className="w-11 h-11 rounded-xl bg-blue-500/10 text-blue-400 flex items-center justify-center transition-all active:scale-95 shadow-sm border border-blue-500/20" title="Documentos (Recibo, Ata, etc)">
+                                            <span className="material-symbols-outlined text-[20px]">description</span>
+                                        </button>
+                                        {canEdit && (
+                                            <button onClick={() => onEdit(entry)} className="w-11 h-11 rounded-xl bg-primary/10 text-primary flex items-center justify-center transition-all active:scale-95 shadow-sm border border-primary/20" title="Editar">
                                                 <span className="material-symbols-outlined text-[20px]">edit</span>
                                             </button>
-                                            <button onClick={() => onDelete(entry)} className="w-11 h-11 rounded-xl bg-red-500/10 text-red-400 flex items-center justify-center transition-all active:scale-95 shadow-sm border border-red-500/20">
-                                                <span className="material-symbols-outlined text-[20px]">{isAdmin ? 'delete' : (entry.status === TransactionStatus.ESTORNADO ? 'restore_from_trash' : 'block')}</span>
+                                        )}
+                                        {canSuspend && (entry.is_suspended ? onReactivate : onSuspend) && (
+                                            <button
+                                                onClick={() => entry.is_suspended ? onReactivate?.(entry) : onSuspend?.(entry)}
+                                                className={`w-11 h-11 rounded-xl flex items-center justify-center transition-all active:scale-95 shadow-sm border ${entry.is_suspended ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : 'bg-amber-500/10 text-amber-400 border-amber-500/20'}`}
+                                                title={entry.is_suspended ? 'Reativar Lançamento' : 'Suspender Lançamento'}
+                                            >
+                                                <span className="material-symbols-outlined text-[20px]">{entry.is_suspended ? 'play_circle' : 'pause_circle'}</span>
                                             </button>
-                                        </div>
-                                    )}
+                                        )}
+                                        {(canDelete || isAdmin) && (
+                                            <button onClick={() => onDelete(entry)} className="w-11 h-11 rounded-xl bg-red-500/10 text-red-400 flex items-center justify-center transition-all active:scale-95 shadow-sm border border-red-500/20" title="Excluir permanentemente">
+                                                <span className="material-symbols-outlined text-[20px]">delete_forever</span>
+                                            </button>
+                                        )}
+                                    </div>
                                 </div>
                             </div>
                         );
@@ -211,27 +240,29 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
                 <table className="w-full text-left border-collapse min-w-[1000px]">
                     <thead className="bg-[#111a22]/80 backdrop-blur-md sticky top-0 z-10">
                         <tr className="border-b border-surface-border">
-                            <th className="p-5 w-12">
-                                <input
-                                    type="checkbox"
-                                    aria-label="Selecionar todos"
-                                    checked={selectedIds.length === entries.length && entries.length > 0}
-                                    onChange={onToggleSelectAll}
-                                    className="w-4 h-4 rounded border-slate-700 bg-slate-900 text-primary focus:ring-primary focus:ring-offset-background-dark"
-                                />
-                            </th>
+                            {showCheckboxes && (
+                                <th className="p-5 w-12">
+                                    <input
+                                        type="checkbox"
+                                        aria-label="Selecionar todos"
+                                        checked={selectedIds.length === entries.length && entries.length > 0}
+                                        onChange={onToggleSelectAll}
+                                        className="w-4 h-4 rounded border-slate-700 bg-slate-900 text-primary focus:ring-primary focus:ring-offset-background-dark"
+                                    />
+                                </th>
+                            )}
                             <th className="p-5 text-[10px] font-black uppercase tracking-widest text-slate-500">Fluxo</th>
                             <th className="p-5 text-[10px] font-black uppercase tracking-widest text-slate-500">Descrição / Contexto</th>
                             <th className="p-5 text-[10px] font-black uppercase tracking-widest text-slate-500">Recurso & Natureza</th>
                             <th className="p-5 text-[10px] font-black uppercase tracking-widest text-slate-500 text-right">Valor</th>
                             <th className="p-5 text-[10px] font-black uppercase tracking-widest text-slate-500 text-center">Status</th>
-                            {canEdit && <th className="p-5 text-[10px] font-black uppercase tracking-widest text-slate-500 text-center">Gestão</th>}
+                            <th className="p-5 text-[10px] font-black uppercase tracking-widest text-slate-500 text-center">Gestão</th>
                         </tr>
                     </thead>
                     <tbody>
                         {entries.length === 0 ? (
                             <tr>
-                                <td colSpan={canEdit ? 7 : 6} className="p-20 text-center text-slate-500 italic">
+                                <td colSpan={showCheckboxes ? 7 : 6} className="p-20 text-center text-slate-500 italic">
                                     Nenhum lançamento encontrado para os filtros selecionados.
                                 </td>
                             </tr>
@@ -242,16 +273,18 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
                                 const hasPaymentVoucher = !!(entry.attachments && entry.attachments.some((a: any) => a.category === 'Comprovante' || a.category === 'Comprovante de Pagamento' || a.name?.toLowerCase().includes('comprovante')));
 
                                 return (
-                                    <tr key={entry.id} className={`border-b border-surface-border/50 hover:bg-white/5 transition-colors group ${selectedIds.includes(entry.id) ? 'bg-primary/5' : ''}`}>
-                                        <td className="p-5 w-12">
-                                            <input
-                                                type="checkbox"
-                                                aria-label="Selecionar"
-                                                checked={selectedIds.includes(entry.id)}
-                                                onChange={() => onToggleSelect(entry.id)}
-                                                className="w-4 h-4 rounded border-slate-700 bg-slate-900 text-primary"
-                                            />
-                                        </td>
+                                    <tr key={entry.id} className={`border-b border-surface-border/50 transition-colors group ${entry.is_suspended ? 'bg-rose-500/[0.06] border-l-4 border-l-rose-500 hover:bg-rose-500/[0.10]' : selectedIds.includes(entry.id) ? 'bg-primary/5 hover:bg-white/5' : 'hover:bg-white/5'}`}>
+                                        {showCheckboxes && (
+                                            <td className="p-5 w-12">
+                                                <input
+                                                    type="checkbox"
+                                                    aria-label="Selecionar"
+                                                    checked={selectedIds.includes(entry.id)}
+                                                    onChange={() => onToggleSelect(entry.id)}
+                                                    className="w-4 h-4 rounded border-slate-700 bg-slate-900 text-primary"
+                                                />
+                                            </td>
+                                        )}
                                         <td className="p-5">
                                             <div className="flex flex-col">
                                                 <span className={`text-[10px] font-black uppercase tracking-tighter ${entry.type === 'Entrada' ? 'text-green-500' : 'text-orange-500'}`}>
@@ -265,7 +298,16 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
                                         <td className="p-5">
                                             <div className="flex flex-col gap-0.5">
                                                 <span className="text-sm text-white font-bold flex items-center gap-2 flex-wrap">
-                                                    <span className="line-clamp-1">{entry.description}</span>
+                                                    <span className={`line-clamp-1 ${entry.is_suspended ? 'line-through text-slate-400' : ''}`}>{entry.description}</span>
+                                                    {entry.is_suspended && (
+                                                        <span
+                                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[9px] font-black uppercase tracking-wider shrink-0"
+                                                            title={entry.suspension_reason ? `Suspenso${entry.suspended_by_name ? ` por ${entry.suspended_by_name}` : ''}: ${entry.suspension_reason}` : 'Lançamento suspenso (fora dos cálculos)'}
+                                                        >
+                                                            <span className="material-symbols-outlined text-[12px]">pause_circle</span>
+                                                            Suspenso
+                                                        </span>
+                                                    )}
                                                     {entry.batch_id && (entry.batch_count || 0) > 1 && (
                                                         <span
                                                             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[9px] font-black uppercase tracking-wider shrink-0"
@@ -330,7 +372,7 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
                                             </div>
                                         </td>
                                         <td className="p-5 text-right font-mono">
-                                            <div className={`text-sm font-black ${entry.value < 0 || entry.type === 'Saída' ? 'text-red-400' : 'text-green-400'}`}>
+                                            <div className={`text-sm font-black ${entry.is_suspended ? 'line-through text-slate-500' : (entry.value < 0 || entry.type === 'Saída' ? 'text-red-400' : 'text-green-400')}`}>
                                                 {(entry.type === 'Saída' ? -Math.abs(entry.value) : entry.value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                                             </div>
                                             {entry.batch_id && entry.batch_total_value && (entry.batch_count || 0) > 1 && (
@@ -360,23 +402,34 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
                                                 )}
                                             </div>
                                         </td>
-                                        {canEdit && (
-                                            <td className="p-5">
-                                                <div className="flex items-center justify-center gap-2">
-                                                    <button onClick={() => onManageDocs(entry)} className="w-8 h-8 rounded-lg bg-blue-500/10 hover:bg-blue-500 hover:text-white text-blue-400 flex items-center justify-center transition-all" title="Documentos (Recibo, Ata, etc)">
-                                                        <span className="material-symbols-outlined text-[18px]">description</span>
-                                                    </button>
+                                        <td className="p-5">
+                                            <div className="flex items-center justify-center gap-2">
+                                                <button onClick={() => onManageDocs(entry)} className="w-8 h-8 rounded-lg bg-blue-500/10 hover:bg-blue-500 hover:text-white text-blue-400 flex items-center justify-center transition-all" title="Documentos (Recibo, Ata, etc)">
+                                                    <span className="material-symbols-outlined text-[18px]">description</span>
+                                                </button>
+                                                {canEdit && (
                                                     <button onClick={() => onEdit(entry)} className="w-8 h-8 rounded-lg bg-white/5 hover:bg-primary/20 text-slate-400 hover:text-primary transition-all flex items-center justify-center" title="Editar">
                                                         <span className="material-symbols-outlined text-[18px]">edit</span>
                                                     </button>
-                                                    <button onClick={() => onDelete(entry)} className={`w-8 h-8 rounded-lg bg-white/5 transition-all flex items-center justify-center ${!isAdmin && entry.status === TransactionStatus.ESTORNADO ? 'hover:bg-blue-500/20 text-slate-400 hover:text-blue-500' : 'hover:bg-red-500/20 text-slate-400 hover:text-red-500'}`} title={isAdmin ? 'Excluir permanentemente' : (entry.status === TransactionStatus.ESTORNADO ? 'Reativar Lançamento' : 'Desativar/Estornar')}>
+                                                )}
+                                                {canSuspend && (entry.is_suspended ? onReactivate : onSuspend) && (
+                                                    <button
+                                                        onClick={() => entry.is_suspended ? onReactivate?.(entry) : onSuspend?.(entry)}
+                                                        className={`w-8 h-8 rounded-lg bg-white/5 transition-all flex items-center justify-center ${entry.is_suspended ? 'hover:bg-emerald-500/20 text-emerald-400' : 'hover:bg-amber-500/20 text-amber-400'}`}
+                                                        title={entry.is_suspended ? 'Reativar Lançamento' : 'Suspender Lançamento'}
+                                                    >
                                                         <span className="material-symbols-outlined text-[18px]">
-                                                            {isAdmin ? 'delete' : (entry.status === TransactionStatus.ESTORNADO ? 'restore_from_trash' : 'block')}
+                                                            {entry.is_suspended ? 'play_circle' : 'pause_circle'}
                                                         </span>
                                                     </button>
-                                                </div>
-                                            </td>
-                                        )}
+                                                )}
+                                                {(canDelete || isAdmin) && (
+                                                    <button onClick={() => onDelete(entry)} className="w-8 h-8 rounded-lg bg-white/5 hover:bg-red-500/20 text-slate-400 hover:text-red-500 transition-all flex items-center justify-center" title="Excluir permanentemente">
+                                                        <span className="material-symbols-outlined text-[18px]">delete_forever</span>
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </td>
                                     </tr>
                                 );
                             })

@@ -54,6 +54,7 @@ const Users: React.FC<{ user: User }> = ({ user }) => {
             email: u.email || '',
             role: u.role,
             schoolId: u.schoolId,
+            supplierId: u.supplierId,
             gee: u.gee,
             assignedSchools: u.assignedSchools || [],
             active: u.active ?? true,
@@ -135,8 +136,15 @@ const Users: React.FC<{ user: User }> = ({ user }) => {
 
             {manager.activeTab === 'permissions' && (
                 <PermissionsSection
+                    currentUser={user}
+                    users={manager.users}
+                    schools={manager.schools}
+                    suppliers={manager.suppliers}
                     rolePermissions={manager.rolePermissions}
+                    userPermissions={manager.userPermissions}
                     onTogglePermission={manager.handleTogglePermission}
+                    onSetUserPermission={manager.handleSetUserPermission}
+                    onResetUserPermissions={manager.handleResetUserPermissions}
                     onReset={manager.handleResetPermissions}
                 />
             )}
@@ -167,6 +175,7 @@ const Users: React.FC<{ user: User }> = ({ user }) => {
                     editingUser={manager.editingUser}
                     setEditingUser={manager.setEditingUser}
                     schools={manager.schools}
+                    suppliers={manager.suppliers}
                     uploading={manager.uploading}
                     setUploading={manager.setUploading}
                     onSave={manager.handleSaveUser}

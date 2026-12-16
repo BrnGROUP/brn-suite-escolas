@@ -1,69 +1,80 @@
 import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { UserRole } from '../../types';
+import { PermissionResource, UserRole } from '../../types';
+import { getDefaultRouteForRole, isUserPendingApproval } from '../../lib/permissions';
+import { usePermissionsBundle } from '../../hooks/usePermissions';
+import { resolveEffectivePermission } from '../../lib/permissions';
 
 interface ProtectedRouteProps {
-    children: React.ReactNode;
-    allowedRoles?: UserRole[];
+  children: React.ReactNode;
+  allowedRoles?: UserRole[];
+  requiredResource?: PermissionResource;
 }
 
-const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles }) => {
-    const { currentUser, loading, needsSignature } = useAuth();
-    const location = useLocation();
+const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, allowedRoles, requiredResource }) => {
+  const { currentUser, loading, needsSignature } = useAuth();
+  const location = useLocation();
+  const { data: permBundle, isLoading: loadingPerms } = usePermissionsBundle(currentUser);
 
-    if (loading) {
-        return (
-            <div className="h-screen w-full flex items-center justify-center bg-[#0f172a] text-white">
-                <div className="flex flex-col items-center gap-2">
-                    <span className="material-symbols-outlined text-4xl animate-spin text-primary">sync</span>
-                    <span className="text-sm font-medium text-slate-400">Carregando permissões...</span>
-                </div>
-            </div>
-        );
+  if (loading || (requiredResource && currentUser && currentUser.role !== UserRole.ADMIN && loadingPerms)) {
+    return (
+      <div className="h-screen w-full flex items-center justify-center bg-[#0f172a] text-white">
+        <div className="flex flex-col items-center gap-2">
+          <span className="material-symbols-outlined text-4xl animate-spin text-primary">sync</span>
+          <span className="text-sm font-medium text-slate-400">Carregando permissões...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return <Navigate to="/" replace />;
+  }
+
+  const isWaiting = isUserPendingApproval(currentUser);
+
+  if (isWaiting) {
+    if (location.pathname !== '/waiting') {
+      return <Navigate to="/waiting" replace />;
     }
-
-    if (!currentUser) {
-        // Redireciona para a raiz pública se não estiver logado
-        return <Navigate to="/" replace />;
-    }
-
-    // Validações de autorização / ativação
-    const isStaff = currentUser.role === UserRole.ADMIN || currentUser.role === UserRole.OPERADOR;
-    const hasAssignedSchools = currentUser.assignedSchools && currentUser.assignedSchools.length > 0;
-    const isAuthorized = isStaff || !!currentUser.schoolId || !!hasAssignedSchools;
-    const isWaiting = currentUser.active === false || !isAuthorized;
-
-    if (isWaiting) {
-        if (location.pathname !== '/waiting') {
-            return <Navigate to="/waiting" replace />;
-        }
-        return <>{children}</>;
-    }
-
-    // Se já estiver liberado, não deve ficar em /waiting
-    if (location.pathname === '/waiting') {
-        return <Navigate to="/dashboard" replace />;
-    }
-
-    if (needsSignature) {
-        if (location.pathname !== '/contract') {
-            return <Navigate to="/contract" replace />;
-        }
-        return <>{children}</>;
-    }
-
-    // Se já assinou, não deve ficar em /contract
-    if (location.pathname === '/contract') {
-        return <Navigate to="/dashboard" replace />;
-    }
-
-    // Controle de papéis (RBAC): redireciona para a home privada se já estiver logado
-    if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(currentUser.role)) {
-        return <Navigate to="/dashboard" replace />;
-    }
-
     return <>{children}</>;
+  }
+
+  const defaultRoute = getDefaultRouteForRole(currentUser.role);
+
+  if (location.pathname === '/waiting') {
+    return <Navigate to={defaultRoute} replace />;
+  }
+
+  if (needsSignature) {
+    if (location.pathname !== '/contract') {
+      return <Navigate to="/contract" replace />;
+    }
+    return <>{children}</>;
+  }
+
+  if (location.pathname === '/contract') {
+    return <Navigate to={defaultRoute} replace />;
+  }
+
+  if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(currentUser.role)) {
+    return <Navigate to={defaultRoute} replace />;
+  }
+
+  if (requiredResource) {
+    const perm = resolveEffectivePermission(
+      currentUser,
+      requiredResource,
+      permBundle?.rolePermissions || [],
+      permBundle?.userPermissions || []
+    );
+    if (!perm.canView) {
+      return <Navigate to={defaultRoute} replace />;
+    }
+  }
+
+  return <>{children}</>;
 };
 
 export default ProtectedRoute;

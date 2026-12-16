@@ -4,7 +4,8 @@ export enum UserRole {
     OPERADOR = 'Operador',
     DIRETOR = 'Diretor',
     TECNICO_GEE = 'Técnico GEE',
-    CLIENTE = 'Cliente'
+    CLIENTE = 'Cliente',
+    FORNECEDOR = 'Fornecedor'
 }
 
 export enum TransactionStatus {
@@ -28,6 +29,7 @@ export interface User {
     email: string | null;
     role: UserRole;
     schoolId?: string;
+    supplierId?: string;
     assignedSchools?: string[];
     active?: boolean; // Status do usuário (ativo/inativo)
     gee?: string; // GEE do técnico (apenas para Técnico GEE)
@@ -36,10 +38,18 @@ export interface User {
 
 export interface AuditLog {
     id: string;
-    entry_id: string;
+    entry_id?: string | null;
+    user_id?: string | null;
     user_name: string;
+    user_role?: string | null;
     action: string;
-    changes: any;
+    entity_type?: string | null;
+    entity_id?: string | null;
+    school_id?: string | null;
+    summary?: string | null;
+    details?: string | null;
+    changes?: any;
+    metadata?: any;
     timestamp: string;
 }
 
@@ -113,6 +123,11 @@ export interface FinancialEntry {
     notes?: string | null;
     skip_accountability?: boolean;
     parent_entry_id?: string | null;
+    is_suspended?: boolean;
+    suspended_at?: string | null;
+    suspended_by?: string | null;
+    suspended_by_name?: string | null;
+    suspension_reason?: string | null;
 }
 
 export interface Alert {
@@ -220,6 +235,11 @@ export interface AccountabilityProcess {
     batch_total_value?: number;
     items?: AccountabilityItem[];
     quotes?: AccountabilityQuote[];
+    is_suspended?: boolean;
+    suspended_at?: string | null;
+    suspended_by?: string | null;
+    suspended_by_name?: string | null;
+    suspension_reason?: string | null;
 }
 
 export interface AccountabilityItem {
@@ -262,20 +282,46 @@ export interface Notification {
     created_at: string;
 }
 
+export type PermissionResource =
+    | 'entries'
+    | 'reports'
+    | 'reconciliation'
+    | 'vault'
+    | 'fechamento'
+    | 'schools'
+    | 'suppliers'
+    | 'settings'
+    | 'users';
+
 export interface RolePermission {
-    id: string;
+    id?: string;
     role: UserRole;
-    resource: 'entries' | 'schools' | 'reports' | 'settings' | 'users';
+    resource: PermissionResource;
     can_view: boolean;
     can_create: boolean;
     can_edit: boolean;
+    can_suspend: boolean;
     can_delete: boolean;
+}
+
+export interface UserPermission {
+    id?: string;
+    user_id: string;
+    resource: PermissionResource;
+    can_view: boolean | null;
+    can_create: boolean | null;
+    can_edit: boolean | null;
+    can_suspend: boolean | null;
+    can_delete: boolean | null;
+    updated_at?: string;
+    updated_by?: string | null;
 }
 
 export interface Permission {
     canView: boolean;
     canCreate: boolean;
     canEdit: boolean;
+    canSuspend: boolean;
     canDelete: boolean;
 }
 

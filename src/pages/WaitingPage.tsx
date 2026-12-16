@@ -34,7 +34,7 @@ const WaitingPage: React.FC<WaitingPageProps> = ({ user }) => {
                         <div>
                             <p className="text-sm font-bold text-white uppercase tracking-tighter">Status da Conta</p>
                             <p className={`text-xs font-medium ${isInactive ? 'text-red-400' : 'text-primary'}`}>
-                                {isInactive ? 'Acesso Restrito' : 'Aguardando vínculo escolar'}
+                                {isInactive ? 'Acesso Restrito' : 'Aguardando aprovação e vínculo (Escola, GEE ou Fornecedor)'}
                             </p>
                         </div>
                     </div>

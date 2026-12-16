@@ -1,8 +1,10 @@
 
 import React from 'react';
 import { NavLink } from 'react-router-dom';
-import { User, UserRole } from '../types';
+import { User, UserRole, PermissionResource } from '../types';
 import { supabase } from '../lib/supabaseClient';
+import { isUserPendingApproval } from '../lib/permissions';
+import { useAllPermissions } from '../hooks/usePermissions';
 
 interface SidebarProps {
     user: User | null;
@@ -24,6 +26,7 @@ const Sidebar: React.FC<SidebarProps> = ({
     onMobileClose
 }) => {
     const [counts, setCounts] = React.useState({ notifications: 0, pendingUsers: 0 });
+    const { get: getPerm } = useAllPermissions(user);
 
     React.useEffect(() => {
         if (user) {
@@ -40,7 +43,7 @@ const Sidebar: React.FC<SidebarProps> = ({
             const [notifRes, userRes] = await Promise.all([
                 supabase.from('notifications').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('is_read', false),
                 user.role === UserRole.ADMIN
-                    ? supabase.from('users').select('id', { count: 'exact', head: true }).or('active.eq.false,and(role.eq.Cliente,school_id.is.null)')
+                    ? supabase.from('users').select('id', { count: 'exact', head: true }).or('active.eq.false,and(role.eq.Cliente,school_id.is.null),and(role.eq.Diretor,school_id.is.null),and(role.eq.Fornecedor,supplier_id.is.null)')
                     : { count: 0 }
             ]);
 
@@ -55,39 +58,46 @@ const Sidebar: React.FC<SidebarProps> = ({
 
     const getNavGroups = () => {
         if (!user) return [];
+        if (isUserPendingApproval(user)) return [];
 
-        const isStaff = user.role === UserRole.ADMIN || user.role === UserRole.OPERADOR;
-        const hasAssignedSchools = user.assignedSchools && user.assignedSchools.length > 0;
-        const isAuthorized = isStaff || user.schoolId || hasAssignedSchools;
-        const isWaiting = user.active === false || !isAuthorized;
-        if (isWaiting) return [];
+        const isSupplier = user.role === UserRole.FORNECEDOR;
 
-        const groups = [
+        type NavItem = {
+            id: string;
+            label: string;
+            icon: string;
+            roles?: UserRole[];
+            resource?: PermissionResource;
+            hideForSupplier?: boolean;
+        };
+
+        const groups: { title: string; items: NavItem[] }[] = [
             {
                 title: 'Operações',
                 items: [
-                    { id: 'dashboard', label: 'Visão Geral', icon: 'dashboard', roles: [] },
-                    { id: 'entries', label: 'Lançamentos', icon: 'receipt_long', roles: [] },
-                    { id: 'reports', label: 'Prestação de Contas', icon: 'description', roles: [] },
-                    { id: 'reconciliation', label: 'Conciliação Bancária', icon: 'account_balance', roles: [UserRole.ADMIN, UserRole.OPERADOR, UserRole.TECNICO_GEE] },
-                    { id: 'vault', label: 'Cofre Docs', icon: 'folder_managed', roles: [UserRole.ADMIN, UserRole.OPERADOR, UserRole.TECNICO_GEE] },
-                    { id: 'fechamento', label: 'Fechamento Semestral', icon: 'event_repeat', roles: [UserRole.ADMIN, UserRole.OPERADOR] },
+                    { id: 'dashboard', label: 'Visão Geral', icon: 'dashboard', hideForSupplier: true },
+                    { id: 'entries', label: 'Lançamentos', icon: 'receipt_long', resource: 'entries' },
+                    { id: 'reports', label: 'Prestação de Contas', icon: 'description', resource: 'reports' },
+                    { id: 'reconciliation', label: 'Conciliação Bancária', icon: 'account_balance', resource: 'reconciliation', hideForSupplier: true },
+                    { id: 'vault', label: 'Cofre Docs', icon: 'folder_managed', resource: 'vault', hideForSupplier: true },
+                    { id: 'fechamento', label: 'Fechamento Semestral', icon: 'event_repeat', resource: 'fechamento', hideForSupplier: true },
                 ]
             },
             {
                 title: 'Gestão',
                 items: [
-                    { id: 'schools', label: 'Escolas', icon: 'school', roles: [UserRole.ADMIN, UserRole.OPERADOR, UserRole.TECNICO_GEE] },
+                    { id: 'schools', label: 'Escolas', icon: 'school', resource: 'schools', hideForSupplier: true },
                     { id: 'gee', label: 'Regionais (GEE)', icon: 'map', roles: [UserRole.ADMIN, UserRole.OPERADOR] },
                     { id: 'users', label: 'Usuários', icon: 'group', roles: [UserRole.ADMIN] },
+                    { id: 'audit-logs', label: 'Auditoria Geral', icon: 'manage_search', roles: [UserRole.ADMIN] },
                 ]
             },
             {
                 title: 'Suporte',
                 items: [
-                    { id: 'notifications', label: 'Notificações', icon: 'notifications', roles: [] },
-                    { id: 'settings', label: 'Configurações', icon: 'settings', roles: [] },
-                    { id: 'help', label: 'Ajuda', icon: 'help', roles: [] },
+                    { id: 'notifications', label: 'Notificações', icon: 'notifications' },
+                    { id: 'settings', label: 'Configurações', icon: 'settings' },
+                    { id: 'help', label: 'Ajuda', icon: 'help' },
                 ]
             }
         ];
@@ -95,8 +105,10 @@ const Sidebar: React.FC<SidebarProps> = ({
         return groups.map(group => ({
             ...group,
             items: group.items.filter(item => {
-                if (item.roles.length === 0) return true;
-                return item.roles.includes(user.role);
+                if (isSupplier && item.hideForSupplier) return false;
+                if (item.roles && item.roles.length > 0 && !item.roles.includes(user.role)) return false;
+                if (item.resource && !getPerm(item.resource).canView) return false;
+                return true;
             })
         })).filter(group => group.items.length > 0);
     };

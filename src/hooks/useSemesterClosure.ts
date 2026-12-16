@@ -127,8 +127,9 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
                 fetchAllRows((from, to) =>
                     supabase
                         .from('financial_entries')
-                        .select('id, batch_id, program_id, rubric_id, bank_account_id, supplier_id, nature, type, value, date, invoice_date, payment_date, document_number, auth_number, status, category, description, is_reconciled, skip_accountability')
+                        .select('id, batch_id, program_id, rubric_id, bank_account_id, supplier_id, nature, type, value, date, invoice_date, payment_date, document_number, auth_number, status, category, description, is_reconciled, skip_accountability, is_suspended')
                         .eq('school_id', schoolId)
+                        .neq('is_suspended', true)
                         .lte('date', dateEnd)
                         .order('date', { ascending: true })
                         .order('id', { ascending: true })
@@ -151,8 +152,9 @@ export const useSemesterClosure = ({ user, schoolId, year, semesterNumber }: Use
                 fetchAllRows((from, to) =>
                     supabase
                         .from('accountability_processes')
-                        .select('id, status, financial_entry_id, is_chamada_publica')
+                        .select('id, status, financial_entry_id, is_chamada_publica, is_suspended')
                         .eq('school_id', schoolId)
+                        .neq('is_suspended', true)
                         .order('id', { ascending: true })
                         .range(from, to)
                 ),

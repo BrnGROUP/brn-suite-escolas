@@ -147,6 +147,14 @@ const FilterBar: React.FC<FilterBarProps> = ({
             activeClass: 'bg-cyan-500 text-slate-950 border-cyan-400 shadow-lg shadow-cyan-500/20',
             iconInactiveClass: 'text-cyan-400',
         },
+        {
+            id: 'suspended',
+            label: 'Suspensos',
+            title: 'Lançamentos suspensos (excluídos dos cálculos, aguardando revisão do ADM)',
+            icon: 'pause_circle',
+            activeClass: 'bg-rose-500 text-white border-rose-400 shadow-lg shadow-rose-500/20',
+            iconInactiveClass: 'text-rose-400',
+        },
     ];
 
     const bankingFilters = [

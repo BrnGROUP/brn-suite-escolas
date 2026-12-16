@@ -5,6 +5,7 @@ import { useToast } from '../context/ToastContext';
 import { parseInvoiceXML } from '../lib/xmlParser';
 import { formatCurrency, roundCurrency, sumItemTotals } from '../lib/printUtils';
 import { isChamadaPublicaEntry } from '../lib/orderAuthorizationText';
+import { logAuditEvent } from '../lib/auditLogger';
 import { useFileUpload } from './useFileUpload';
 
 interface UseAccountabilityProcessProps {
@@ -532,6 +533,18 @@ export const useAccountabilityProcess = ({
           if (updateAttachErr) throw updateAttachErr;
         }
       }
+
+      await logAuditEvent({
+        user,
+        action: editingId ? 'UPDATE' : 'CREATE',
+        entityType: 'accountability',
+        entityId: processId,
+        entryId: selectedEntry?.id || null,
+        schoolId: selectedEntry?.school_id || linkedContract?.school_id || null,
+        summary: editingId
+          ? `Prestação de contas atualizada: ${selectedEntry?.description || linkedContract?.description || processId} (${formatCurrency(totalAfterDiscount)})`
+          : `Nova prestação de contas criada: ${selectedEntry?.description || linkedContract?.description || processId} (${formatCurrency(totalAfterDiscount)})`,
+      });
 
       onSave();
       onClose();

@@ -104,7 +104,7 @@ export const useDashboard = (user: User) => {
             const { count } = await supabase
                 .from('users')
                 .select('*', { count: 'exact', head: true })
-                .or('active.eq.false,and(role.eq.Cliente,school_id.is.null)');
+                .or('active.eq.false,and(role.eq.Cliente,school_id.is.null),and(role.eq.Diretor,school_id.is.null),and(role.eq.Fornecedor,supplier_id.is.null)');
             return count || 0;
         },
         enabled: user.role === UserRole.ADMIN,
@@ -150,7 +150,7 @@ export const useDashboard = (user: User) => {
                     applyRoleFilter(
                         supabase
                             .from('accountability_processes')
-                            .select('financial_entry_id')
+                            .select('id, financial_entry_id, school_id, description, status, is_suspended, suspended_by_name, suspension_reason, suspended_at, created_at')
                             .order('id', { ascending: true })
                             .range(from, to)
                     )
@@ -205,9 +205,14 @@ export const useDashboard = (user: User) => {
         const hasSchoolsLoaded = auxData.schools.length > 0;
 
         // 1. Filter Data (respect school status scope; explicit school selection always includes that school)
-        let scopeEntries = hasSchoolsLoaded
+        const allScopeEntries = hasSchoolsLoaded
             ? entries.filter((e: any) => includedSchoolIds.has(e.school_id))
             : entries;
+        const suspendedScopeEntries = allScopeEntries.filter((e: any) => e.is_suspended === true);
+        let scopeEntries = allScopeEntries.filter((e: any) => !e.is_suspended);
+        const suspendedScopeProcesses = (processes || []).filter(
+            (p: any) => p.is_suspended === true && (!hasSchoolsLoaded || includedSchoolIds.has(p.school_id))
+        );
         let scopeReprog = hasSchoolsLoaded
             ? reprogrammed.filter((r: any) => includedSchoolIds.has(r.school_id))
             : reprogrammed;
@@ -383,6 +388,44 @@ export const useDashboard = (user: User) => {
             });
         }
 
+        // Alert: Suspended Entries (excluded from calculations, highlighted for ADM review)
+        suspendedScopeEntries.forEach((e: any) => {
+            const schName = auxData.schools.find((s: any) => s.id === e.school_id)?.name || 'Escola';
+            const valStr = Math.abs(Number(e.value || 0)).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+            const dateStr = e.date ? new Date(String(e.date).slice(0, 10) + 'T12:00:00').toLocaleDateString('pt-BR') : '';
+            const who = e.suspended_by_name ? ` por ${e.suspended_by_name}` : '';
+            const reason = e.suspension_reason ? ` • Motivo: ${e.suspension_reason}` : '';
+            alerts.push({
+                id: `suspended-entry-${e.id}`,
+                title: 'Lançamento Suspenso',
+                description: `${e.description || 'Lançamento'} (${valStr}${dateStr ? ` • ${dateStr}` : ''}) suspenso${who}${reason}. Não entra nos cálculos até reativação ou exclusão pelo ADM.`,
+                severity: 'Crítico',
+                category: 'Auditoria',
+                schoolId: e.school_id,
+                schoolName: schName,
+                timestamp: e.suspended_at || today.toISOString()
+            });
+        });
+
+        // Alert: Suspended Accountability Processes
+        suspendedScopeProcesses.forEach((p: any) => {
+            const schName = auxData.schools.find((s: any) => s.id === p.school_id)?.name || 'Escola';
+            const linkedEntry = entries.find((e: any) => e.id === p.financial_entry_id);
+            const label = linkedEntry?.description || p.description || 'Prestação de Contas';
+            const who = p.suspended_by_name ? ` por ${p.suspended_by_name}` : '';
+            const reason = p.suspension_reason ? ` • Motivo: ${p.suspension_reason}` : '';
+            alerts.push({
+                id: `suspended-proc-${p.id}`,
+                title: 'Prestação de Contas Suspensa',
+                description: `${label} suspensa${who}${reason}. Aguardando revisão, reativação ou exclusão definitiva pelo ADM.`,
+                severity: 'Crítico',
+                category: 'Auditoria',
+                schoolId: p.school_id,
+                schoolName: schName,
+                timestamp: p.suspended_at || today.toISOString()
+            });
+        });
+
         // Alert: Old Pending (only past dates > 15 days in active/selected scope)
         const longPending = scopeEntries.filter((e: any) => {
             if (e.status !== TransactionStatus.PENDENTE) return false;
@@ -410,7 +453,9 @@ export const useDashboard = (user: User) => {
             if (NON_ACCOUNTABILITY_CATEGORIES.has(catNorm)) return false;
             return true;
         });
-        const processedIds = new Set(processes.map((p: any) => p.financial_entry_id));
+        const processedIds = new Set(
+            processes.filter((p: any) => !p.is_suspended).map((p: any) => p.financial_entry_id)
+        );
         const processedBatchIds = new Set<string>();
         entries.forEach((e: any) => {
             if (e.batch_id && processedIds.has(e.id)) {

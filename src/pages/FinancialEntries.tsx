@@ -24,6 +24,8 @@ import { useToast } from '../context/ToastContext';
 import { useConfirm } from '../context/ConfirmContext';
 import { updateContractStatusFromEntries } from '../lib/contractStatusHelper';
 import { calcItemTotal } from '../lib/printUtils';
+import { logAuditEvent } from '../lib/auditLogger';
+import SuspendRecordModal from '../components/common/SuspendRecordModal';
 
 const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
     const { confirm } = useConfirm();
@@ -66,6 +68,8 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
     // Docs state
     const [showDocsModal, setShowDocsModal] = useState(false);
     const [selectedEntryForDocs, setSelectedEntryForDocs] = useState<FinancialEntryExtended | null>(null);
+    const [suspendingEntry, setSuspendingEntry] = useState<FinancialEntryExtended | null>(null);
+    const [isSuspending, setIsSuspending] = useState(false);
 
     // Destructure auxData
     const { schools, programs, rubrics, periods } = auxData;
@@ -101,6 +105,10 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
     };
 
     const handleDelete = async (entry: FinancialEntryExtended) => {
+        if (!entryPerm.canDelete && user.role !== UserRole.ADMIN) {
+            addToast('Apenas administradores (ou usuários autorizados) podem excluir lançamentos definitivamente. Utilize a opção Suspender.', 'warning');
+            return;
+        }
         if (entry.is_locked && user.role !== UserRole.ADMIN) {
             addToast('Este lançamento está travado por um fechamento semestral e não pode ser excluído.', 'warning');
             return;
@@ -109,7 +117,7 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
             title: entry.is_locked ? 'Excluir Lançamento Travado (Aviso de Admin)' : 'Excluir Lançamento',
             message: entry.is_locked 
                 ? 'ATENÇÃO: Este lançamento está travado por um fechamento semestral. Deseja realmente excluí-lo? Esta ação será registrada no log de auditoria.'
-                : 'Tem certeza de que deseja excluir este lançamento? Esta ação não pode ser desfeita.',
+                : 'Tem certeza de que deseja excluir este lançamento permanentemente? Esta ação não pode ser desfeita.',
             isDestructive: true
         })) return;
         const { error } = await supabase.from('financial_entries').delete().eq('id', entry.id);
@@ -117,19 +125,107 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
         if (error) {
             addToast(`Erro: ${error.message}`, 'error');
         } else {
-            if (entry.is_locked) {
-                await supabase.from('audit_logs').insert({
-                    user_name: user.name,
-                    action: 'DELETE_LOCKED',
-                    details: `ADMIN BYPASS: Lançamento travado pelo fechamento ID ${entry.locked_by_closure_id || 'N/A'} excluído. Descrição: ${entry.description}, Valor: ${entry.value}, Data: ${entry.date}`
-                });
-            }
+            await logAuditEvent({
+                user,
+                action: entry.is_locked ? 'DELETE_LOCKED' : 'DELETE',
+                entityType: 'entry',
+                entityId: entry.id,
+                schoolId: entry.school_id,
+                summary: `${entry.is_locked ? 'ADMIN BYPASS: ' : ''}Lançamento excluído: ${entry.description} (R$ ${Math.abs(entry.value).toFixed(2)})`,
+                details: `Exclusão definitiva. Descrição: ${entry.description}, Valor: ${entry.value}, Data: ${entry.date}${entry.is_locked ? `, Fechamento ID: ${entry.locked_by_closure_id || 'N/A'}` : ''}`,
+            });
             if (entry.contract_id) {
                 await updateContractStatusFromEntries(entry.contract_id);
             }
             addToast('Lançamento excluído com sucesso', 'success');
             refresh();
         }
+    };
+
+    const handleConfirmSuspendEntry = async (reason: string) => {
+        if (!suspendingEntry) return;
+        if (!entryPerm.canSuspend) {
+            addToast('Você não tem permissão para suspender lançamentos.', 'warning');
+            return;
+        }
+        if (suspendingEntry.is_locked && user.role !== UserRole.ADMIN) {
+            addToast('Este lançamento está travado por um fechamento semestral e não pode ser suspenso.', 'warning');
+            return;
+        }
+        setIsSuspending(true);
+        try {
+            const payload = {
+                is_suspended: true,
+                suspended_at: new Date().toISOString(),
+                suspended_by: user.id,
+                suspended_by_name: user.name,
+                suspension_reason: reason,
+            };
+            const { error } = await supabase.from('financial_entries').update(payload).eq('id', suspendingEntry.id);
+            if (error) throw error;
+
+            await logAuditEvent({
+                user,
+                action: 'SUSPEND',
+                entityType: 'entry',
+                entityId: suspendingEntry.id,
+                entryId: suspendingEntry.id,
+                schoolId: suspendingEntry.school_id,
+                summary: `Lançamento suspenso: ${suspendingEntry.description} (Motivo: ${reason})`,
+                details: `Suspenso por ${user.name}. Motivo: ${reason}`,
+                changes: {
+                    is_suspended: { old: false, new: true },
+                    suspension_reason: { old: suspendingEntry.suspension_reason || null, new: reason },
+                },
+            });
+            addToast('Lançamento suspenso. Ele foi removido dos cálculos e destacado nos alertas.', 'success');
+            setSuspendingEntry(null);
+            refresh();
+        } catch (err: any) {
+            addToast(`Erro ao suspender lançamento: ${err.message}`, 'error');
+        } finally {
+            setIsSuspending(false);
+        }
+    };
+
+    const handleReactivateEntry = async (entry: FinancialEntryExtended) => {
+        if (!entryPerm.canSuspend) {
+            addToast('Você não tem permissão para reativar lançamentos.', 'warning');
+            return;
+        }
+        if (!await confirm({
+            title: 'Reativar Lançamento Suspenso',
+            message: `Deseja reativar "${entry.description}"? O lançamento voltará a compor os cálculos financeiros normalmente.`,
+        })) return;
+
+        const { error } = await supabase
+            .from('financial_entries')
+            .update({
+                is_suspended: false,
+                suspended_at: null,
+                suspended_by: null,
+                suspended_by_name: null,
+                suspension_reason: null,
+            })
+            .eq('id', entry.id);
+
+        if (error) {
+            addToast(`Erro ao reativar: ${error.message}`, 'error');
+            return;
+        }
+
+        await logAuditEvent({
+            user,
+            action: 'REACTIVATE',
+            entityType: 'entry',
+            entityId: entry.id,
+            entryId: entry.id,
+            schoolId: entry.school_id,
+            summary: `Lançamento reativado: ${entry.description}`,
+            changes: { is_suspended: { old: true, new: false } },
+        });
+        addToast('Lançamento reativado com sucesso!', 'success');
+        refresh();
     };
 
     const onToggleSelect = (id: string) => {
@@ -141,6 +237,10 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
     };
 
     const handleBulkDelete = async () => {
+        if (!entryPerm.canDelete && user.role !== UserRole.ADMIN) {
+            addToast('Você não tem permissão para excluir lançamentos em lote.', 'warning');
+            return;
+        }
         const selectedEntries = entries.filter(e => selectedIds.includes(e.id));
         const hasLocked = selectedEntries.some(e => e.is_locked);
         if (hasLocked && user.role !== UserRole.ADMIN) {
@@ -162,16 +262,14 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
         if (error) {
             addToast(`Erro: ${error.message}`, 'error');
         } else {
-            // Audit log for locked entries
-            const lockedEntries = selectedEntries.filter(e => e.is_locked);
-            if (lockedEntries.length > 0) {
-                const details = lockedEntries.map(e => `[Desc: ${e.description}, Val: ${e.value}, Data: ${e.date}, Fechamento ID: ${e.locked_by_closure_id || 'N/A'}]`).join('; ');
-                await supabase.from('audit_logs').insert({
-                    user_name: user.name,
-                    action: 'BULK_DELETE_LOCKED',
-                    details: `ADMIN BYPASS: Exclusão em lote de ${lockedEntries.length} lançamento(s) travado(s): ${details}`
-                });
-            }
+            const details = selectedEntries.map(e => `[Desc: ${e.description}, Val: ${e.value}, Data: ${e.date}]`).join('; ');
+            await logAuditEvent({
+                user,
+                action: hasLocked ? 'BULK_DELETE_LOCKED' : 'BULK_DELETE',
+                entityType: 'entry',
+                summary: `Exclusão em lote de ${selectedEntries.length} lançamento(s)`,
+                details,
+            });
             for (const cid of contractIdsToUpdate) {
                 await updateContractStatusFromEntries(cid);
             }
@@ -359,6 +457,10 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
     };
 
     const reconcileEntries = async (ids: string[]) => {
+        if (!entryPerm.canEdit) {
+            addToast('Você não tem permissão para conciliar lançamentos.', 'warning');
+            return;
+        }
         if (!await confirm({
             title: 'Conciliar Lançamentos',
             message: `Deseja realmente conciliar os ${ids.length} lançamentos selecionados? Isso consolidará os registros no sistema.`
@@ -367,6 +469,13 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
         if (error) {
             addToast(`Erro: ${error.message}`, 'error');
         } else {
+            await logAuditEvent({
+                user,
+                action: 'CONCILIATE',
+                entityType: 'entry',
+                entryId: ids.length === 1 ? ids[0] : null,
+                summary: `${ids.length} lançamento(s) marcado(s) como Conciliado`,
+            });
             addToast(`${ids.length} lançamentos conciliados`, 'success');
         }
         setSelectedIds([]);
@@ -397,13 +506,15 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                             Novo Lançamento
                         </button>
                     )}
-                    <button
-                        onClick={() => setShowReprogrammedModal(true)}
-                        className="bg-surface-dark hover:bg-white/5 text-slate-400 hover:text-white font-black px-6 py-3 rounded-2xl flex items-center gap-2 border border-white/5 transition-all flex-1 md:flex-none justify-center"
-                    >
-                        <span className="material-symbols-outlined">restart_alt</span>
-                        Saldos Reprogramados
-                    </button>
+                    {user.role !== UserRole.FORNECEDOR && (
+                        <button
+                            onClick={() => setShowReprogrammedModal(true)}
+                            className="bg-surface-dark hover:bg-white/5 text-slate-400 hover:text-white font-black px-6 py-3 rounded-2xl flex items-center gap-2 border border-white/5 transition-all flex-1 md:flex-none justify-center"
+                        >
+                            <span className="material-symbols-outlined">restart_alt</span>
+                            Saldos Reprogramados
+                        </button>
+                    )}
                 </div>
             </div>
 
@@ -429,11 +540,15 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                         loading={loading}
                         selectedIds={selectedIds}
                         canEdit={entryPerm.canEdit}
+                        canSuspend={entryPerm.canSuspend}
+                        canDelete={entryPerm.canDelete}
                         isAdmin={user.role === UserRole.ADMIN}
                         onToggleSelect={onToggleSelect}
                         onToggleSelectAll={onToggleSelectAll}
                         onEdit={handleEdit}
                         onDelete={handleDelete}
+                        onSuspend={(entry) => setSuspendingEntry(entry)}
+                        onReactivate={handleReactivateEntry}
                         onManageDocs={handleManageDocs}
                         onConciliate={(id) => reconcileEntries([id])}
                     />
@@ -441,7 +556,7 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
             </div>
 
             {/* Selection Toolbar (Floating) */}
-            {selectedIds.length > 0 && (
+            {selectedIds.length > 0 && (entryPerm.canEdit || entryPerm.canDelete) && (
                 <div className="fixed bottom-4 md:bottom-8 left-1/2 -translate-x-1/2 bg-[#0f172a] border border-primary/30 w-[95%] md:w-auto px-4 py-3 md:px-6 md:py-4 rounded-3xl shadow-2xl shadow-primary/20 flex flex-row items-center justify-between md:justify-center gap-3 md:gap-8 z-40 animate-in slide-in-from-bottom-8">
                     <div className="flex items-center gap-3">
                         <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-white text-xs font-black shrink-0">
@@ -451,8 +566,12 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                     </div>
                     <div className="h-8 w-px bg-white/10" />
                     <div className="flex items-center gap-2">
-                        <button onClick={() => reconcileEntries(selectedIds)} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all">Conciliar</button>
-                        <button onClick={handleBulkDelete} className="bg-red-600/10 hover:bg-red-600 text-red-500 hover:text-white px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all border border-red-600/20">Excluir</button>
+                        {entryPerm.canEdit && (
+                            <button onClick={() => reconcileEntries(selectedIds)} className="bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all">Conciliar</button>
+                        )}
+                        {entryPerm.canDelete && (
+                            <button onClick={handleBulkDelete} className="bg-red-600/10 hover:bg-red-600 text-red-500 hover:text-white px-4 py-2 rounded-xl text-xs font-black uppercase tracking-widest transition-all border border-red-600/20">Excluir</button>
+                        )}
                         <button onClick={() => setSelectedIds([])} className="text-slate-400 hover:text-white text-xs font-bold px-2">Limpar</button>
                     </div>
                 </div>
@@ -479,6 +598,22 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                 programs={programs}
                 rubrics={rubrics}
                 periods={periods}
+                canEdit={entryPerm.canEdit}
+                canDelete={entryPerm.canDelete}
+                currentUser={user}
+            />
+            <SuspendRecordModal
+                isOpen={Boolean(suspendingEntry)}
+                onClose={() => setSuspendingEntry(null)}
+                onConfirm={handleConfirmSuspendEntry}
+                title="Suspender Lançamento"
+                recordLabel={suspendingEntry?.description || ''}
+                recordMeta={
+                    suspendingEntry
+                        ? `${suspendingEntry.school} • ${Math.abs(suspendingEntry.value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })} • ${new Date(suspendingEntry.date + 'T12:00:00').toLocaleDateString('pt-BR')}`
+                        : undefined
+                }
+                isSubmitting={isSuspending}
             />
             <ReportOptionsModal
                 isOpen={showReportOptions}
@@ -495,6 +630,7 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                 isOpen={showDocsModal}
                 onClose={() => setShowDocsModal(false)}
                 entry={selectedEntryForDocs}
+                userRole={user.role}
             />
         </div>
     );

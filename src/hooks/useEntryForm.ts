@@ -648,8 +648,16 @@ export const useEntryForm = ({
                     const hasLockedOriginal = originalEntries.some((e: any) => e.is_locked);
                     await supabase.from('audit_logs').insert({
                         entry_id: savedEntries[0].id,
+                        user_id: user.id,
                         user_name: user.name,
+                        user_role: user.role,
+                        entity_type: 'entry',
+                        entity_id: savedEntries[0].id,
+                        school_id: selectedSchoolId || null,
                         action: editingBatchId ? 'UPDATE' : 'CREATE',
+                        summary: editingBatchId
+                            ? `Rateio atualizado: ${mainDescription}`
+                            : `Novo rateio criado: ${mainDescription}`,
                         details: (editingBatchId 
                             ? `${hasLockedOriginal ? 'ADMIN BYPASS: ' : ''}Edição de lote (rateio) - ID Lote: ${batchId}` 
                             : `Criação de lote (rateio) - ID Lote: ${batchId}`) + duplicateBypassSuffix
@@ -710,8 +718,16 @@ export const useEntryForm = ({
                     const isLockedOriginal = originalData?.is_locked;
                     await supabase.from('audit_logs').insert({
                         entry_id: savedId,
+                        user_id: user.id,
                         user_name: user.name,
+                        user_role: user.role,
+                        entity_type: 'entry',
+                        entity_id: savedId,
+                        school_id: selectedSchoolId || null,
                         action: editingId ? 'UPDATE' : 'CREATE',
+                        summary: editingId
+                            ? `Lançamento atualizado: ${mainDescription}`
+                            : `Novo lançamento criado: ${mainDescription}`,
                         changes: editingId ? (Object.keys(changes).length > 0 ? changes : null) : null,
                         details: (editingId 
                             ? `${isLockedOriginal ? 'ADMIN BYPASS: ' : ''}Alteração de dados cadastrais` 

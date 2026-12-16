@@ -9,9 +9,22 @@ interface ContractTableProps {
     onPrint?: (contract: any) => void;
     onPrintAll?: (contract: any) => void;
     onManageDocuments?: (contract: any) => void;
+    canEdit?: boolean;
+    canDelete?: boolean;
+    isSupplier?: boolean;
 }
 
-const ContractsTable: React.FC<ContractTableProps> = ({ contracts, onDelete, onEdit, onPrint, onPrintAll, onManageDocuments }) => {
+const ContractsTable: React.FC<ContractTableProps> = ({
+    contracts,
+    onDelete,
+    onEdit,
+    onPrint,
+    onPrintAll,
+    onManageDocuments,
+    canEdit = false,
+    canDelete = false,
+    isSupplier = false
+}) => {
     const [expandedContractId, setExpandedContractId] = useState<string | null>(null);
 
     const formatDateSafe = (dateString: string) => {
@@ -196,35 +209,43 @@ const ContractsTable: React.FC<ContractTableProps> = ({ contracts, onDelete, onE
                                     >
                                         <span className="material-symbols-outlined text-lg">description</span>
                                     </button>
-                                    <button
-                                        onClick={() => onPrintAll?.(contract)}
-                                        className="px-2.5 py-2 bg-cyan-500/10 text-cyan-400 hover:bg-cyan-500 hover:text-white border border-cyan-500/20 rounded-xl transition-all flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider"
-                                        title="Imprimir Todos os Documentos (Cotações 1-3, Ata, Consolidação, Ordem e Contrato)"
-                                    >
-                                        <span className="material-symbols-outlined text-lg">print</span>
-                                        <span className="hidden sm:inline">Todos</span>
-                                    </button>
-                                    <button
-                                        onClick={() => onManageDocuments?.(contract)}
-                                        className="p-2 text-slate-500 hover:text-white hover:bg-white/5 rounded-xl transition-all"
-                                        title="Documentos de Cotação"
-                                    >
-                                        <span className="material-symbols-outlined text-lg">folder_shared</span>
-                                    </button>
-                                    <button
-                                        onClick={() => onEdit?.(contract)}
-                                        className="p-2 text-slate-500 hover:text-primary hover:bg-primary/10 rounded-xl transition-all"
-                                        title="Editar Contrato"
-                                    >
-                                        <span className="material-symbols-outlined text-lg">edit</span>
-                                    </button>
-                                    <button
-                                        onClick={() => onDelete?.(contract.id)}
-                                        className="p-2 text-slate-500 hover:text-red-500 hover:bg-red-500/10 rounded-xl transition-all"
-                                        title="Excluir Contrato"
-                                    >
-                                        <span className="material-symbols-outlined text-lg">delete</span>
-                                    </button>
+                                    {!isSupplier && (
+                                        <button
+                                            onClick={() => onPrintAll?.(contract)}
+                                            className="px-2.5 py-2 bg-cyan-500/10 text-cyan-400 hover:bg-cyan-500 hover:text-white border border-cyan-500/20 rounded-xl transition-all flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider"
+                                            title="Imprimir Todos os Documentos (Cotações 1-3, Ata, Consolidação, Ordem e Contrato)"
+                                        >
+                                            <span className="material-symbols-outlined text-lg">print</span>
+                                            <span className="hidden sm:inline">Todos</span>
+                                        </button>
+                                    )}
+                                    {canEdit && (
+                                        <>
+                                            <button
+                                                onClick={() => onManageDocuments?.(contract)}
+                                                className="p-2 text-slate-500 hover:text-white hover:bg-white/5 rounded-xl transition-all"
+                                                title="Documentos de Cotação"
+                                            >
+                                                <span className="material-symbols-outlined text-lg">folder_shared</span>
+                                            </button>
+                                            <button
+                                                onClick={() => onEdit?.(contract)}
+                                                className="p-2 text-slate-500 hover:text-primary hover:bg-primary/10 rounded-xl transition-all"
+                                                title="Editar Contrato"
+                                            >
+                                                <span className="material-symbols-outlined text-lg">edit</span>
+                                            </button>
+                                        </>
+                                    )}
+                                    {canDelete && (
+                                        <button
+                                            onClick={() => onDelete?.(contract.id)}
+                                            className="p-2 text-slate-500 hover:text-red-500 hover:bg-red-500/10 rounded-xl transition-all"
+                                            title="Excluir Contrato"
+                                        >
+                                            <span className="material-symbols-outlined text-lg">delete</span>
+                                        </button>
+                                    )}
                                 </div>
                             </div>
                         </div>

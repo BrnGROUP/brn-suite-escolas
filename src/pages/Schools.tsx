@@ -7,12 +7,8 @@ import { SchoolFormModal } from '../components/schools/SchoolFormModal';
 import Contract from './Contract';
 
 const Schools: React.FC<{ user: User }> = ({ user }) => {
-  const isAuthorized =
-    user.role === UserRole.ADMIN ||
-    user.role === UserRole.OPERADOR ||
-    user.role === UserRole.TECNICO_GEE;
-
   const schoolPerm = usePermissions(user, 'schools');
+  const isAuthorized = schoolPerm.canView;
 
   const {
     cities,

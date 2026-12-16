@@ -41,6 +41,11 @@ export interface FinancialEntryExtended {
     is_locked?: boolean;
     locked_by_closure_id?: string;
     notes?: string | null;
+    is_suspended?: boolean;
+    suspended_at?: string | null;
+    suspended_by?: string | null;
+    suspended_by_name?: string | null;
+    suspension_reason?: string | null;
 }
 
 export function useFinancialEntries(user: User, filters: any = {}) {
@@ -57,18 +62,21 @@ export function useFinancialEntries(user: User, filters: any = {}) {
         periods: []
     } } = useAuxData();
 
-    // Query for Reprogrammed Balances
+    // Query for Reprogrammed Balances (Fornecedor has no access to school balances)
     const { data: reprogrammedBalances = [] } = useQuery({
-        queryKey: ['reprogrammed_balances'],
-        queryFn: async () =>
-            fetchAllRows((from, to) =>
+        queryKey: ['reprogrammed_balances', user.role],
+        queryFn: async () => {
+            if (user.role === UserRole.FORNECEDOR) return [];
+            return fetchAllRows((from, to) =>
                 supabase
                     .from('reprogrammed_balances')
                     .select('*, schools(name), programs(name), rubrics(name)')
                     .order('period', { ascending: false })
                     .order('id', { ascending: true })
                     .range(from, to)
-            )
+            );
+        },
+        enabled: !!user && user.role !== UserRole.FORNECEDOR
     });
 
     // Main Query for Financial Entries (paginated to prevent Supabase 1000-row truncation)
@@ -81,6 +89,10 @@ export function useFinancialEntries(user: User, filters: any = {}) {
                 user.role === UserRole.TECNICO_GEE &&
                 (!user.assignedSchools || user.assignedSchools.length === 0)
             ) {
+                return [];
+            }
+
+            if (user.role === UserRole.FORNECEDOR && !user.supplierId) {
                 return [];
             }
 
@@ -101,7 +113,9 @@ export function useFinancialEntries(user: User, filters: any = {}) {
                     .range(from, to);
 
                 // Role-based security filters
-                if (user.role !== UserRole.ADMIN && user.role !== UserRole.OPERADOR) {
+                if (user.role === UserRole.FORNECEDOR) {
+                    q = q.eq('supplier_id', user.supplierId || '');
+                } else if (user.role !== UserRole.ADMIN && user.role !== UserRole.OPERADOR) {
                     if (user.role === UserRole.DIRETOR || user.role === UserRole.CLIENTE) {
                         q = q.eq('school_id', user.schoolId);
                     } else if (user.role === UserRole.TECNICO_GEE) {
@@ -156,7 +170,12 @@ export function useFinancialEntries(user: User, filters: any = {}) {
                     bank_transaction_ref: i.bank_transaction_ref,
                     is_locked: i.is_locked,
                     locked_by_closure_id: i.locked_by_closure_id,
-                    notes: i.notes || null
+                    notes: i.notes || null,
+                    is_suspended: Boolean(i.is_suspended),
+                    suspended_at: i.suspended_at || null,
+                    suspended_by: i.suspended_by || null,
+                    suspended_by_name: i.suspended_by_name || null,
+                    suspension_reason: i.suspension_reason || null
                 };
             }) as FinancialEntryExtended[];
         },
@@ -202,8 +221,12 @@ export function useFinancialEntries(user: User, filters: any = {}) {
     const entries = useMemo(() => {
         let result = enrichedEntries;
 
-        if (auxData.schools.length > 0) {
+        if (user.role !== UserRole.FORNECEDOR && auxData.schools.length > 0) {
             result = result.filter((entry) => includedSchoolIds.has(entry.school_id));
+        }
+
+        if (filters.quick === 'suspended') {
+            result = result.filter((entry) => Boolean(entry.is_suspended));
         }
 
         if (filters.quick === 'missing_info') {

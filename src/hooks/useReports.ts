@@ -75,17 +75,21 @@ export const useReports = (user: User, filters: ReportsFilters) => {
 
             const [allOutflows, existingRes] = await Promise.all([
                 fetchAllRows<FinancialEntry>(() => buildEntriesQuery()!),
-                fetchAllRows<{ financial_entry_id: string | null }>(() =>
-                    supabase.from('accountability_processes').select('financial_entry_id').order('id', { ascending: true })
+                fetchAllRows<{ financial_entry_id: string | null; is_suspended?: boolean }>(() =>
+                    supabase.from('accountability_processes').select('financial_entry_id, is_suspended').order('id', { ascending: true })
                 )
             ]);
 
+            const activeOutflows = allOutflows.filter((e: any) => !e.is_suspended);
             const usedIds = new Set(
-                existingRes.map((p) => p.financial_entry_id).filter((id): id is string => Boolean(id))
+                existingRes
+                    .filter((p) => !p.is_suspended)
+                    .map((p) => p.financial_entry_id)
+                    .filter((id): id is string => Boolean(id))
             );
-            return groupAvailableEntriesByBatch(allOutflows, usedIds);
+            return groupAvailableEntriesByBatch(activeOutflows, usedIds);
         },
-        enabled: !!user.id
+        enabled: !!user.id && user.role !== UserRole.FORNECEDOR
     });
 
     const { data: allProcesses = [], isLoading: loadingProcesses, refetch: refreshProcesses } = useQuery({
@@ -106,7 +110,9 @@ export const useReports = (user: User, filters: ReportsFilters) => {
             if (filters.schoolId) query = query.eq('school_id', filters.schoolId);
             if (filters.status) query = query.eq('status', filters.status);
 
-            if (user.role !== UserRole.ADMIN && user.role !== UserRole.OPERADOR) {
+            if (user.role === UserRole.FORNECEDOR) {
+                if (!user.supplierId) return [];
+            } else if (user.role !== UserRole.ADMIN && user.role !== UserRole.OPERADOR) {
                 if (user.role === UserRole.DIRETOR || user.role === UserRole.CLIENTE) {
                     query = query.eq('school_id', user.schoolId);
                 } else if (user.role === UserRole.TECNICO_GEE) {
@@ -133,6 +139,14 @@ export const useReports = (user: User, filters: ReportsFilters) => {
 
             // Filter out contract-only quotation processes (they have a contract_id but no financial_entry_id)
             results = results.filter((p: any) => !(p.contract_id && !p.financial_entry_id));
+
+            // Defense-in-depth client scope for Fornecedor (mirrors Supabase RLS)
+            if (user.role === UserRole.FORNECEDOR) {
+                results = results.filter((p: any) =>
+                    p.financial_entries?.supplier_id === user.supplierId ||
+                    (p.accountability_quotes || []).some((q: any) => q.is_winner && q.supplier_id === user.supplierId)
+                );
+            }
 
             // Enrich processes whose financial_entry belongs to a batch rateio (batch_id)
             const batchIds = Array.from(
@@ -252,7 +266,10 @@ export const useReports = (user: User, filters: ReportsFilters) => {
             if (filters.programId) query = query.eq('program_id', filters.programId);
             if (filters.status) query = query.eq('status', filters.status);
 
-            if (user.role !== UserRole.ADMIN && user.role !== UserRole.OPERADOR) {
+            if (user.role === UserRole.FORNECEDOR) {
+                if (!user.supplierId) return [];
+                query = query.eq('supplier_id', user.supplierId);
+            } else if (user.role !== UserRole.ADMIN && user.role !== UserRole.OPERADOR) {
                 if (user.role === UserRole.DIRETOR || user.role === UserRole.CLIENTE) {
                     query = query.eq('school_id', user.schoolId);
                 } else if (user.role === UserRole.TECNICO_GEE) {
@@ -314,7 +331,7 @@ export const useReports = (user: User, filters: ReportsFilters) => {
     // Client-side status & advanced search for processes
     const processes = useMemo(() => {
         let base = allProcesses;
-        if (auxData.schools.length > 0) {
+        if (user.role !== UserRole.FORNECEDOR && auxData.schools.length > 0) {
             base = base.filter((p: any) => {
                 const sid = p.school_id || p.financial_entries?.school_id || p.supplier_contracts?.school_id;
                 return sid ? includedSchoolIds.has(sid) : true;
@@ -406,7 +423,7 @@ export const useReports = (user: User, filters: ReportsFilters) => {
     // Client-side status & advanced search for contracts
     const contracts = useMemo(() => {
         let base = allContracts;
-        if (auxData.schools.length > 0) {
+        if (user.role !== UserRole.FORNECEDOR && auxData.schools.length > 0) {
             base = base.filter((c: any) => includedSchoolIds.has(c.school_id));
         }
 

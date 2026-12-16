@@ -1,10 +1,11 @@
 import * as React from 'react';
 import { supabase } from '../../lib/supabaseClient';
-import { TransactionNature } from '../../types';
+import { TransactionNature, User } from '../../types';
 import Skeleton from '../common/Skeleton';
 import CurrencyInput from '../common/CurrencyInput';
 import { useToast } from '../../context/ToastContext';
 import { useConfirm } from '../../context/ConfirmContext';
+import { logAuditEvent } from '../../lib/auditLogger';
 
 interface ReprogrammedBalancesModalProps {
     isOpen: boolean;
@@ -15,9 +16,12 @@ interface ReprogrammedBalancesModalProps {
     programs: any[];
     rubrics: any[];
     periods: any[];
+    canEdit?: boolean;
+    canDelete?: boolean;
+    currentUser?: User;
 }
 
-const ReprogrammedListItem = React.memo(({ rb, onDelete }: { rb: any, onDelete: (id: string) => void }) => {
+const ReprogrammedListItem = React.memo(({ rb, onDelete, canDelete }: { rb: any; onDelete: (id: string) => void; canDelete: boolean }) => {
     const rubricName = rb.rubrics?.name;
     return (
         <div className="bg-white/5 hover:bg-white/10 p-4 rounded-xl flex justify-between items-center group transition-all border border-transparent hover:border-white/10">
@@ -45,9 +49,11 @@ const ReprogrammedListItem = React.memo(({ rb, onDelete }: { rb: any, onDelete: 
             </div>
             <div className="flex items-center gap-4">
                 <span className="text-lg font-black text-emerald-400 font-mono tracking-tight">{rb.value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}</span>
-                <button onClick={() => onDelete(rb.id)} className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-red-500/20 text-slate-600 hover:text-red-500 transition-all opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100">
-                    <span className="material-symbols-outlined text-lg">delete</span>
-                </button>
+                {canDelete && (
+                    <button onClick={() => onDelete(rb.id)} className="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-red-500/20 text-slate-600 hover:text-red-500 transition-all opacity-100 lg:opacity-0 lg:group-hover:opacity-100 focus:opacity-100" title="Excluir saldo reprogramado">
+                        <span className="material-symbols-outlined text-lg">delete</span>
+                    </button>
+                )}
             </div>
         </div>
     );
@@ -63,7 +69,10 @@ const ReprogrammedBalancesModal: React.FC<ReprogrammedBalancesModalProps> = ({
     accessibleSchools,
     programs,
     rubrics,
-    periods
+    periods,
+    canEdit = false,
+    canDelete = false,
+    currentUser
 }) => {
     const [newReprogrammed, setNewReprogrammed] = React.useState({
         school_id: '', program_id: '', rubric_id: '', nature: TransactionNature.CUSTEIO, period: '', value: ''
@@ -105,6 +114,15 @@ const ReprogrammedBalancesModal: React.FC<ReprogrammedBalancesModalProps> = ({
                 value: parseFloat(newReprogrammed.value)
             });
             if (error) throw error;
+            if (currentUser) {
+                await logAuditEvent({
+                    user: currentUser,
+                    action: 'CREATE',
+                    entityType: 'reprogrammed_balance',
+                    schoolId: newReprogrammed.school_id,
+                    summary: `Saldo reprogramado salvo (${newReprogrammed.period} • ${newReprogrammed.nature} • R$ ${parseFloat(newReprogrammed.value).toFixed(2)})`,
+                });
+            }
             fetchReprogrammedBalances();
             addToast('Saldo salvo com sucesso!', 'success');
             setNewReprogrammed({ ...newReprogrammed, value: '', rubric_id: '' });
@@ -120,14 +138,25 @@ const ReprogrammedBalancesModal: React.FC<ReprogrammedBalancesModalProps> = ({
             isDestructive: true
         })) return;
         try {
+            const target = reprogrammedBalances.find(rb => rb.id === id);
             const { error } = await supabase.from('reprogrammed_balances').delete().eq('id', id);
             if (error) throw error;
+            if (currentUser) {
+                await logAuditEvent({
+                    user: currentUser,
+                    action: 'DELETE',
+                    entityType: 'reprogrammed_balance',
+                    entityId: id,
+                    schoolId: target?.school_id || null,
+                    summary: `Saldo reprogramado excluído (${target?.period || '-'} • ${target?.programs?.name || '-'})`,
+                });
+            }
             addToast('Saldo excluído com sucesso.', 'success');
             fetchReprogrammedBalances();
         } catch (error: any) {
             addToast(`Erro ao excluir: ${error.message}`, 'error');
         }
-    }, [fetchReprogrammedBalances, addToast, confirm]);
+    }, [fetchReprogrammedBalances, addToast, confirm, currentUser, reprogrammedBalances]);
 
     const schoolOptions = React.useMemo(() => accessibleSchools.map(s => <option key={s.id} value={s.id}>{s.name}</option>), [accessibleSchools]);
     const programOptions = React.useMemo(() => programs.map(p => <option key={p.id} value={p.id}>{p.name}</option>), [programs]);
@@ -162,6 +191,7 @@ const ReprogrammedBalancesModal: React.FC<ReprogrammedBalancesModalProps> = ({
                 </div>
 
                 <div className="p-4 md:p-6 grid grid-cols-1 lg:grid-cols-3 gap-8 overflow-y-auto lg:overflow-hidden flex-1 custom-scrollbar">
+                    {canEdit && (
                     <div className="bg-white/[0.02] p-6 rounded-2xl border border-white/5 flex flex-col gap-4 text-xs h-fit lg:h-full lg:overflow-y-auto custom-scrollbar shrink-0 lg:shrink">
                         <h4 className="text-sm font-bold text-blue-400 mb-2 flex items-center gap-2">
                             <span className="material-symbols-outlined text-sm">add_circle</span>
@@ -242,8 +272,9 @@ const ReprogrammedBalancesModal: React.FC<ReprogrammedBalancesModalProps> = ({
                             {isSavingReprogrammed ? <span className="material-symbols-outlined animate-spin text-sm">sync</span> : 'Salvar Saldo'}
                         </button>
                     </div>
+                    )}
 
-                    <div className="lg:col-span-2 flex flex-col gap-4 h-full lg:overflow-hidden min-h-[400px] lg:min-h-0">
+                    <div className={`${canEdit ? 'lg:col-span-2' : 'lg:col-span-3'} flex flex-col gap-4 h-full lg:overflow-hidden min-h-[400px] lg:min-h-0`}>
                         <div className="flex flex-col md:flex-row gap-3 bg-black/20 p-3 rounded-xl border border-white/5">
                             <div className="flex-1 relative">
                                 <span className="material-symbols-outlined absolute left-3 top-2.5 text-slate-500 text-sm">search</span>
@@ -280,7 +311,7 @@ const ReprogrammedBalancesModal: React.FC<ReprogrammedBalancesModalProps> = ({
                                 </div>
                             ) : (
                                 filteredBalances.map(rb => (
-                                    <ReprogrammedListItem key={rb.id} rb={rb} onDelete={handleDeleteReprogrammed} />
+                                    <ReprogrammedListItem key={rb.id} rb={rb} onDelete={handleDeleteReprogrammed} canDelete={canDelete} />
                                 ))
                             )}
                         </div>

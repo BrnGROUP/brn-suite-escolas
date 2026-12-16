@@ -49,7 +49,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         try {
             let { data, error } = await supabase
                 .from('users')
-                .select('id, name, email, role, school_id, assigned_schools, active, gee, avatar_url')
+                .select('id, name, email, role, school_id, supplier_id, assigned_schools, active, gee, avatar_url')
                 .eq('id', userId)
                 .maybeSingle();
 
@@ -67,7 +67,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 if (claimed) {
                     const { data: refreshed, error: refreshError } = await supabase
                         .from('users')
-                        .select('id, name, email, role, school_id, assigned_schools, active, gee, avatar_url')
+                        .select('id, name, email, role, school_id, supplier_id, assigned_schools, active, gee, avatar_url')
                         .eq('id', userId)
                         .single();
                     
@@ -86,6 +86,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                     email: data.email,
                     role: data.role as UserRole,
                     schoolId: data.school_id,
+                    supplierId: data.supplier_id,
                     assignedSchools: data.assigned_schools,
                     active: data.active,
                     gee: data.gee,
