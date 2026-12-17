@@ -6,6 +6,27 @@ export interface ParseResult {
 }
 
 /**
+ * Decodes bank statement bytes (OFX/OFC/CSV) handling both UTF-8 and Windows-1252/ISO-8859-1
+ * (common in Banco do Brasil OFX exports that otherwise produce replacement characters).
+ */
+export const decodeStatementText = (buffer: ArrayBuffer): string => {
+  const bytes = new Uint8Array(buffer);
+  try {
+    const utf8 = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    if (!utf8.includes('\uFFFD')) {
+      return utf8;
+    }
+  } catch {
+    // Fallback to Windows-1252 below
+  }
+  try {
+    return new TextDecoder('windows-1252').decode(bytes);
+  } catch {
+    return new TextDecoder('utf-8').decode(bytes);
+  }
+};
+
+/**
  * Generates a clean random ID.
  */
 const generateId = (): string => Math.random().toString(36).substring(2, 11);
@@ -161,20 +182,12 @@ export const parseOFX = (
     });
   }
 
-  // Filter out internal noise but keep everything else
+  // Filter out non-transaction balance summary lines; keep redemptions/applications
+  // so reconciliationMatcher can tag them as internal movements (hidden by default, inspectable on demand)
   const filtered = newTransactions.filter(t => {
     const desc = t.description.toUpperCase();
-    const isFee = /TAR|TARIFA|PIX|IMPOSTO|IOF|CPMF|JUROS|COMISS|MANUTEN/.test(desc);
-    if (isFee) return true;
-
-    // Em Contas Correntes, filtramos resgates (RESG) inteiramente, pois são apenas coberturas automáticas
-    if (uploadTypeShort === 'Conta Corrente') {
-      const isInternal = /RESG|SALDO DIA|SDO CTA\/APL/.test(desc);
-      return !isInternal;
-    }
-
-    const isInternal = /SALDO DIA|SDO CTA\/APL/.test(desc);
-    return !isInternal;
+    const isBalanceSummary = /SALDO DIA|SDO CTA\/APL/.test(desc);
+    return !isBalanceSummary;
   });
 
   return { transactions: filtered, errors };
@@ -261,16 +274,8 @@ export const parseCSV = (
 
   const filtered = newTransactions.filter(t => {
     const desc = t.description.toUpperCase();
-    const isFee = /TAR|TARIFA|PIX|IMPOSTO|IOF|CPMF|JUROS|COMISS|MANUTEN/.test(desc);
-    if (isFee) return true;
-
-    if (uploadTypeShort === 'Conta Corrente') {
-      const isInternal = /RESG|SALDO DIA|SDO CTA\/APL/.test(desc);
-      return !isInternal;
-    }
-
-    const isInternal = /SALDO DIA|SDO CTA\/APL/.test(desc);
-    return !isInternal;
+    const isBalanceSummary = /SALDO DIA|SDO CTA\/APL/.test(desc);
+    return !isBalanceSummary;
   });
 
   return { transactions: filtered, errors };

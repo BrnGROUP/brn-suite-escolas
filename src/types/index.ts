@@ -432,6 +432,7 @@ export interface BankTransaction {
     match_score?: number;
     candidate_entry_ids?: string[];
     review_reason?: 'ambiguous' | 'reversed_only' | 'rateio_batch';
+    ignore_override?: 'ignore' | 'include';
     status: 'pending' | 'matched' | 'review' | 'new' | 'reconciled' | 'ignored';
     extract_type: 'Conta Corrente' | 'Conta Investimento';
 }

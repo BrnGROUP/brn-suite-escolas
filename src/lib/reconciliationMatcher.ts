@@ -26,11 +26,24 @@ export interface AutoMatchOptions {
   maxDateDiffDays?: number;
 }
 
-/** Transactions matching these patterns are investment movements and should be ignored in reconciliation. */
-const INVESTMENT_PATTERN = /APLIC|APLICA[ÇC][AÃ]O|APLICACAO|RESGATE/i;
+/** Real financial movements that must NEVER be auto-ignored as internal investment transfers. */
+const PROTECTED_MOVEMENT_PATTERN =
+  /\b(RENDIMENTO|TARIFA|TAR|IOF|IRRF|IMPOSTO|CPMF|JUROS|COMISS\w*|MANUTEN\w*|PIX|TED|DOC|BOLETO|PAGTO|PAGAMENTO|REPASSE|FNDE|SEDUC)\b/;
 
-export const isInvestmentMovement = (description: string): boolean =>
-  INVESTMENT_PATTERN.test(description);
+/**
+ * Transactions matching these patterns are internal investment movements (applications/redemptions
+ * between checking account and automatic investment fund) and should be auto-ignored so they
+ * remain inspectable without altering the consolidated school balance.
+ */
+const INVESTMENT_PATTERN =
+  /\bRESG(?:ATE)?\b|APLIC(?:ACAO)?|\bBB\s+CP\s+AUTOMATICO|\bBB\s+RF\s+CP|\bBB\s+RENDA\s+FIXA|\bBB\s+REF\s+DI|\bBB\s+CURTO\s+PRAZO|POUPANCA\s+AUTOMATICA|FUNDO\s+(?:DE\s+)?CURTO\s+PRAZO|FUNDO\s+AUTOMATICO/;
+
+export const isInvestmentMovement = (description: string): boolean => {
+  const normalized = normalizeText(description);
+  if (!normalized) return false;
+  if (PROTECTED_MOVEMENT_PATTERN.test(normalized)) return false;
+  return INVESTMENT_PATTERN.test(normalized);
+};
 
 const SUPPLIER_STOPWORDS = new Set([
   'LTDA', 'EIRELI', 'ME', 'EPP', 'SA', 'S/A', 'SS', 'CIA', 'COMERCIO', 'COMERCIAL',
@@ -213,11 +226,11 @@ export const autoMatch = (
     return cleanBase;
   });
 
-  // Pass 0 & Pass 1: Ignore investments & lock verified FITID matches (same ref + type + date + value/group sum)
+  // Pass 0 & Pass 1: Ignore investments (respecting manual overrides) & lock verified FITID matches
   for (let i = 0; i < results.length; i++) {
     const bt = results[i]!;
 
-    if (isInvestmentMovement(bt.description)) {
+    if (bt.ignore_override === 'ignore' || (bt.ignore_override !== 'include' && isInvestmentMovement(bt.description))) {
       results[i] = { ...bt, status: 'ignored' };
       continue;
     }

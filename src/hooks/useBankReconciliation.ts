@@ -202,6 +202,22 @@ export const useBankReconciliation = (user: User) => {
     } = upload;
 
     // Custom wrappers & extra helpers
+    const handleToggleIgnoreTransaction = (bt: BankTransaction) => {
+        const nextOverride: 'ignore' | 'include' = bt.status === 'ignored' ? 'include' : 'ignore';
+        setTransactions((prev) => {
+            const updated = prev.map((t) =>
+                t.id === bt.id ? { ...t, ignore_override: nextOverride } : t
+            );
+            return autoMatch(updated, enrichedSystemEntries, { selectedBankAccountId });
+        });
+        addToast(
+            nextOverride === 'ignore'
+                ? 'Movimentação ocultada como Aplicação / Resgate (não altera o saldo).'
+                : 'Movimentação incluída novamente na conciliação.',
+            'info'
+        );
+    };
+
     const handleBulkReconcile = async () => {
         await mutations.handleBulkReconcile(transactions);
     };
@@ -347,6 +363,7 @@ export const useBankReconciliation = (user: User) => {
         handleQuickCreate,
         handleReconcileAsInvestment,
         handleUnlink,
+        handleToggleIgnoreTransaction,
         fetchSystemEntries,
         showMonthStatus,
         setShowMonthStatus,

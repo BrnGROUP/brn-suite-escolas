@@ -98,6 +98,7 @@ const BankReconciliation: React.FC<{ user: User }> = ({ user }) => {
                             onShowReport={() => recon.setShowReport(true)}
                             onClear={() => recon.setTransactions([])}
                             onUnlink={recon.handleUnlink}
+                            onToggleIgnore={recon.handleToggleIgnoreTransaction}
                         />
                     </div>
                 </div>

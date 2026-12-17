@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseOFX, parseCSV } from './bankParsers';
+import { parseOFX, parseCSV, decodeStatementText } from './bankParsers';
 
 describe('bankParsers', () => {
   describe('parseOFX', () => {
@@ -112,6 +112,60 @@ describe('bankParsers', () => {
       expect(sep.fitid).toContain('2026-09-25');
       expect(aug.legacy_fitid).toBe('000000_73_0');
       expect(aug.check_num).toBe('000078');
+    });
+
+    it('should keep redemption/application transactions for matcher visibility while filtering balance summaries', () => {
+      const ofx = `
+        <OFX>
+          <STMTTRN>
+            <DTPOSTED>20260623
+            <TRNAMT>-0.73
+            <FITID>1
+            <MEMO>TAR EXTR ATÉ 6 MESES ANT - COBRANÇA
+          </STMTTRN>
+          <STMTTRN>
+            <DTPOSTED>20260623
+            <TRNAMT>0.73
+            <FITID>2
+            <MEMO>BB CP AUTOMATICO S P - BB RF CP AUTOMATICO S.PUBLICO
+          </STMTTRN>
+          <STMTTRN>
+            <DTPOSTED>20260623
+            <TRNAMT>50.00
+            <FITID>3
+            <MEMO>RESG AUTOMATICO BB
+          </STMTTRN>
+          <STMTTRN>
+            <DTPOSTED>20260630
+            <TRNAMT>100.00
+            <FITID>4
+            <MEMO>SALDO DIA
+          </STMTTRN>
+        </OFX>
+      `;
+
+      const result = parseOFX(ofx, 'bb.ofx', 'Conta Corrente');
+      expect(result.transactions.map((t) => t.description)).toEqual([
+        'TAR EXTR ATÉ 6 MESES ANT - COBRANÇA',
+        'BB CP AUTOMATICO S P - BB RF CP AUTOMATICO S.PUBLICO',
+        'RESG AUTOMATICO BB',
+      ]);
+    });
+  });
+
+  describe('decodeStatementText', () => {
+    it('should decode Windows-1252 accented characters from Banco do Brasil OFX without replacement symbols', () => {
+      // "TAR EXTR ATÉ 6 MESES ANT - COBRANÇA" encoded in Windows-1252 (É = 0xC9, Ç = 0xC7)
+      const str = 'TAR EXTR AT\u00C9 6 MESES ANT - COBRAN\u00C7A';
+      const bytes = Uint8Array.from([...str].map((ch) => ch.charCodeAt(0)));
+      const decoded = decodeStatementText(bytes.buffer);
+      expect(decoded).toBe('TAR EXTR ATÉ 6 MESES ANT - COBRANÇA');
+      expect(decoded).not.toContain('\uFFFD');
+    });
+
+    it('should preserve valid UTF-8 statements', () => {
+      const utf8Bytes = new TextEncoder().encode('TAR EXTR ATÉ 6 MESES ANT - COBRANÇA');
+      expect(decodeStatementText(utf8Bytes.buffer)).toBe('TAR EXTR ATÉ 6 MESES ANT - COBRANÇA');
     });
   });
 

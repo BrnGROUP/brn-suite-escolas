@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { autoMatch, SystemEntry } from './reconciliationMatcher';
+import { autoMatch, isInvestmentMovement, SystemEntry } from './reconciliationMatcher';
 import { BankTransaction } from '../types';
 
 describe('reconciliationMatcher', () => {
@@ -289,5 +289,39 @@ describe('reconciliationMatcher', () => {
     expect(result[0]!.status).toBe('review');
     expect(result[0]!.review_reason).toBe('rateio_batch');
     expect(result[0]!.candidate_entry_ids).toEqual(['se-r1', 'se-r2']);
+  });
+
+  it('should auto-ignore BB automatic redemptions/applications while protecting fees, yields, and real transfers', () => {
+    expect(isInvestmentMovement('BB CP AUTOMATICO S P - BB RF CP AUTOMATICO S.PUBLICO')).toBe(true);
+    expect(isInvestmentMovement('RESG AUTOMATICO BB')).toBe(true);
+    expect(isInvestmentMovement('APLICAÇÃO FINANCEIRA BB RENDA FIXA')).toBe(true);
+
+    // Must NEVER auto-ignore yields, fees, PIX, or repasses
+    expect(isInvestmentMovement('RENDIMENTO DE APLICACAO BB RF CP')).toBe(false);
+    expect(isInvestmentMovement('TAR EXTR ATÉ 6 MESES ANT - COBRANÇA REFERENTE 23/06/2026')).toBe(false);
+    expect(isInvestmentMovement('PIX ENVIADO FORNECEDOR')).toBe(false);
+    expect(isInvestmentMovement('REPASSE FNDE PNAE')).toBe(false);
+
+    const bbRedemption: BankTransaction = {
+      id: 'bt-bb-resg',
+      date: '2026-06-23',
+      description: 'BB CP AUTOMATICO S P - BB RF CP AUTOMATICO S.PUBLICO',
+      value: 0.73,
+      type: 'C',
+      fitid: 'ofx_2026-06-23_C_0.73_1_1',
+      status: 'new',
+      extract_type: 'Conta Corrente',
+    };
+
+    const autoIgnored = autoMatch([bbRedemption], []);
+    expect(autoIgnored[0]!.status).toBe('ignored');
+
+    // Manual override 'include' re-enables matching
+    const manuallyIncluded = autoMatch([{ ...bbRedemption, ignore_override: 'include' }], []);
+    expect(manuallyIncluded[0]!.status).toBe('new');
+
+    // Manual override 'ignore' hides even a non-investment transaction
+    const manuallyIgnored = autoMatch([{ ...mockTransactions[0]!, ignore_override: 'ignore' }], mockSystemEntries);
+    expect(manuallyIgnored[0]!.status).toBe('ignored');
   });
 });

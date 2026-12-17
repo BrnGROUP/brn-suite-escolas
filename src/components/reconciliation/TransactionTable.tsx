@@ -15,12 +15,13 @@ interface TransactionTableProps {
     onShowReport: () => void;
     onClear: () => void;
     onUnlink?: (bt: BankTransaction) => void;
+    onToggleIgnore?: (bt: BankTransaction) => void;
 }
 
 const TransactionTable: React.FC<TransactionTableProps> = ({
     transactions, systemEntries, suppliers = [], isMatching,
     onFileUpload, onBulkReconcile, onConfirmMatch, onQuickCreateStart, onManualMatchStart, onShowReport, onClear,
-    onUnlink
+    onUnlink, onToggleIgnore
 }) => {
     const [showIgnored, setShowIgnored] = useState(false);
 
@@ -124,14 +125,15 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                         {ignoredCount > 0 && (
                             <button
                                 onClick={() => setShowIgnored(v => !v)}
+                                title="Mostrar ou ocultar movimentações internas de Aplicação e Resgate (não afetam o saldo)"
                                 className={`text-[9px] md:text-[10px] px-3 py-1.5 rounded-full font-black uppercase tracking-widest transition-all flex items-center gap-1.5 flex-1 md:flex-none justify-center ${
                                     showIgnored
-                                        ? 'bg-slate-500/20 text-slate-300 border border-slate-500/30'
-                                        : 'bg-slate-500/10 text-slate-500 hover:bg-slate-500/20 hover:text-slate-400'
+                                        ? 'bg-slate-500/20 text-slate-200 border border-slate-500/40'
+                                        : 'bg-slate-500/10 text-slate-400 hover:bg-slate-500/20 hover:text-slate-200 border border-slate-500/20'
                                 }`}
                             >
                                 <span className="material-symbols-outlined text-[14px]">{showIgnored ? 'visibility_off' : 'visibility'}</span>
-                                {ignoredCount} Aplicaç{ignoredCount === 1 ? 'ão' : 'ões'}
+                                {ignoredCount} {ignoredCount === 1 ? 'Aplicação / Resgate' : 'Aplicações / Resgates'}
                             </button>
                         )}
                     </div>
@@ -168,37 +170,52 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                             const matchedSupplier = getEntrySupplierName(matchedEntry);
                             const reviewPreview = bt.status === 'review' ? getReviewPreview(bt) : null;
 
-                            // Ignored row: investment application/redemption — no action needed
+                            // Ignored row: internal investment application/redemption — no balance impact
                             if (bt.status === 'ignored') {
+                                const movementKind = bt.type === 'C' ? 'Resgate Automático' : 'Aplicação Financeira';
                                 return (
-                                    <tr key={bt.id} className="opacity-40">
+                                    <tr key={bt.id} className="opacity-65 hover:opacity-95 transition-opacity bg-slate-900/20">
                                         <td className="px-6 py-3 whitespace-nowrap">
                                             <div className="flex flex-col gap-1">
                                                 <span className="text-xs text-slate-400 font-mono">{new Date(bt.date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</span>
-                                                <span className="text-[8px] font-black uppercase tracking-tighter px-1.5 py-0.5 rounded-md w-fit bg-slate-500/10 text-slate-500 border border-slate-500/20">
+                                                <span className="text-[8px] font-black uppercase tracking-tighter px-1.5 py-0.5 rounded-md w-fit bg-slate-500/10 text-slate-400 border border-slate-500/20">
                                                     {bt.extract_type === 'Conta Corrente' ? 'C. Corrente' : 'Investimento'}
                                                 </span>
                                             </div>
                                         </td>
                                         <td className="px-6 py-3">
                                             <div className="flex flex-col min-w-0">
-                                                <span className="text-xs text-slate-500 font-bold line-clamp-1">{bt.description}</span>
-                                                <span className="text-[9px] text-slate-700 font-mono">{bt.fitid}</span>
+                                                <span className="text-xs text-slate-300 font-bold line-clamp-1">{bt.description}</span>
+                                                <span className="text-[9px] text-slate-500 font-mono">{bt.fitid}</span>
                                             </div>
                                         </td>
                                         <td className="px-6 py-3">
-                                            <span className="text-xs font-black text-slate-600">
+                                            <span className="text-xs font-black text-slate-400">
                                                 {bt.type === 'C' ? '+' : '-'} {bt.value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                                             </span>
                                         </td>
                                         <td className="px-6 py-3">
-                                            <div className="flex items-center gap-2 text-slate-600 p-2 border border-dashed border-slate-700 rounded-xl">
-                                                <span className="material-symbols-outlined text-sm">do_not_disturb_on</span>
-                                                <span className="text-[10px] font-black uppercase tracking-wide">Desconsiderada</span>
+                                            <div className="flex flex-col gap-0.5 text-slate-400 p-2.5 border border-dashed border-slate-700 rounded-xl bg-black/20">
+                                                <div className="flex items-center gap-1.5">
+                                                    <span className="material-symbols-outlined text-sm text-slate-400">swap_horiz</span>
+                                                    <span className="text-[10px] font-black uppercase tracking-wide text-slate-300">{movementKind}</span>
+                                                </div>
+                                                <span className="text-[9px] text-slate-500">Movimentação interna • Não afeta o saldo</span>
                                             </div>
                                         </td>
                                         <td className="px-6 py-3 text-right">
-                                            <span className="text-[9px] text-slate-700 font-black uppercase">Aplicação / Resgate</span>
+                                            <div className="flex flex-col items-end gap-1">
+                                                <span className="text-[9px] text-slate-500 font-black uppercase">Desconsiderada</span>
+                                                {onToggleIgnore && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => onToggleIgnore(bt)}
+                                                        className="text-[9px] text-cyan-400 hover:text-cyan-300 font-black uppercase tracking-wider transition-colors"
+                                                    >
+                                                        Incluir na conciliação
+                                                    </button>
+                                                )}
+                                            </div>
                                         </td>
                                     </tr>
                                 );
@@ -461,6 +478,16 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                                             Vincular Manualmente
                                                         </button>
                                                     )}
+                                                    {onToggleIgnore && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => onToggleIgnore(bt)}
+                                                            title="Ocultar como movimentação interna de Aplicação ou Resgate (não altera saldo)"
+                                                            className="px-4 py-0.5 text-slate-600 hover:text-slate-300 text-[9px] font-bold uppercase tracking-wider transition-colors"
+                                                        >
+                                                            Ignorar (Aplic./Resg.)
+                                                        </button>
+                                                    )}
                                                 </>
                                             )}
                                         </div>
@@ -468,6 +495,28 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                 </tr>
                             );
                         })}
+                        {visibleTransactions.length === 0 && ignoredCount > 0 && (
+                            <tr>
+                                <td colSpan={5} className="px-6 py-10 text-center">
+                                    <div className="flex flex-col items-center gap-2">
+                                        <span className="material-symbols-outlined text-2xl text-emerald-400">check_circle</span>
+                                        <p className="text-xs font-bold text-slate-300">
+                                            Nenhuma movimentação pendente neste extrato.
+                                        </p>
+                                        <p className="text-[11px] text-slate-500">
+                                            {ignoredCount} {ignoredCount === 1 ? 'movimentação interna de Aplicação / Resgate está oculta' : 'movimentações internas de Aplicação / Resgate estão ocultas'} (não afetam o saldo).
+                                        </p>
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowIgnored(true)}
+                                            className="mt-1 px-3 py-1.5 rounded-lg bg-slate-500/15 hover:bg-slate-500/25 text-slate-300 text-[10px] font-black uppercase tracking-wider transition-all"
+                                        >
+                                            Visualizar {ignoredCount === 1 ? 'Aplicação / Resgate' : 'Aplicações / Resgates'}
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        )}
                     </tbody>
                 </table>
             </div>
@@ -481,20 +530,32 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                     const matchedSupplier = getEntrySupplierName(matchedEntry);
                     const reviewPreview = bt.status === 'review' ? getReviewPreview(bt) : null;
 
-                    // Ignored card: investment application/redemption
+                    // Ignored card: internal investment application/redemption
                     if (bt.status === 'ignored') {
+                        const movementKind = bt.type === 'C' ? 'Resgate Automático' : 'Aplicação Financeira';
                         return (
-                            <div key={bt.id} className="bg-white/[0.02] rounded-2xl p-4 space-y-2 border border-dashed border-slate-800 opacity-40">
+                            <div key={bt.id} className="bg-white/[0.02] rounded-2xl p-4 space-y-2 border border-dashed border-slate-700 opacity-70">
                                 <div className="flex justify-between items-center">
-                                    <span className="text-[9px] text-slate-600 font-mono">{new Date(bt.date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</span>
-                                    <span className="text-xs font-black text-slate-700">
+                                    <span className="text-[9px] text-slate-400 font-mono">{new Date(bt.date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</span>
+                                    <span className="text-xs font-black text-slate-400">
                                         {bt.type === 'C' ? '+' : '-'} {bt.value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                                     </span>
                                 </div>
-                                <span className="text-xs text-slate-600 font-bold block">{bt.description}</span>
-                                <div className="flex items-center gap-1.5 text-slate-700">
-                                    <span className="material-symbols-outlined text-sm">do_not_disturb_on</span>
-                                    <span className="text-[9px] font-black uppercase tracking-widest">Desconsiderada — Aplica&#231;&#227;o / Resgate</span>
+                                <span className="text-xs text-slate-300 font-bold block">{bt.description}</span>
+                                <div className="flex items-center justify-between gap-2 pt-1">
+                                    <div className="flex items-center gap-1.5 text-slate-400">
+                                        <span className="material-symbols-outlined text-sm">swap_horiz</span>
+                                        <span className="text-[9px] font-black uppercase tracking-widest">{movementKind} • Não afeta saldo</span>
+                                    </div>
+                                    {onToggleIgnore && (
+                                        <button
+                                            type="button"
+                                            onClick={() => onToggleIgnore(bt)}
+                                            className="text-[9px] text-cyan-400 font-black uppercase tracking-wider shrink-0"
+                                        >
+                                            Incluir
+                                        </button>
+                                    )}
                                 </div>
                             </div>
                         );
@@ -726,12 +787,36 @@ const TransactionTable: React.FC<TransactionTableProps> = ({
                                                 Vincular Manualmente
                                             </button>
                                         )}
+                                        {onToggleIgnore && (
+                                            <button
+                                                type="button"
+                                                onClick={() => onToggleIgnore(bt)}
+                                                className="w-full py-1.5 text-slate-600 hover:text-slate-300 text-[9px] font-bold uppercase tracking-wider"
+                                            >
+                                                Ignorar (Aplic./Resg.)
+                                            </button>
+                                        )}
                                     </>
                                 )}
                             </div>
                         </div>
                     );
                 })}
+                {visibleTransactions.length === 0 && ignoredCount > 0 && (
+                    <div className="bg-white/[0.02] rounded-2xl p-5 text-center space-y-2 border border-dashed border-slate-700">
+                        <p className="text-xs font-bold text-slate-300">Nenhuma movimentação pendente.</p>
+                        <p className="text-[10px] text-slate-500">
+                            {ignoredCount} {ignoredCount === 1 ? 'Aplicação / Resgate oculta' : 'Aplicações / Resgates ocultas'} (não afetam o saldo).
+                        </p>
+                        <button
+                            type="button"
+                            onClick={() => setShowIgnored(true)}
+                            className="px-3 py-1.5 rounded-lg bg-slate-500/15 text-slate-300 text-[10px] font-black uppercase tracking-wider"
+                        >
+                            Visualizar
+                        </button>
+                    </div>
+                )}
             </div>
         </div>
     );

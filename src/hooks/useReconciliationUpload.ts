@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabaseClient';
 import { BankTransaction, TransactionStatus, User } from '../types';
-import { parseOFX, parseCSV } from '../lib/bankParsers';
+import { parseOFX, parseCSV, decodeStatementText } from '../lib/bankParsers';
 import { autoMatch } from '../lib/reconciliationMatcher';
 import { useFileUpload } from './useFileUpload';
 import { useConfirm } from '../context/ConfirmContext';
@@ -202,8 +202,11 @@ export const useReconciliationUpload = ({
       let newBatch: BankTransaction[] = [];
 
       if (!isPdf) {
-        // 1. Initial Parse for data validation
-        const text = await file.text();
+        // 1. Initial Parse for data validation (handles UTF-8 and Windows-1252 OFX/CSV files)
+        const text =
+          typeof file.arrayBuffer === 'function'
+            ? decodeStatementText(await file.arrayBuffer())
+            : await file.text();
 
         // Validate bank account number to avoid wrong statement uploads
         const currentAccount = bankAccounts.find((a: any) => a.id === selectedBankAccountId);
