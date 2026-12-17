@@ -178,6 +178,9 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                     suspension_reason: { old: suspendingEntry.suspension_reason || null, new: reason },
                 },
             });
+            if (suspendingEntry.contract_id) {
+                await updateContractStatusFromEntries(suspendingEntry.contract_id);
+            }
             addToast('Lançamento suspenso. Ele foi removido dos cálculos e destacado nos alertas.', 'success');
             setSuspendingEntry(null);
             refresh();
@@ -224,6 +227,9 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
             summary: `Lançamento reativado: ${entry.description}`,
             changes: { is_suspended: { old: true, new: false } },
         });
+        if (entry.contract_id) {
+            await updateContractStatusFromEntries(entry.contract_id);
+        }
         addToast('Lançamento reativado com sucesso!', 'success');
         refresh();
     };

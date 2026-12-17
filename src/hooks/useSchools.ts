@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabaseClient';
 import { User, School, SchoolStatus, UserRole, ContractSignature, FiscalCouncilMember } from '../types';
+import { formatCPF, formatRG } from '../lib/formatUtils';
 
 const createEmptyFiscalCouncil = (): FiscalCouncilMember[] => [
   { order: 1, name: '', address: '', rg: '', cpf: '' },
@@ -20,8 +21,8 @@ const normalizeFiscalCouncil = (raw?: any): FiscalCouncilMember[] => {
       order: idx + 1,
       name: String(match.name || ''),
       address: String(match.address || ''),
-      rg: String(match.rg || ''),
-      cpf: String(match.cpf || ''),
+      rg: formatRG(String(match.rg || '')),
+      cpf: formatCPF(String(match.cpf || '')),
     };
   });
 };
@@ -236,8 +237,8 @@ export const useSchools = ({ user }: UseSchoolsProps) => {
       custom_price: school.custom_price || '',
       custom_title: school.custom_title || '',
       discount_value: school.discount_value || 0,
-      director_cpf: school.director_cpf || '',
-      director_rg: school.director_rg || '',
+      director_cpf: formatCPF(school.director_cpf || ''),
+      director_rg: formatRG(school.director_rg || ''),
       director_address: school.director_address || '',
       custom_description: school.custom_description || '',
       active: getSchoolStatus(school) !== 'inativa',

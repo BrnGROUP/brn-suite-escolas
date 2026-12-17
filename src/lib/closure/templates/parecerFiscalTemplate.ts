@@ -1,5 +1,6 @@
 import { ProgramClosureDocumentBundle } from '../closureDocTypes';
 import { escapeHtml, fmtDateBR, fmtNum, wrapPrintHtml } from './sharedPrintStyles';
+import { formatCPF, formatRG } from '../../formatUtils';
 
 export const renderParecerFiscalSheet = (bundle: ProgramClosureDocumentBundle): string => {
     const { school, programName, year, semesterText, dateStart, dateEnd, summary, isFederal } = bundle;
@@ -16,8 +17,8 @@ export const renderParecerFiscalSheet = (bundle: ProgramClosureDocumentBundle): 
             order: idx + 1,
             name: found?.name || '',
             address: found?.address || '',
-            rg: found?.rg || '',
-            cpf: found?.cpf || '',
+            rg: formatRG(found?.rg || ''),
+            cpf: formatCPF(found?.cpf || ''),
         };
     });
 

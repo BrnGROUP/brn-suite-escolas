@@ -6,6 +6,7 @@ import { parseInvoiceXML } from '../lib/xmlParser';
 import { formatCurrency, roundCurrency, sumItemTotals } from '../lib/printUtils';
 import { isChamadaPublicaEntry } from '../lib/orderAuthorizationText';
 import { logAuditEvent } from '../lib/auditLogger';
+import { updateContractStatusFromEntries } from '../lib/contractStatusHelper';
 import { useFileUpload } from './useFileUpload';
 
 interface UseAccountabilityProcessProps {
@@ -531,6 +532,22 @@ export const useAccountabilityProcess = ({
             : supabase.from('financial_entries').update({ attachments: merged }).eq('id', selectedEntry.id);
           const { error: updateAttachErr } = await attachQuery;
           if (updateAttachErr) throw updateAttachErr;
+        }
+      }
+
+      // Keep financial_entries.contract_id in sync when contract link is changed inside Prestação de Contas
+      if (selectedEntry) {
+        const nextContractId = isContractBased ? (linkedContract?.id || null) : null;
+        const prevContractId = selectedEntry.contract_id || null;
+        if (nextContractId !== prevContractId) {
+          const { error: syncContractErr } = await supabase
+            .from('financial_entries')
+            .update({ contract_id: nextContractId })
+            .eq('id', selectedEntry.id);
+          if (!syncContractErr) {
+            if (prevContractId) await updateContractStatusFromEntries(prevContractId);
+            if (nextContractId) await updateContractStatusFromEntries(nextContractId);
+          }
         }
       }
 

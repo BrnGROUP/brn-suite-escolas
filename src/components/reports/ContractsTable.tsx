@@ -1,6 +1,7 @@
 
 import React, { useState } from 'react';
 import { formatCurrency } from '../../lib/printUtils';
+import { calculateContractExecutedValue, isEntryCountedInContract } from '../../lib/contractStatusHelper';
 
 interface ContractTableProps {
     contracts: any[];
@@ -9,6 +10,9 @@ interface ContractTableProps {
     onPrint?: (contract: any) => void;
     onPrintAll?: (contract: any) => void;
     onManageDocuments?: (contract: any) => void;
+    onUnlinkEntry?: (contract: any, entry: any) => void;
+    onLinkEntry?: (contract: any) => void;
+    onRenew?: (contract: any) => void;
     canEdit?: boolean;
     canDelete?: boolean;
     isSupplier?: boolean;
@@ -21,6 +25,9 @@ const ContractsTable: React.FC<ContractTableProps> = ({
     onPrint,
     onPrintAll,
     onManageDocuments,
+    onUnlinkEntry,
+    onLinkEntry,
+    onRenew,
     canEdit = false,
     canDelete = false,
     isSupplier = false
@@ -56,8 +63,8 @@ const ContractsTable: React.FC<ContractTableProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
             {contracts.map(contract => {
                 const entries = contract.financial_entries || [];
-                // Use Math.abs because financial entry values for expenses are usually negative
-                const executed = entries.reduce((acc: number, entry: any) => acc + Math.abs(entry.value || 0), 0);
+                // Ignore suspended and reversed entries in contract executed total
+                const executed = calculateContractExecutedValue(entries);
                 const total = Math.abs(contract.total_value || 0);
                 const balance = Math.max(0, total - executed);
                 const progress = total > 0 ? (executed / total) * 100 : 0;
@@ -164,23 +171,84 @@ const ContractsTable: React.FC<ContractTableProps> = ({
 
                             {isExpanded && (
                                 <div className="pt-6 border-t border-white/5 animate-in slide-in-from-top-4 duration-500">
-                                    <div className="flex items-center justify-between mb-4">
-                                        <h5 className="text-[10px] font-black text-primary uppercase tracking-widest">Lançamentos / Notas Fiscais</h5>
-                                        <span className="text-[10px] text-slate-500 font-bold">{entries.length} registro(s)</span>
+                                    <div className="flex items-center justify-between gap-2 mb-4 flex-wrap">
+                                        <div className="flex items-center gap-2">
+                                            <h5 className="text-[10px] font-black text-primary uppercase tracking-widest">Lançamentos / Notas Fiscais</h5>
+                                            <span className="text-[10px] text-slate-500 font-bold">{entries.length} registro(s)</span>
+                                        </div>
+                                        {canEdit && onLinkEntry && (
+                                            <button
+                                                type="button"
+                                                onClick={() => onLinkEntry(contract)}
+                                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 border border-cyan-500/25 text-[10px] font-black uppercase tracking-wider transition-all"
+                                            >
+                                                <span className="material-symbols-outlined text-[14px]">add_link</span>
+                                                Vincular Lançamento
+                                            </button>
+                                        )}
                                     </div>
                                     {entries.length === 0 ? (
                                         <p className="text-[10px] text-slate-500 italic text-center py-4">Nenhum lançamento vinculado a este contrato até o momento.</p>
                                     ) : (
-                                        <div className="space-y-2 max-h-48 overflow-y-auto pr-2 scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent">
-                                            {entries.map((entry: any, index: number) => (
-                                                <div key={index} className="flex justify-between items-center p-3 bg-white/5 rounded-xl border border-white/5 hover:border-white/10 transition-colors">
-                                                    <div className="flex flex-col gap-0.5 min-w-0">
-                                                        <span className="text-[10px] font-black text-white truncate">{entry.description || 'Lançamento sem descrição'}</span>
-                                                        <span className="text-[9px] text-slate-500 font-bold uppercase">{formatDateSafe(entry.date)}</span>
+                                        <div className="space-y-2 max-h-56 overflow-y-auto pr-2 scrollbar-thin scrollbar-thumb-white/10 scrollbar-track-transparent">
+                                            {entries.map((entry: any, index: number) => {
+                                                const counted = isEntryCountedInContract(entry);
+                                                const refDate = String(entry.payment_date || entry.invoice_date || entry.date || '').slice(0, 10);
+                                                const startIso = String(contract.start_date || '').slice(0, 10);
+                                                const endIso = String(contract.end_date || '').slice(0, 10);
+                                                const isOutsidePeriod = Boolean(
+                                                    refDate && ((startIso && refDate < startIso) || (endIso && refDate > endIso))
+                                                );
+                                                return (
+                                                    <div key={entry.id || index} className={`flex justify-between items-center gap-3 p-3 rounded-xl border transition-colors ${!counted ? 'bg-rose-500/[0.05] border-rose-500/25' : isOutsidePeriod ? 'bg-amber-500/[0.05] border-amber-500/25' : 'bg-white/5 border-white/5 hover:border-white/10'}`}>
+                                                        <div className="flex flex-col gap-0.5 min-w-0 flex-1">
+                                                            <div className="flex items-center gap-2 flex-wrap">
+                                                                <span className={`text-[10px] font-black truncate ${!counted ? 'line-through text-slate-400' : 'text-white'}`}>
+                                                                    {entry.description || 'Lançamento sem descrição'}
+                                                                </span>
+                                                                {entry.is_suspended && (
+                                                                    <span className="text-[8px] font-black uppercase px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30">
+                                                                        Suspenso
+                                                                    </span>
+                                                                )}
+                                                                {!entry.is_suspended && !counted && (
+                                                                    <span className="text-[8px] font-black uppercase px-1.5 py-0.5 rounded bg-slate-500/20 text-slate-300 border border-slate-500/30">
+                                                                        {entry.status}
+                                                                    </span>
+                                                                )}
+                                                                {isOutsidePeriod && (
+                                                                    <span
+                                                                        className="inline-flex items-center gap-0.5 text-[8px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30"
+                                                                        title={`Data fora da vigência (${formatDateSafe(contract.start_date)} a ${formatDateSafe(contract.end_date)})`}
+                                                                    >
+                                                                        <span className="material-symbols-outlined text-[10px]">warning</span>
+                                                                        Fora da vigência
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            <span className="text-[9px] text-slate-500 font-bold uppercase">
+                                                                {formatDateSafe(entry.date)}{entry.document_number ? ` • NF ${entry.document_number}` : ''}
+                                                            </span>
+                                                        </div>
+                                                        <div className="flex items-center gap-2.5 shrink-0">
+                                                            <span className={`text-xs font-black font-mono ${!counted ? 'line-through text-slate-500' : 'text-white'}`}>
+                                                                {formatCurrency(entry.value)}
+                                                            </span>
+                                                            {canEdit && onUnlinkEntry && entry.id && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => onUnlinkEntry(contract, entry)}
+                                                                    title="Desvincular lançamento deste contrato"
+                                                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500 text-rose-300 hover:text-white border border-rose-500/25 text-[9px] font-black uppercase tracking-wider transition-all"
+                                                                >
+                                                                    <span className="material-symbols-outlined text-[13px]">link_off</span>
+                                                                    <span className="hidden sm:inline">Desvincular</span>
+                                                                </button>
+                                                            )}
+                                                        </div>
                                                     </div>
-                                                    <span className="text-xs font-black text-white shrink-0 ml-4">{formatCurrency(entry.value)}</span>
-                                                </div>
-                                            ))}
+                                                );
+                                            })}
                                         </div>
                                     )}
                                 </div>
@@ -221,6 +289,17 @@ const ContractsTable: React.FC<ContractTableProps> = ({
                                     )}
                                     {canEdit && (
                                         <>
+                                            {onRenew && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => onRenew(contract)}
+                                                    className="px-2.5 py-2 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500 hover:text-white border border-emerald-500/20 rounded-xl transition-all flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider"
+                                                    title="Renovar / Duplicar Contrato (Novo ou Termo Aditivo)"
+                                                >
+                                                    <span className="material-symbols-outlined text-lg">content_copy</span>
+                                                    <span className="hidden sm:inline">Renovar</span>
+                                                </button>
+                                            )}
                                             <button
                                                 onClick={() => onManageDocuments?.(contract)}
                                                 className="p-2 text-slate-500 hover:text-white hover:bg-white/5 rounded-xl transition-all"

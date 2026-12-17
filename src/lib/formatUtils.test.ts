@@ -88,6 +88,8 @@ describe('formatUtils', () => {
     });
 
     it('should preserve and normalize optional issuing agency', () => {
+      expect(formatRG('73667 SSP/AL')).toBe('73.667 - SSP/AL');
+      expect(formatRG('3023905-2')).toBe('3.023.905-2');
       expect(formatRG('785703 ssp/al')).toBe('785.703 - SSP/AL');
       expect(formatRG('2.088.352 - SSP/AL')).toBe('2.088.352 - SSP/AL');
       expect(formatRG('3287948-2 SSP/AL')).toBe('3.287.948-2 - SSP/AL');

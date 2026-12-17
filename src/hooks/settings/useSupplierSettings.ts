@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabaseClient';
 import { useToast } from '../../context/ToastContext';
 import { useConfirm } from '../../context/ConfirmContext';
 import { compressImage } from '../../lib/imageUtils';
+import { formatCPF, formatRG } from '../../lib/formatUtils';
 
 export const useSupplierSettings = () => {
   const queryClient = useQueryClient();
@@ -122,8 +123,8 @@ export const useSupplierSettings = () => {
     setNewSupplier({
       ...s,
       rep_name: s.rep_name || '',
-      rep_cpf: s.rep_cpf || '',
-      rep_rg: s.rep_rg || '',
+      rep_cpf: formatCPF(s.rep_cpf || ''),
+      rep_rg: formatRG(s.rep_rg || ''),
       rep_address: s.rep_address || '',
     });
     setEditingSupplierId(s.id);

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { School, SchoolStatus, FiscalCouncilMember } from '../../types';
-import { formatCNPJ, formatPhone, formatCPFCNPJ } from '../../lib/formatUtils';
+import { formatCNPJ, formatPhone, formatCPF, formatRG } from '../../lib/formatUtils';
 import { SCHOOL_STATUS_META } from '../../lib/schoolStatus';
 
 interface SchoolFormModalProps {
@@ -528,7 +528,7 @@ export const SchoolFormModal: React.FC<SchoolFormModalProps> = ({
                     placeholder="000.000.000-00"
                     value={formData.director_cpf}
                     onChange={(e) =>
-                      setFormData((prev: any) => ({ ...prev, director_cpf: formatCPFCNPJ(e.target.value) }))
+                      setFormData((prev: any) => ({ ...prev, director_cpf: formatCPF(e.target.value) }))
                     }
                     className="w-full bg-[#0f172a] border border-slate-800 rounded-lg text-white p-2 text-sm outline-none focus:border-primary/50"
                     maxLength={14}
@@ -541,9 +541,9 @@ export const SchoolFormModal: React.FC<SchoolFormModalProps> = ({
                   <input
                     id="dir-rg"
                     type="text"
-                    placeholder="0.000.000"
+                    placeholder="0.000.000 - SSP/AL"
                     value={formData.director_rg}
-                    onChange={(e) => setFormData((prev: any) => ({ ...prev, director_rg: e.target.value }))}
+                    onChange={(e) => setFormData((prev: any) => ({ ...prev, director_rg: formatRG(e.target.value) }))}
                     className="w-full bg-[#0f172a] border border-slate-800 rounded-lg text-white p-2 text-sm outline-none focus:border-primary/50"
                   />
                 </div>
@@ -841,9 +841,9 @@ export const SchoolFormModal: React.FC<SchoolFormModalProps> = ({
                         <label className="text-[10px] font-bold text-slate-400 uppercase mb-1 block">RG nº</label>
                         <input
                           type="text"
-                          placeholder="0000000 SSP/AL"
+                          placeholder="0.000.000 - SSP/AL"
                           value={member.rg}
-                          onChange={(e) => updateMember('rg', e.target.value.toUpperCase())}
+                          onChange={(e) => updateMember('rg', formatRG(e.target.value))}
                           className="w-full bg-[#1e293b] border border-slate-700 rounded-lg text-white px-3 py-2 text-xs focus:border-primary outline-none"
                         />
                       </div>
@@ -854,7 +854,7 @@ export const SchoolFormModal: React.FC<SchoolFormModalProps> = ({
                           placeholder="000.000.000-00"
                           maxLength={14}
                           value={member.cpf}
-                          onChange={(e) => updateMember('cpf', formatCPFCNPJ(e.target.value).slice(0, 14))}
+                          onChange={(e) => updateMember('cpf', formatCPF(e.target.value))}
                           className="w-full bg-[#1e293b] border border-slate-700 rounded-lg text-white px-3 py-2 text-xs focus:border-primary outline-none"
                         />
                       </div>

@@ -1,6 +1,19 @@
 import { formatCurrency, formatUnitPrice, calcItemTotal, numberToWords, numberToWordsPure, getSchoolDayBefore, getQuoteDate, formatCNPJ, escapeHtml, escapeHtmlDeep } from './printUtils';
+import { formatCPF, formatRG } from './formatUtils';
 import { getOrdemAuthorizationText, isChamadaPublicaEntry, CustomOrderAuthorizationRule } from './orderAuthorizationText';
 import { formatBatchRubricLabel, getBatchBaseDescription, getBatchTotalValue } from './batchRateioUtils';
+
+const formatCpfDisplay = (value: unknown, fallback = ''): string => {
+    const raw = typeof value === 'string' ? value.trim() : '';
+    if (!raw) return fallback;
+    return formatCPF(raw) || raw;
+};
+
+const formatRgDisplay = (value: unknown, fallback = ''): string => {
+    const raw = typeof value === 'string' ? value.trim() : '';
+    if (!raw) return fallback;
+    return formatRG(raw) || raw;
+};
 
 export interface OrderTemplateOptions {
     customRules?: CustomOrderAuthorizationRule[];
@@ -62,8 +75,8 @@ export const extractDocumentData = (rawProcess: DocumentProcess) => {
     );
 
     const directorName = customDirectorName || school?.director || '';
-    const directorCpf = customDirectorCpf || (isDifferentDirector ? '' : (school?.director_cpf || ''));
-    const directorRg = customDirectorRg || (isDifferentDirector ? '' : (school?.director_rg || ''));
+    const directorCpf = formatCpfDisplay(customDirectorCpf || (isDifferentDirector ? '' : (school?.director_cpf || '')));
+    const directorRg = formatRgDisplay(customDirectorRg || (isDifferentDirector ? '' : (school?.director_rg || '')));
     const directorAddress = customDirectorAddress || (isDifferentDirector ? '' : (school?.director_address || ''));
     const secretaryName = customSecretaryName || school?.secretary || '';
 
@@ -1103,7 +1116,7 @@ ${getDocumentBaseCSS(customStyles)}
         <div class="text-justified">
             <p>Pelo presente instrumento particular jurídico, de um lado, o <strong>${(school?.conselho_escolar || `CONSELHO ESCOLAR DA ESCOLA ESTADUAL ${school?.name || ''}`).toUpperCase()}</strong>, Unidade Executora (UEx) devidamente constituída, com sede na ${school?.address || '____________________'}${school?.city ? `, no município de ${school.city}` : ''}${school?.uf ? ` - ${school.uf}` : ''}${school?.cep ? `, CEP: ${school.cep}` : ''}, inscrito no CNPJ sob o nº <strong>${formatCNPJ(school?.cnpj)}</strong>, neste ato representado por seu Presidente, o(a) Sr(a). <strong>${directorName}</strong>, portador(a) do RG nº <strong>${directorRg}</strong> e CPF nº <strong>${directorCpf}</strong>${directorAddressClause}, doravante denominado simplesmente <strong>CONTRATANTE</strong>.</p>
             
-            <p>E, de outro lado, a empresa <strong>${supplier?.name?.toUpperCase() || '____________________'}</strong>, inscrita no CNPJ sob o nº <strong>${formatCNPJ(supplier?.cnpj)}</strong>, com sede estabelecida na ${supplier?.address?.toUpperCase() || '____________________'}${supplier?.city ? `, no município de ${supplier.city.toUpperCase()}` : ''}${supplier?.uf ? ` - ${supplier.uf.toUpperCase()}` : ''}${supplier?.cep ? `, CEP: ${supplier.cep}` : ''}, neste ato representada por <strong>${contract?.representative_name || supplier?.rep_name || '____________________'}</strong>, portador(a) do RG nº <strong>${contract?.representative_rg || supplier?.rep_rg || '___________'}</strong> e CPF nº <strong>${contract?.representative_cpf || supplier?.rep_cpf || '___________'}</strong>, doravante denominada simplesmente <strong>CONTRATADA</strong>.</p>
+            <p>E, de outro lado, a empresa <strong>${supplier?.name?.toUpperCase() || '____________________'}</strong>, inscrita no CNPJ sob o nº <strong>${formatCNPJ(supplier?.cnpj)}</strong>, com sede estabelecida na ${supplier?.address?.toUpperCase() || '____________________'}${supplier?.city ? `, no município de ${supplier.city.toUpperCase()}` : ''}${supplier?.uf ? ` - ${supplier.uf.toUpperCase()}` : ''}${supplier?.cep ? `, CEP: ${supplier.cep}` : ''}, neste ato representada por <strong>${contract?.representative_name || supplier?.rep_name || '____________________'}</strong>, portador(a) do RG nº <strong>${formatRgDisplay(contract?.representative_rg || supplier?.rep_rg, '___________')}</strong> e CPF nº <strong>${formatCpfDisplay(contract?.representative_cpf || supplier?.rep_cpf, '___________')}</strong>, doravante denominada simplesmente <strong>CONTRATADA</strong>.</p>
 
             <p>As partes acima identificadas, de comum acordo, celebram o presente contrato administrativo, regendo-se pelas normas da <strong>Lei Federal nº 14.133/2021</strong>, mediante as seguintes cláusulas:</p>
 
@@ -1224,7 +1237,7 @@ ${getDocumentBaseCSS(customStyles)}
                     <div class="border-t border-black pt-2">
                         <p class="font-bold text-[11px]">${(contract?.representative_name || supplier?.rep_name || 'REPRESENTANTE LEGAL').toUpperCase()}</p>
                         <p class="text-[9px]">CONTRATADA</p>
-                        <p class="text-[8px]">CPF: <strong>${contract?.representative_cpf || supplier?.rep_cpf || '___.___.___-__'}</strong></p>
+                        <p class="text-[8px]">CPF: <strong>${formatCpfDisplay(contract?.representative_cpf || supplier?.rep_cpf, '___.___.___-__')}</strong></p>
                     </div>
                 </div>
 
@@ -1232,12 +1245,12 @@ ${getDocumentBaseCSS(customStyles)}
                     <div class="border-t border-black pt-2 px-4">
                         <p class="font-bold text-[9px]">${(terms.witness_1_name || 'TESTEMUNHA 01').toUpperCase()}</p>
                         ${terms.witness_1_name ? `<p class="text-[8px] uppercase">TESTEMUNHA 01</p>` : ''}
-                        <p class="text-[7px]">CPF: <strong>${terms.witness_1_cpf || '___.___.___-__'}</strong></p>
+                        <p class="text-[7px]">CPF: <strong>${formatCpfDisplay(terms.witness_1_cpf, '___.___.___-__')}</strong></p>
                     </div>
                     <div class="border-t border-black pt-2 px-4">
                         <p class="font-bold text-[9px]">${(terms.witness_2_name || 'TESTEMUNHA 02').toUpperCase()}</p>
                         ${terms.witness_2_name ? `<p class="text-[8px] uppercase">TESTEMUNHA 02</p>` : ''}
-                        <p class="text-[7px]">CPF: <strong>${terms.witness_2_cpf || '___.___.___-__'}</strong></p>
+                        <p class="text-[7px]">CPF: <strong>${formatCpfDisplay(terms.witness_2_cpf, '___.___.___-__')}</strong></p>
                     </div>
                 </div>
             </div>
@@ -1327,7 +1340,7 @@ ${getDocumentBaseCSS(customStyles)}
         <div class="text-justified">
             <p>Pelo presente instrumento o <strong>${(school?.conselho_escolar || `CONSELHO ESCOLAR DA ESCOLA ESTADUAL ${school?.name || ''}`).toUpperCase()}</strong>, estabelecido na ${school?.address || '____________________'}${school?.city ? `, no município de ${school.city}` : ''}${school?.uf ? ` - ${school.uf}` : ''}${school?.cep ? `, CEP: ${school.cep}` : ''}, inscrito no CNPJ sob o nº <strong>${formatCNPJ(school?.cnpj)}</strong>, neste ato representado por seu Presidente, o(a) Sr(a). <strong>${directorName}</strong>, portador(a) do RG nº <strong>${directorRg}</strong> e CPF nº <strong>${directorCpf}</strong>${directorAddressClause}, doravante denominado simplesmente <strong>CONTRATANTE</strong>.</p>
             
-            <p>E, de outro lado, a empresa <strong>${supplier?.name?.toUpperCase() || '____________________'}</strong>, inscrita no CNPJ sob o nº <strong>${formatCNPJ(supplier?.cnpj)}</strong>, com sede estabelecida na ${supplier?.address?.toUpperCase() || '____________________'}${supplier?.city ? `, no município de ${supplier.city.toUpperCase()}` : ''}${supplier?.uf ? ` - ${supplier.uf.toUpperCase()}` : ''}${supplier?.cep ? `, CEP: ${supplier.cep}` : ''}, neste ato representada por <strong>${contract?.representative_name || supplier?.rep_name || '____________________'}</strong>, portador(a) do RG nº <strong>${contract?.representative_rg || supplier?.rep_rg || '___________'}</strong> e CPF nº <strong>${contract?.representative_cpf || supplier?.rep_cpf || '___________'}</strong>, doravante denominada simplesmente <strong>CONTRATADA</strong>.</p>
+            <p>E, de outro lado, a empresa <strong>${supplier?.name?.toUpperCase() || '____________________'}</strong>, inscrita no CNPJ sob o nº <strong>${formatCNPJ(supplier?.cnpj)}</strong>, com sede estabelecida na ${supplier?.address?.toUpperCase() || '____________________'}${supplier?.city ? `, no município de ${supplier.city.toUpperCase()}` : ''}${supplier?.uf ? ` - ${supplier.uf.toUpperCase()}` : ''}${supplier?.cep ? `, CEP: ${supplier.cep}` : ''}, neste ato representada por <strong>${contract?.representative_name || supplier?.rep_name || '____________________'}</strong>, portador(a) do RG nº <strong>${formatRgDisplay(contract?.representative_rg || supplier?.rep_rg, '___________')}</strong> e CPF nº <strong>${formatCpfDisplay(contract?.representative_cpf || supplier?.rep_cpf, '___________')}</strong>, doravante denominada simplesmente <strong>CONTRATADA</strong>.</p>
 
             <p>Celebram o presente Contrato sob a égide da <strong>Lei Federal nº 14.133/2021</strong>, mediante as cláusulas seguintes:</p>
 
@@ -1469,7 +1482,7 @@ ${getDocumentBaseCSS(customStyles)}
                     <div class="border-t border-black pt-2">
                         <p class="font-bold text-[11px]">${(contract?.representative_name || supplier?.rep_name || 'REPRESENTANTE LEGAL').toUpperCase()}</p>
                         <p class="text-[9px]">CONTRATADA</p>
-                        <p class="text-[8px]">CPF: ${contract?.representative_cpf || supplier?.rep_cpf || '___.___.___-__'}</p>
+                        <p class="text-[8px]">CPF: ${formatCpfDisplay(contract?.representative_cpf || supplier?.rep_cpf, '___.___.___-__')}</p>
                     </div>
                 </div>
 
@@ -1477,12 +1490,12 @@ ${getDocumentBaseCSS(customStyles)}
                     <div class="border-t border-black pt-2 px-4">
                         <p class="font-bold text-[9px]">${(terms.witness_1_name || 'TESTEMUNHA 01').toUpperCase()}</p>
                         ${terms.witness_1_name ? `<p class="text-[8px] uppercase">TESTEMUNHA 01</p>` : ''}
-                        <p class="text-[7px]">CPF: <strong>${terms.witness_1_cpf || '___.___.___-__'}</strong></p>
+                        <p class="text-[7px]">CPF: <strong>${formatCpfDisplay(terms.witness_1_cpf, '___.___.___-__')}</strong></p>
                     </div>
                     <div class="border-t border-black pt-2 px-4">
                         <p class="font-bold text-[9px]">${(terms.witness_2_name || 'TESTEMUNHA 02').toUpperCase()}</p>
                         ${terms.witness_2_name ? `<p class="text-[8px] uppercase">TESTEMUNHA 02</p>` : ''}
-                        <p class="text-[7px]">CPF: <strong>${terms.witness_2_cpf || '___.___.___-__'}</strong></p>
+                        <p class="text-[7px]">CPF: <strong>${formatCpfDisplay(terms.witness_2_cpf, '___.___.___-__')}</strong></p>
                     </div>
                 </div>
             </div>
@@ -1572,7 +1585,7 @@ ${getDocumentBaseCSS(customStyles)}
         <div class="text-justified">
             <p>Pelo presente instrumento particular, de um lado a <strong>${(school?.conselho_escolar || `CONSELHO ESCOLAR DA ESCOLA ESTADUAL ${school?.name || 'UNIDADE EXECUTORA'}`).toUpperCase()}</strong>, inscrita no CNPJ sob o nº <strong>${school?.cnpj || '___.___.___/____-__'}</strong>, com sede na ${school?.address || 'ENDEREÇO NÃO CADASTRADO'}${school?.city ? `, no município de ${school.city}` : ''}${school?.uf ? ` - ${school.uf}` : ''}${school?.cep ? `, CEP: ${school.cep}` : ''}, doravante denominada <strong>CONTRATANTE</strong>, representada neste ato por seu Presidente, o(a) Sr(a). <strong>${directorName}</strong>, portador(a) do RG nº <strong>${directorRg}</strong> e CPF nº <strong>${directorCpf}</strong>, residente e domiciliado(a) na ${directorAddress}.</p>
 
-            <p class="mt-4">E de outro lado, a empresa <strong>${supplier?.name?.toUpperCase() || 'RAZÃO SOCIAL DO FORNECEDOR'}</strong>, inscrita no CNPJ sob o nº <strong>${supplier?.cnpj || '___.___.___/____-__'}</strong>, com sede na ${supplier?.address || 'ENDEREÇO DO FORNECEDOR'}${supplier?.city ? `, no município de ${supplier.city}` : ''}${supplier?.uf ? ` - ${supplier.uf}` : ''}${supplier?.cep ? `, CEP: ${supplier.cep}` : ''}, doravante denominada <strong>CONTRATADA</strong>, neste ato representada por <strong>${(process as any).contract?.representative_name || supplier?.rep_name || '____________________'}</strong>, portador(a) do RG nº <strong>${(process as any).contract?.representative_rg || supplier?.rep_rg || '___________'}</strong> e CPF nº <strong>${(process as any).contract?.representative_cpf || supplier?.rep_cpf || '___________'}</strong>, residente e domiciliado(a) na ${(process as any).contract?.representative_address || supplier?.rep_address?.toUpperCase() || '____________________'}.</p>
+            <p class="mt-4">E de outro lado, a empresa <strong>${supplier?.name?.toUpperCase() || 'RAZÃO SOCIAL DO FORNECEDOR'}</strong>, inscrita no CNPJ sob o nº <strong>${supplier?.cnpj || '___.___.___/____-__'}</strong>, com sede na ${supplier?.address || 'ENDEREÇO DO FORNECEDOR'}${supplier?.city ? `, no município de ${supplier.city}` : ''}${supplier?.uf ? ` - ${supplier.uf}` : ''}${supplier?.cep ? `, CEP: ${supplier.cep}` : ''}, doravante denominada <strong>CONTRATADA</strong>, neste ato representada por <strong>${(process as any).contract?.representative_name || supplier?.rep_name || '____________________'}</strong>, portador(a) do RG nº <strong>${formatRgDisplay((process as any).contract?.representative_rg || supplier?.rep_rg, '___________')}</strong> e CPF nº <strong>${formatCpfDisplay((process as any).contract?.representative_cpf || supplier?.rep_cpf, '___________')}</strong>, residente e domiciliado(a) na ${(process as any).contract?.representative_address || supplier?.rep_address?.toUpperCase() || '____________________'}.</p>
 
             <p class="mt-6">As partes acima qualificadas resolvem, de mútuo acordo, aditar o <strong>Contrato nº ${originalContractNumber}</strong>, originalmente firmado em <strong>${originalStartDate}</strong>, mediante as seguintes cláusulas e condições:</p>
 
@@ -1609,8 +1622,8 @@ ${getDocumentBaseCSS(customStyles)}
                     <div class="border-t border-black pt-2">
                         <p class="font-bold text-[11px]">${(contract?.representative_name || supplier?.rep_name || 'REPRESENTANTE LEGAL').toUpperCase()}</p>
                         <p class="text-[9px]">CONTRATADA</p>
-                        <p class="text-[8px]">CPF: ${contract?.representative_cpf || supplier?.rep_cpf || '___.___.___-__'}</p>
-                        <p class="text-[8px]">RG: ${contract?.representative_rg || supplier?.rep_rg || '___________'}</p>
+                        <p class="text-[8px]">CPF: ${formatCpfDisplay(contract?.representative_cpf || supplier?.rep_cpf, '___.___.___-__')}</p>
+                        <p class="text-[8px]">RG: ${formatRgDisplay(contract?.representative_rg || supplier?.rep_rg, '___________')}</p>
                     </div>
                 </div>
 
@@ -1619,16 +1632,16 @@ ${getDocumentBaseCSS(customStyles)}
                         <div class="border-t border-black pt-2">
                             <p class="font-bold text-[9px]">${(process as any).contract?.terms_json?.witness_1_name ? (process as any).contract.terms_json.witness_1_name.toUpperCase() : 'TESTEMUNHA 01'}</p>
                             ${(process as any).contract?.terms_json?.witness_1_name ? `<p class="text-[8px] uppercase">TESTEMUNHA 01</p>` : ''}
-                            <p class="text-[7px]">CPF: ${(process as any).contract?.terms_json?.witness_1_cpf || '___.___.___-__'}</p>
-                            <p class="text-[7px]">RG: ${(process as any).contract?.terms_json?.witness_1_rg || '___________'}</p>
+                            <p class="text-[7px]">CPF: ${formatCpfDisplay((process as any).contract?.terms_json?.witness_1_cpf, '___.___.___-__')}</p>
+                            <p class="text-[7px]">RG: ${formatRgDisplay((process as any).contract?.terms_json?.witness_1_rg, '___________')}</p>
                         </div>
                     </div>
                     <div>
                         <div class="border-t border-black pt-2">
                             <p class="font-bold text-[9px]">${(process as any).contract?.terms_json?.witness_2_name ? (process as any).contract.terms_json.witness_2_name.toUpperCase() : 'TESTEMUNHA 02'}</p>
                             ${(process as any).contract?.terms_json?.witness_2_name ? `<p class="text-[8px] uppercase">TESTEMUNHA 02</p>` : ''}
-                            <p class="text-[7px]">CPF: ${(process as any).contract?.terms_json?.witness_2_cpf || '___.___.___-__'}</p>
-                            <p class="text-[7px]">RG: ${(process as any).contract?.terms_json?.witness_2_rg || '___________'}</p>
+                            <p class="text-[7px]">CPF: ${formatCpfDisplay((process as any).contract?.terms_json?.witness_2_cpf, '___.___.___-__')}</p>
+                            <p class="text-[7px]">RG: ${formatRgDisplay((process as any).contract?.terms_json?.witness_2_rg, '___________')}</p>
                         </div>
                     </div>
                 </div>

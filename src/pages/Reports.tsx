@@ -29,7 +29,9 @@ import { usePermissions, useAccessibleSchools } from '../hooks/usePermissions';
 import { useReports } from '../hooks/useReports';
 import { useToast } from '../context/ToastContext';
 import { logAuditEvent } from '../lib/auditLogger';
+import { updateContractStatusFromEntries } from '../lib/contractStatusHelper';
 import SuspendRecordModal from '../components/common/SuspendRecordModal';
+import LinkContractEntryModal from '../components/reports/LinkContractEntryModal';
 import { useConfirm } from '../context/ConfirmContext';
 import { formatCurrency } from '../lib/printUtils';
 
@@ -93,6 +95,8 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
   const isSupplier = user.role === UserRole.FORNECEDOR;
   const [suspendingProcess, setSuspendingProcess] = useState<AccountabilityProcess | null>(null);
   const [isSuspendingProcess, setIsSuspendingProcess] = useState(false);
+  const [linkingContract, setLinkingContract] = useState<any | null>(null);
+  const [renewingContract, setRenewingContract] = useState<any | null>(null);
   const accessibleSchools = useAccessibleSchools(user, schools);
   const operationalSchools = useMemo(
     () => filterOperationalSchools(accessibleSchools),
@@ -466,6 +470,85 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
     }
   };
 
+  const handleUnlinkEntryFromContract = async (contract: any, entry: any) => {
+    if (!reportPerm.canEdit) {
+      addToast('Você não tem permissão para desvincular lançamentos de contratos.', 'warning');
+      return;
+    }
+    if (!await confirm({
+      title: 'Desvincular Lançamento do Contrato',
+      message: `Deseja desvincular "${entry.description || 'este lançamento'}" do contrato ${contract.contract_number ? `Nº ${contract.contract_number}` : contract.description}? O lançamento continuará existindo normalmente e o saldo do contrato será recalculado.`,
+    })) return;
+
+    try {
+      const { error: entryErr } = await supabase
+        .from('financial_entries')
+        .update({ contract_id: null })
+        .eq('id', entry.id);
+      if (entryErr) throw entryErr;
+
+      await supabase
+        .from('accountability_processes')
+        .update({ contract_id: null })
+        .eq('financial_entry_id', entry.id);
+
+      await updateContractStatusFromEntries(contract.id);
+
+      await logAuditEvent({
+        user,
+        action: 'UPDATE',
+        entityType: 'contract',
+        entityId: contract.id,
+        entryId: entry.id,
+        schoolId: contract.school_id || null,
+        summary: `Lançamento "${entry.description || entry.id}" desvinculado do contrato ${contract.contract_number || contract.id}`,
+        changes: { contract_id: { old: contract.id, new: null } },
+      });
+
+      addToast('Lançamento desvinculado e saldo do contrato recalculado!', 'success');
+      refresh();
+    } catch (err: any) {
+      addToast(`Erro ao desvincular lançamento: ${err.message}`, 'error');
+    }
+  };
+
+  const handleLinkEntryToContract = async (contract: any, entry: any) => {
+    if (!reportPerm.canEdit) {
+      addToast('Você não tem permissão para vincular lançamentos a contratos.', 'warning');
+      return;
+    }
+    try {
+      const { error: entryErr } = await supabase
+        .from('financial_entries')
+        .update({ contract_id: contract.id })
+        .eq('id', entry.id);
+      if (entryErr) throw entryErr;
+
+      await supabase
+        .from('accountability_processes')
+        .update({ contract_id: contract.id })
+        .eq('financial_entry_id', entry.id);
+
+      await updateContractStatusFromEntries(contract.id);
+
+      await logAuditEvent({
+        user,
+        action: 'UPDATE',
+        entityType: 'contract',
+        entityId: contract.id,
+        entryId: entry.id,
+        schoolId: contract.school_id || null,
+        summary: `Lançamento "${entry.description || entry.id}" vinculado ao contrato ${contract.contract_number || contract.id}`,
+        changes: { contract_id: { old: null, new: contract.id } },
+      });
+
+      addToast('Lançamento vinculado ao contrato com sucesso!', 'success');
+      refresh();
+    } catch (err: any) {
+      addToast(`Erro ao vincular lançamento: ${err.message}`, 'error');
+    }
+  };
+
   const handleEditProcess = async (p: AccountabilityProcess) => {
     if (p.contract_id && !p.financial_entry_id) {
       try {
@@ -794,10 +877,13 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
         <ContractsTable
           contracts={contracts}
           onDelete={handleDeleteContract}
-          onEdit={(c) => { setEditingContractId(c.id); setShowNewContractModal(true); }}
+          onEdit={(c) => { setRenewingContract(null); setEditingContractId(c.id); setShowNewContractModal(true); }}
+          onRenew={(c) => { setEditingContractId(null); setRenewingContract(c); setShowNewContractModal(true); }}
           onPrint={handlePrintContract}
           onPrintAll={handlePrintAllContractDocs}
           onManageDocuments={handleManageDocuments}
+          onUnlinkEntry={handleUnlinkEntryFromContract}
+          onLinkEntry={(c) => setLinkingContract(c)}
           canEdit={reportPerm.canEdit}
           canDelete={reportPerm.canDelete}
           isSupplier={isSupplier}
@@ -844,12 +930,13 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
 
       <SupplierContractModal
         isOpen={showNewContractModal}
-        onClose={() => { setShowNewContractModal(false); setEditingContractId(null); }}
+        onClose={() => { setShowNewContractModal(false); setEditingContractId(null); setRenewingContract(null); }}
         user={user}
         auxData={{ schools: operationalSchools, programs, suppliers }}
         onSave={refresh}
         editingId={editingContractId}
         defaultSchoolId={filters.schoolId}
+        renewFromContract={renewingContract}
       />
 
       <SuspendRecordModal
@@ -859,6 +946,13 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
         title="Suspender Prestação de Contas"
         recordLabel={(suspendingProcess as any)?.financial_entries?.description || suspendingProcess?.description || 'Prestação de Contas'}
         isSubmitting={isSuspendingProcess}
+      />
+
+      <LinkContractEntryModal
+        isOpen={Boolean(linkingContract)}
+        onClose={() => setLinkingContract(null)}
+        contract={linkingContract}
+        onLinkEntry={handleLinkEntryToContract}
       />
 
       {selectedContractForDocs && (

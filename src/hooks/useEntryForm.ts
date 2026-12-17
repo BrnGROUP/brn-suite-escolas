@@ -5,7 +5,7 @@ import { useToast } from '../context/ToastContext';
 import { useFileUpload } from './useFileUpload';
 import { ENTRY_CATEGORIES, EXIT_CATEGORIES } from '../lib/constants';
 import { isSchoolOperational } from '../lib/schoolStatus';
-import { updateContractStatusFromEntries } from '../lib/contractStatusHelper';
+import { calculateContractExecutedValue, updateContractStatusFromEntries } from '../lib/contractStatusHelper';
 import {
     DuplicateCheckResult,
     ExistingEntrySnapshot,
@@ -736,6 +736,14 @@ export const useEntryForm = ({
                 }
             }
 
+            // Keep linked accountability process contract_id in sync when editing an entry
+            if (editingId && (originalData?.contract_id || null) !== (selectedContractId || null)) {
+                await supabase
+                    .from('accountability_processes')
+                    .update({ contract_id: selectedContractId || null })
+                    .eq('financial_entry_id', editingId);
+            }
+
             // Automatically check and update contract statuses
             if (selectedContractId) {
                 await updateContractStatusFromEntries(selectedContractId);
@@ -832,28 +840,58 @@ export const useEntryForm = ({
         }
     }, [selectedProgramId, programs, isOpen, type, paymentMethods, allRubrics, selectedSchoolId]);
 
-    // Contracts loader
+    // Contracts loader (always includes currently linked contract even if Encerrado/Suspenso, and clears stale link on school/supplier change)
     React.useEffect(() => {
         if (!isOpen || !selectedSchoolId || !selectedSupplierId) {
             setSchoolContracts([]);
+            if (isOpen && selectedContractId) {
+                setSelectedContractId('');
+            }
             return;
         }
+        let cancelled = false;
         const fetchContracts = async () => {
-            const { data } = await supabase
+            const { data: activeContracts } = await supabase
                 .from('supplier_contracts')
-                .select('*, financial_entries(value)')
+                .select('*, financial_entries(id, value, status, is_suspended)')
                 .eq('school_id', selectedSchoolId)
                 .eq('supplier_id', selectedSupplierId)
                 .eq('status', 'Ativo');
 
-            const processed = (data || []).map((c: any) => {
-                const executed_value = (c.financial_entries || []).reduce((acc: number, entry: any) => acc + Math.abs(entry.value), 0);
-                return { ...c, executed_value };
-            });
+            let list: any[] = activeContracts || [];
+
+            if (selectedContractId && !list.some((c) => c.id === selectedContractId)) {
+                const { data: linkedContract } = await supabase
+                    .from('supplier_contracts')
+                    .select('*, financial_entries(id, value, status, is_suspended)')
+                    .eq('id', selectedContractId)
+                    .maybeSingle();
+
+                if (linkedContract) {
+                    const sameScope =
+                        linkedContract.school_id === selectedSchoolId &&
+                        linkedContract.supplier_id === selectedSupplierId;
+                    if (sameScope) {
+                        list = [linkedContract, ...list];
+                    } else if (!cancelled) {
+                        // School or supplier changed — clear mismatched contract link automatically
+                        setSelectedContractId('');
+                    }
+                }
+            }
+
+            if (cancelled) return;
+            const processed = list.map((c: any) => ({
+                ...c,
+                executed_value: calculateContractExecutedValue(c.financial_entries),
+            }));
             setSchoolContracts(processed);
         };
         fetchContracts();
-    }, [selectedSchoolId, selectedSupplierId, isOpen]);
+        return () => {
+            cancelled = true;
+        };
+    }, [selectedSchoolId, selectedSupplierId, selectedContractId, isOpen]);
 
     // Statement automatic loader
     React.useEffect(() => {

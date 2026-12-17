@@ -3,6 +3,16 @@ import { supabase } from '../../lib/supabaseClient';
 import { User, Supplier } from '../../types';
 import { useToast } from '../../context/ToastContext';
 import { FORO_CITIES } from '../../lib/constants';
+import { formatCurrency } from '../../lib/printUtils';
+import { formatCPF, formatRG } from '../../lib/formatUtils';
+import { logAuditEvent } from '../../lib/auditLogger';
+import {
+    addDaysIso,
+    calculateContractExecutedValue,
+    findDuplicateContractNumber,
+    findOverlappingContracts,
+    suggestNextContractNumber
+} from '../../lib/contractStatusHelper';
 
 const getDefaultDescription = (cat: 'INTERNET' | 'GÁS' | 'OUTROS', speed: string) => {
     if (cat === 'INTERNET') {
@@ -26,7 +36,20 @@ interface SupplierContractModalProps {
     onSave: () => void;
     editingId?: string | null;
     defaultSchoolId?: string;
+    renewFromContract?: any | null;
 }
+
+const formatDateBRShort = (iso?: string | null) => {
+    if (!iso) return '---';
+    const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+};
+
+const stripAditivoPrefix = (desc?: string | null) => {
+    const raw = String(desc || '').trim();
+    const cleaned = raw.replace(/^TERMO\s+ADITIVO\s+AO\s+CONTRATO\s+N[º°]?\s*[^\s-]+\s*-\s*/i, '').trim();
+    return cleaned || raw;
+};
 
 const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
     isOpen,
@@ -35,7 +58,8 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
     auxData,
     onSave,
     editingId,
-    defaultSchoolId
+    defaultSchoolId,
+    renewFromContract = null
 }) => {
     const [loading, setLoading] = useState(false);
     const { addToast } = useToast();
@@ -60,6 +84,7 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
     const [creationMode, setCreationMode] = useState<'NEW' | 'ADITIVO'>('NEW');
     const [parentContractId, setParentContractId] = useState('');
     const [existingContracts, setExistingContracts] = useState<any[]>([]);
+    const [contractNumberEditedManually, setContractNumberEditedManually] = useState(false);
 
     // Witnesses (terms_json)
     const [w1Name, setW1Name] = useState('');
@@ -82,11 +107,74 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
 
 
 
+    const applyRenewalTemplate = (source: any, mode: 'NEW' | 'ADITIVO') => {
+        const terms = source.terms_json || {};
+        const baseDesc = stripAditivoPrefix(source.description);
+        setCreationMode(mode);
+        setSchoolId(source.school_id || '');
+        setSupplierId(source.supplier_id || '');
+        setProgramId(source.program_id || '');
+        setRubricId(source.rubric_id || '');
+        setCategory(source.category || 'INTERNET');
+        setStatus('Ativo');
+        setExecutedValue(0);
+        setContractNumberEditedManually(false);
+
+        // Copy stable administrative & legal details
+        setW1Name(terms.witness_1_name || '');
+        setW1Cpf(formatCPF(terms.witness_1_cpf || ''));
+        setW1Rg(formatRG(terms.witness_1_rg || ''));
+        setW2Name(terms.witness_2_name || '');
+        setW2Cpf(formatCPF(terms.witness_2_cpf || ''));
+        setW2Rg(formatRG(terms.witness_2_rg || ''));
+        setForoCity(terms.foro_city || '');
+        setInternetSpeed(terms.internet_speed || '200 Mbps');
+        setCustomDirectorName(terms.custom_director_name || '');
+        setCustomDirectorCpf(formatCPF(terms.custom_director_cpf || ''));
+        setCustomDirectorRg(formatRG(terms.custom_director_rg || ''));
+        setCustomDirectorAddress(terms.custom_director_address || '');
+        setCustomSecretaryName(terms.custom_secretary_name || '');
+
+        // Keep duration as suggestion, but ALWAYS clear prices so user consciously confirms/updates values
+        if (terms.duration_months) {
+            setDurationMonths(String(terms.duration_months));
+        } else if (source.start_date && source.end_date) {
+            const s = new Date(source.start_date + 'T12:00:00');
+            const e = new Date(source.end_date + 'T12:00:00');
+            const diff = Math.max(1, Math.round((e.getFullYear() - s.getFullYear()) * 12 + (e.getMonth() - s.getMonth()) + (e.getDate() - s.getDate()) / 30));
+            setDurationMonths(String(diff));
+        } else {
+            setDurationMonths('12');
+        }
+
+        setMonthlyValue('');
+        setTotalValue('');
+        setGasUnitPrice('');
+        setGasQuantity('');
+
+        if (mode === 'ADITIVO') {
+            setParentContractId(source.id);
+            const nextDay = addDaysIso(source.end_date, 1);
+            setStartDate(nextDay);
+            setEndDate('');
+            setDescription(`TERMO ADITIVO AO CONTRATO Nº ${source.contract_number || '---'} - ${baseDesc}`);
+        } else {
+            setParentContractId('');
+            setStartDate('');
+            setEndDate('');
+            setDescription(baseDesc);
+        }
+    };
+
     useEffect(() => {
         if (isOpen) {
             fetchRubrics();
             if (editingId) {
                 fetchContract();
+            } else if (renewFromContract) {
+                resetForm();
+                applyRenewalTemplate(renewFromContract, 'NEW');
+                fetchExistingContracts(renewFromContract.school_id);
             } else {
                 resetForm();
                 fetchExistingContracts();
@@ -97,69 +185,102 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
                 }
             }
         }
-    }, [isOpen, editingId, user.schoolId, defaultSchoolId]);
+    }, [isOpen, editingId, renewFromContract, user.schoolId, defaultSchoolId]);
 
-    const fetchExistingContracts = async () => {
+    const fetchExistingContracts = async (overrideSchoolId?: string) => {
+        const targetSchoolId = overrideSchoolId || user.schoolId || schoolId;
         let query = supabase
             .from('supplier_contracts')
             .select('*, suppliers(name), schools(name)')
-            .in('status', ['Ativo', 'Encerrado']);
+            .in('status', ['Ativo', 'Encerrado', 'Suspenso']);
 
-        if (user.schoolId) {
-            query = query.eq('school_id', user.schoolId);
-        } else if (schoolId) {
-            query = query.eq('school_id', schoolId);
+        if (targetSchoolId) {
+            query = query.eq('school_id', targetSchoolId);
         }
 
-        const { data } = await query.order('created_at', { ascending: false });
+        const { data } = await query.order('start_date', { ascending: true });
         setExistingContracts(data || []);
     };
 
     useEffect(() => {
-        fetchExistingContracts();
-    }, [schoolId]);
+        if (isOpen) {
+            fetchExistingContracts();
+        }
+    }, [schoolId, isOpen]);
+
+    // Auto-suggest sequential contract number (01/[YEAR], 02/[YEAR], or .../1º ADITIVO) when creating a contract
+    useEffect(() => {
+        if (!isOpen || editingId || contractNumberEditedManually) return;
+        if (!schoolId) return;
+
+        const schoolContracts = existingContracts.filter((c) => c.school_id === schoolId);
+        const parentObj =
+            creationMode === 'ADITIVO'
+                ? schoolContracts.find((c) => c.id === parentContractId) || (renewFromContract?.id === parentContractId ? renewFromContract : null)
+                : null;
+
+        if (creationMode === 'ADITIVO' && !parentObj) return;
+
+        const suggested = suggestNextContractNumber(schoolContracts, startDate, {
+            mode: creationMode,
+            parentContract: parentObj,
+            excludeContractId: editingId,
+        });
+        setContractNumber(suggested);
+    }, [isOpen, editingId, contractNumberEditedManually, schoolId, startDate, creationMode, parentContractId, existingContracts, renewFromContract]);
 
     const handleSelectParent = (id: string) => {
-        const parent = existingContracts.find(c => c.id === id);
+        const parent = existingContracts.find(c => c.id === id) || (renewFromContract?.id === id ? renewFromContract : null);
         if (parent) {
             setParentContractId(id);
+            setContractNumberEditedManually(false);
             setSchoolId(parent.school_id);
             setSupplierId(parent.supplier_id);
             setProgramId(parent.program_id);
             setRubricId(parent.rubric_id || '');
             setCategory(parent.category);
-            setContractNumber(`${parent.contract_number}/ADITIVO`);
-            setDescription(`TERMO ADITIVO AO CONTRATO Nº ${parent.contract_number} - ${parent.description}`);
+            const schoolContracts = existingContracts.filter(c => c.school_id === parent.school_id);
+            const nextDay = addDaysIso(parent.end_date, 1);
+            setContractNumber(
+                suggestNextContractNumber(schoolContracts, nextDay || startDate, {
+                    mode: 'ADITIVO',
+                    parentContract: parent,
+                })
+            );
+            setDescription(`TERMO ADITIVO AO CONTRATO Nº ${parent.contract_number || '---'} - ${stripAditivoPrefix(parent.description)}`);
 
-            if (parent.monthly_value && !monthlyValue) {
+            if (parent.monthly_value && !monthlyValue && !renewFromContract) {
                 setMonthlyValue(parent.monthly_value.toString());
             }
-            if (parent.end_date && !startDate) {
-                setStartDate(parent.end_date);
+            if (nextDay && !startDate) {
+                setStartDate(nextDay);
             }
 
             const terms = parent.terms_json || {};
             setW1Name(terms.witness_1_name || '');
-            setW1Cpf(terms.witness_1_cpf || '');
-            setW1Rg(terms.witness_1_rg || '');
+            setW1Cpf(formatCPF(terms.witness_1_cpf || ''));
+            setW1Rg(formatRG(terms.witness_1_rg || ''));
             setW2Name(terms.witness_2_name || '');
-            setW2Cpf(terms.witness_2_cpf || '');
-            setW2Rg(terms.witness_2_rg || '');
+            setW2Cpf(formatCPF(terms.witness_2_cpf || ''));
+            setW2Rg(formatRG(terms.witness_2_rg || ''));
+            setForoCity(terms.foro_city || '');
             setInternetSpeed(terms.internet_speed || '200 Mbps');
             setCustomDirectorName(terms.custom_director_name || '');
-            setCustomDirectorCpf(terms.custom_director_cpf || '');
-            setCustomDirectorRg(terms.custom_director_rg || '');
+            setCustomDirectorCpf(formatCPF(terms.custom_director_cpf || ''));
+            setCustomDirectorRg(formatRG(terms.custom_director_rg || ''));
             setCustomDirectorAddress(terms.custom_director_address || '');
             setCustomSecretaryName(terms.custom_secretary_name || '');
-            setGasUnitPrice(terms.gas_unit_price ? terms.gas_unit_price.toString() : '');
-            setGasQuantity(terms.gas_quantity ? terms.gas_quantity.toString() : '');
+            if (!renewFromContract) {
+                setGasUnitPrice(terms.gas_unit_price ? terms.gas_unit_price.toString() : '');
+                setGasQuantity(terms.gas_quantity ? terms.gas_quantity.toString() : '');
+            }
         }
     };
 
     const fetchContract = async () => {
         const { data, error } = await supabase
             .from('supplier_contracts')
-            .select('*, financial_entries(value)')
+            .select('*, financial_entries(id, value, status, is_suspended)')
             .eq('id', editingId)
             .single();
 
@@ -169,6 +290,7 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
             setProgramId(data.program_id);
             setRubricId(data.rubric_id || '');
             setContractNumber(data.contract_number || '');
+            setContractNumberEditedManually(true);
             setDescription(data.description);
             setMonthlyValue(data.monthly_value.toString());
             setTotalValue(data.total_value ? data.total_value.toString() : '');
@@ -178,7 +300,7 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
             setStatus(data.status);
 
             const entries = data.financial_entries || [];
-            const executed = entries.reduce((acc: number, entry: any) => acc + Math.abs(entry.value || 0), 0);
+            const executed = calculateContractExecutedValue(entries);
             setExecutedValue(executed);
 
             if (data.start_date && data.end_date) {
@@ -193,16 +315,16 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
 
             const terms = data.terms_json || {};
             setW1Name(terms.witness_1_name || '');
-            setW1Cpf(terms.witness_1_cpf || '');
-            setW1Rg(terms.witness_1_rg || '');
+            setW1Cpf(formatCPF(terms.witness_1_cpf || ''));
+            setW1Rg(formatRG(terms.witness_1_rg || ''));
             setW2Name(terms.witness_2_name || '');
-            setW2Cpf(terms.witness_2_cpf || '');
-            setW2Rg(terms.witness_2_rg || '');
+            setW2Cpf(formatCPF(terms.witness_2_cpf || ''));
+            setW2Rg(formatRG(terms.witness_2_rg || ''));
             setForoCity(terms.foro_city || '');
             setInternetSpeed(terms.internet_speed || '200 Mbps');
             setCustomDirectorName(terms.custom_director_name || '');
-            setCustomDirectorCpf(terms.custom_director_cpf || '');
-            setCustomDirectorRg(terms.custom_director_rg || '');
+            setCustomDirectorCpf(formatCPF(terms.custom_director_cpf || ''));
+            setCustomDirectorRg(formatRG(terms.custom_director_rg || ''));
             setCustomDirectorAddress(terms.custom_director_address || '');
             setCustomSecretaryName(terms.custom_secretary_name || '');
             setGasUnitPrice(terms.gas_unit_price ? terms.gas_unit_price.toString() : '');
@@ -377,8 +499,23 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
     };
 
     const handleSave = async () => {
-        if (!schoolId || !supplierId || !programId || !description || (!monthlyValue && category !== 'GÁS') || !startDate || !endDate) {
-            addToast('Por favor, preencha todos os campos obrigatórios.', 'warning');
+        if (!schoolId || !supplierId || !programId || !contractNumber.trim() || !description || (!monthlyValue && category !== 'GÁS') || !startDate || !endDate) {
+            addToast('Preencha todos os campos obrigatórios (incluindo Nº do Contrato, Valores e Vigência).', 'warning');
+            return;
+        }
+
+        if (endDate < startDate) {
+            addToast('A Data de Término não pode ser anterior à Data de Início.', 'warning');
+            return;
+        }
+
+        const schoolScopedContracts = existingContracts.filter((c) => c.school_id === schoolId);
+        const duplicate = findDuplicateContractNumber(schoolScopedContracts, contractNumber, editingId);
+        if (duplicate) {
+            addToast(
+                `Já existe um contrato nesta escola com o número "${duplicate.contract_number}" (${duplicate.suppliers?.name || 'outro fornecedor'}). Utilize um número sequencial único.`,
+                'error'
+            );
             return;
         }
 
@@ -398,7 +535,7 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
                 supplier_id: supplierId,
                 program_id: programId,
                 rubric_id: rubricId || null,
-                contract_number: contractNumber,
+                contract_number: contractNumber.trim().toUpperCase(),
                 description: description.toUpperCase(),
                 monthly_value: parseFloat(monthlyValue) || 0,
                 total_value: parseFloat(totalValue) || 0,
@@ -434,10 +571,26 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
             if (editingId) {
                 const { error } = await supabase.from('supplier_contracts').update(payload).eq('id', editingId);
                 if (error) throw error;
+                await logAuditEvent({
+                    user,
+                    action: 'UPDATE',
+                    entityType: 'contract',
+                    entityId: editingId,
+                    schoolId,
+                    summary: `Contrato Nº ${contractNumber.trim().toUpperCase()} atualizado (${description.toUpperCase()})`,
+                });
                 addToast('Contrato atualizado com sucesso!', 'success');
             } else {
                 const { data: newContract, error: cError } = await supabase.from('supplier_contracts').insert([payload]).select().single();
                 if (cError) throw cError;
+                await logAuditEvent({
+                    user,
+                    action: 'CREATE',
+                    entityType: 'contract',
+                    entityId: newContract.id,
+                    schoolId,
+                    summary: `${creationMode === 'ADITIVO' ? 'Termo Aditivo' : 'Novo Contrato'} Nº ${contractNumber.trim().toUpperCase()} criado${renewFromContract ? ` (renovação de ${renewFromContract.contract_number || renewFromContract.id})` : ''}`,
+                });
 
                 // Automatically create initial "Award/Quotation" accountability process
                 if (creationMode === 'NEW') {
@@ -516,7 +669,50 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
         setGasUnitPrice('');
         setGasQuantity('');
         setExecutedValue(0);
+        setParentContractId('');
+        setStatus('Ativo');
+        setContractNumberEditedManually(false);
     };
+
+    const handleSwitchCreationMode = (mode: 'NEW' | 'ADITIVO') => {
+        setContractNumberEditedManually(false);
+        if (renewFromContract && !editingId) {
+            applyRenewalTemplate(renewFromContract, mode);
+        } else {
+            setCreationMode(mode);
+            if (mode === 'NEW') {
+                setParentContractId('');
+            }
+        }
+    };
+
+    const handleAutoSuggestContractNumber = () => {
+        const schoolContracts = existingContracts.filter((c) => c.school_id === schoolId);
+        const parentObj =
+            creationMode === 'ADITIVO'
+                ? schoolContracts.find((c) => c.id === parentContractId) || (renewFromContract?.id === parentContractId ? renewFromContract : null)
+                : null;
+        const suggested = suggestNextContractNumber(schoolContracts, startDate, {
+            mode: creationMode,
+            parentContract: parentObj,
+            excludeContractId: editingId,
+        });
+        setContractNumber(suggested);
+        setContractNumberEditedManually(false);
+    };
+
+    const overlappingContracts = findOverlappingContracts(
+        existingContracts.filter((c) => c.school_id === schoolId),
+        supplierId,
+        startDate,
+        endDate,
+        editingId
+    );
+    const duplicateNumberHit = findDuplicateContractNumber(
+        existingContracts.filter((c) => c.school_id === schoolId),
+        contractNumber,
+        editingId
+    );
 
     if (!isOpen) return null;
 
@@ -530,21 +726,29 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
                                 <span className="material-symbols-outlined text-xl md:text-2xl">history_edu</span>
                             </div>
                             <div>
-                                <h3 className="text-xl md:text-2xl font-black text-white uppercase tracking-tight leading-none mb-1">{editingId ? 'Editar Contrato' : 'Novo Contrato'}</h3>
-                                <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest leading-none">Serviços Recorrentes</p>
+                                <h3 className="text-xl md:text-2xl font-black text-white uppercase tracking-tight leading-none mb-1">
+                                    {editingId ? 'Editar Contrato' : renewFromContract ? 'Renovar / Duplicar Contrato' : 'Novo Contrato'}
+                                </h3>
+                                <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest leading-none">
+                                    {renewFromContract && !editingId
+                                        ? `Baseado no contrato ${renewFromContract.contract_number || 'anterior'} • Revise Nº, vigência e valores`
+                                        : 'Serviços Recorrentes'}
+                                </p>
                             </div>
                         </div>
                         <div className="flex items-center gap-2">
                             <div className="hidden lg:flex bg-black/40 p-1 rounded-xl border border-white/5 mr-4">
                                 <button
-                                    onClick={() => { setCreationMode('NEW'); }}
+                                    type="button"
+                                    onClick={() => handleSwitchCreationMode('NEW')}
                                     className={`px-6 py-2 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all gap-2 flex items-center ${creationMode === 'NEW' ? 'bg-primary text-white shadow-lg' : 'text-slate-500 hover:text-white'}`}
                                 >
                                     <span className="material-symbols-outlined text-sm">add_circle</span>
                                     Novo
                                 </button>
                                 <button
-                                    onClick={() => setCreationMode('ADITIVO')}
+                                    type="button"
+                                    onClick={() => handleSwitchCreationMode('ADITIVO')}
                                     className={`px-6 py-2 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all gap-2 flex items-center ${creationMode === 'ADITIVO' ? 'bg-amber-500 text-white shadow-lg' : 'text-slate-500 hover:text-white'}`}
                                 >
                                     <span className="material-symbols-outlined text-sm">history_edu</span>
@@ -560,13 +764,15 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
                     {/* Mobile Tabs */}
                     <div className="lg:hidden flex bg-black/40 p-1 rounded-xl border border-white/5 w-full">
                         <button
-                            onClick={() => { setCreationMode('NEW'); }}
+                            type="button"
+                            onClick={() => handleSwitchCreationMode('NEW')}
                             className={`flex-1 py-3 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all gap-2 flex items-center justify-center ${creationMode === 'NEW' ? 'bg-primary text-white shadow-lg' : 'text-slate-500 hover:text-white'}`}
                         >
                             <span className="material-symbols-outlined text-sm">add_circle</span> Novo
                         </button>
                         <button
-                            onClick={() => setCreationMode('ADITIVO')}
+                            type="button"
+                            onClick={() => handleSwitchCreationMode('ADITIVO')}
                             className={`flex-1 py-3 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all gap-2 flex items-center justify-center ${creationMode === 'ADITIVO' ? 'bg-amber-500 text-white shadow-lg' : 'text-slate-500 hover:text-white'}`}
                         >
                             <span className="material-symbols-outlined text-sm">history_edu</span> Aditivo
@@ -575,6 +781,22 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
                 </div>
 
                 <div className="flex-1 overflow-y-auto p-6 md:p-10 custom-scrollbar">
+                    {renewFromContract && !editingId && (
+                        <div className="mb-8 p-4 sm:p-5 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div className="flex items-start gap-3">
+                                <span className="material-symbols-outlined text-amber-400 text-2xl shrink-0 mt-0.5">content_copy</span>
+                                <div className="space-y-1">
+                                    <p className="text-xs font-black uppercase tracking-wider text-amber-300">
+                                        Renovação / Duplicação Segura — {creationMode === 'ADITIVO' ? 'Termo Aditivo' : 'Novo Contrato'}
+                                    </p>
+                                    <p className="text-xs text-amber-100/85 leading-relaxed">
+                                        Fornecedor, escola, programa, rubrica, objeto, foro e testemunhas foram copiados de <strong>{renewFromContract.contract_number || 'contrato anterior'}</strong> ({formatDateBRShort(renewFromContract.start_date)} a {formatDateBRShort(renewFromContract.end_date)}).
+                                        Para evitar erros, <strong>confirme o Nº do Contrato, a nova Vigência e os Valores</strong> antes de salvar. Nenhum lançamento anterior será copiado.
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+                    )}
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-14">
                         {/* Seção 1: Dados do Contrato */}
                         <section className="space-y-8">
@@ -704,14 +926,44 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
                                         </div>
                                     )}
                                     <div>
-                                        <label className="text-[8px] font-black uppercase text-slate-500 tracking-widest mb-2 block">Nº Contrato</label>
+                                        <div className="flex items-center justify-between gap-2 mb-2">
+                                            <label className="text-[8px] font-black uppercase text-slate-500 tracking-widest block">
+                                                Nº Contrato <span className="text-amber-400">*</span>
+                                            </label>
+                                            {!editingId && (
+                                                <button
+                                                    type="button"
+                                                    onClick={handleAutoSuggestContractNumber}
+                                                    title="Gerar próximo número sequencial da escola no ano (ex: 01/2026)"
+                                                    className="inline-flex items-center gap-1 text-[9px] font-black uppercase text-cyan-400 hover:text-cyan-300 transition-colors"
+                                                >
+                                                    <span className="material-symbols-outlined text-[12px]">auto_fix_high</span>
+                                                    Auto
+                                                </button>
+                                            )}
+                                        </div>
                                         <input
-                                            placeholder="Ex: 04/2025"
+                                            placeholder="Ex: 01/2026"
                                             aria-label="Número do Contrato"
-                                            className="w-full bg-black/40 border border-white/10 rounded-2xl h-14 px-5 text-white outline-none focus:border-primary transition-all uppercase"
+                                            className={`w-full bg-black/40 border rounded-2xl h-14 px-5 text-white outline-none transition-all uppercase font-bold ${
+                                                duplicateNumberHit
+                                                    ? 'border-rose-500 focus:border-rose-500'
+                                                    : renewFromContract && !editingId
+                                                        ? 'border-amber-500/40 focus:border-amber-400'
+                                                        : 'border-white/10 focus:border-primary'
+                                            }`}
                                             value={contractNumber}
-                                            onChange={e => setContractNumber(e.target.value)}
+                                            onChange={e => {
+                                                setContractNumber(e.target.value);
+                                                setContractNumberEditedManually(true);
+                                            }}
                                         />
+                                        {duplicateNumberHit && (
+                                            <p className="text-[10px] text-rose-400 font-bold mt-1.5 flex items-center gap-1">
+                                                <span className="material-symbols-outlined text-[13px]">error</span>
+                                                Número já em uso nesta escola ({duplicateNumberHit.suppliers?.name || 'outro contrato'}).
+                                            </p>
+                                        )}
                                     </div>
                                 </div>
 
@@ -808,13 +1060,19 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
 
                                 <div className="grid grid-cols-2 gap-4">
                                     <div>
-                                        <label className="text-[8px] font-black uppercase text-slate-500 tracking-widest mb-2 block">Valor Mensal (R$)</label>
+                                        <label className="text-[8px] font-black uppercase text-slate-500 tracking-widest mb-2 block">
+                                            Valor Mensal (R$){renewFromContract && !editingId && !monthlyValue && <span className="text-amber-400 ml-1">• Confirmar</span>}
+                                        </label>
                                         <input
                                             type="number"
                                             step="0.01"
                                             placeholder="0,00"
                                             aria-label="Valor Mensal"
-                                            className="w-full bg-black/40 border border-white/10 rounded-2xl h-14 px-5 text-white outline-none focus:border-primary transition-all font-black text-lg"
+                                            className={`w-full bg-black/40 border rounded-2xl h-14 px-5 text-white outline-none transition-all font-black text-lg ${
+                                                renewFromContract && !editingId && !monthlyValue
+                                                    ? 'border-amber-500/40 focus:border-amber-400'
+                                                    : 'border-white/10 focus:border-primary'
+                                            }`}
                                             value={monthlyValue}
                                             onChange={e => handleMonthlyValueChange(e.target.value)}
                                         />
@@ -833,6 +1091,43 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
                                         />
                                     </div>
                                 </div>
+
+                                {renewFromContract && !editingId && !monthlyValue && (
+                                    <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs">
+                                        <span className="text-amber-200 font-medium">
+                                            Valor anterior:{' '}
+                                            <strong>
+                                                {category === 'GÁS' && renewFromContract.terms_json?.gas_unit_price
+                                                    ? `${formatCurrency(Number(renewFromContract.terms_json.gas_unit_price))}/botijão × ${renewFromContract.terms_json.gas_quantity || 0} un.`
+                                                    : `${formatCurrency(Number(renewFromContract.monthly_value || 0))}/mês`}
+                                            </strong>{' '}
+                                            — confirme se houve reajuste.
+                                        </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                if (category === 'GÁS' && renewFromContract.terms_json?.gas_unit_price) {
+                                                    const price = Number(renewFromContract.terms_json.gas_unit_price);
+                                                    const qty = Number(renewFromContract.terms_json.gas_quantity || 0);
+                                                    setGasUnitPrice(String(price));
+                                                    setGasQuantity(qty ? String(qty) : '');
+                                                    if (qty > 0) {
+                                                        const tot = price * qty;
+                                                        setTotalValue(String(tot));
+                                                        setMonthlyValue((tot / (parseInt(durationMonths) || 12)).toFixed(2));
+                                                    } else if (renewFromContract.total_value) {
+                                                        handleTotalValueChange(String(renewFromContract.total_value));
+                                                    }
+                                                } else if (renewFromContract.monthly_value) {
+                                                    handleMonthlyValueChange(String(renewFromContract.monthly_value));
+                                                }
+                                            }}
+                                            className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-black uppercase tracking-wider transition-all shrink-0"
+                                        >
+                                            Manter Valor Anterior
+                                        </button>
+                                    </div>
+                                )}
 
                                 {category === 'GÁS' && gasUnitPrice && totalValue && (
                                     (() => {
@@ -857,11 +1152,17 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
 
                                 <div className="grid grid-cols-3 gap-4">
                                     <div>
-                                        <label className="text-[8px] font-black uppercase text-slate-500 tracking-widest mb-2 block">Data Início</label>
+                                        <label className="text-[8px] font-black uppercase text-slate-500 tracking-widest mb-2 block">
+                                            Data Início{renewFromContract && !editingId && !startDate && <span className="text-amber-400 ml-1">*</span>}
+                                        </label>
                                         <input
                                             type="date"
                                             aria-label="Data de Início"
-                                            className="w-full bg-black/40 border border-white/10 rounded-2xl h-14 px-5 text-white outline-none focus:border-primary transition-all"
+                                            className={`w-full bg-black/40 border rounded-2xl h-14 px-5 text-white outline-none transition-all ${
+                                                renewFromContract && !editingId && !startDate
+                                                    ? 'border-amber-500/40 focus:border-amber-400'
+                                                    : 'border-white/10 focus:border-primary'
+                                            }`}
                                             value={startDate}
                                             onChange={e => setStartDate(e.target.value)}
                                         />
@@ -888,6 +1189,31 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
                                         />
                                     </div>
                                 </div>
+
+                                {renewFromContract && !editingId && !startDate && renewFromContract.end_date && (
+                                    <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white/[0.03] border border-white/10 text-[11px] text-slate-300">
+                                        <span>O contrato anterior terminou em <strong>{formatDateBRShort(renewFromContract.end_date)}</strong>.</span>
+                                        <button
+                                            type="button"
+                                            onClick={() => setStartDate(addDaysIso(renewFromContract.end_date, 1))}
+                                            className="px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-[10px] font-black uppercase tracking-wider shrink-0 transition-all"
+                                        >
+                                            Iniciar em {formatDateBRShort(addDaysIso(renewFromContract.end_date, 1))}
+                                        </button>
+                                    </div>
+                                )}
+
+                                {overlappingContracts.length > 0 && (
+                                    <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5 text-xs text-amber-200">
+                                        <span className="material-symbols-outlined text-amber-400 text-[18px] shrink-0 mt-0.5">warning</span>
+                                        <div>
+                                            <p className="font-bold text-amber-300">Atenção: vigência sobreposta a contrato ativo do mesmo fornecedor</p>
+                                            <p className="text-[11px] text-amber-100/80 mt-0.5">
+                                                {overlappingContracts.map(c => `${c.contract_number || 'Sem nº'} (${formatDateBRShort(c.start_date)} a ${formatDateBRShort(c.end_date)})`).join(', ')}. Confira as datas antes de salvar.
+                                            </p>
+                                        </div>
+                                    </div>
+                                )}
 
                                 <div>
                                     <label className="text-[8px] font-black uppercase text-slate-500 tracking-widest mb-2 block">Cidade do Foro (Comarca)</label>
@@ -938,10 +1264,10 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
                                     />
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                         <div className="flex flex-col gap-1.5">
-                                            <input placeholder="CPF do Representante" aria-label="CPF do Representante" className="bg-black/40 border border-white/10 rounded-xl h-12 px-5 text-xs text-white outline-none focus:border-primary transition-all" value={customDirectorCpf} onChange={e => setCustomDirectorCpf(e.target.value)} />
+                                            <input placeholder="000.000.000-00" maxLength={14} aria-label="CPF do Representante" className="bg-black/40 border border-white/10 rounded-xl h-12 px-5 text-xs text-white outline-none focus:border-primary transition-all" value={customDirectorCpf} onChange={e => setCustomDirectorCpf(formatCPF(e.target.value))} />
                                         </div>
                                         <div className="flex flex-col gap-1.5">
-                                            <input placeholder="RG do Representante" aria-label="RG do Representante" className="bg-black/40 border border-white/10 rounded-xl h-12 px-5 text-xs text-white outline-none focus:border-primary transition-all" value={customDirectorRg} onChange={e => setCustomDirectorRg(e.target.value)} />
+                                            <input placeholder="0.000.000 - SSP/AL" aria-label="RG do Representante" className="bg-black/40 border border-white/10 rounded-xl h-12 px-5 text-xs text-white outline-none focus:border-primary transition-all" value={customDirectorRg} onChange={e => setCustomDirectorRg(formatRG(e.target.value))} />
                                         </div>
                                     </div>
                                     <input
@@ -991,10 +1317,10 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
                                     />
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                         <div className="flex flex-col gap-1.5">
-                                            <input placeholder="CPF" aria-label="CPF Testemunha 1" className="bg-black/40 border border-white/10 rounded-xl h-12 px-5 text-xs text-white outline-none focus:border-primary transition-all" value={w1Cpf} onChange={e => setW1Cpf(e.target.value)} />
+                                            <input placeholder="000.000.000-00" maxLength={14} aria-label="CPF Testemunha 1" className="bg-black/40 border border-white/10 rounded-xl h-12 px-5 text-xs text-white outline-none focus:border-primary transition-all" value={w1Cpf} onChange={e => setW1Cpf(formatCPF(e.target.value))} />
                                         </div>
                                         <div className="flex flex-col gap-1.5">
-                                            <input placeholder="RG / CNH" aria-label="RG Testemunha 1" className="bg-black/40 border border-white/10 rounded-xl h-12 px-5 text-xs text-white outline-none focus:border-primary transition-all" value={w1Rg} onChange={e => setW1Rg(e.target.value)} />
+                                            <input placeholder="0.000.000 - SSP/AL" aria-label="RG Testemunha 1" className="bg-black/40 border border-white/10 rounded-xl h-12 px-5 text-xs text-white outline-none focus:border-primary transition-all" value={w1Rg} onChange={e => setW1Rg(formatRG(e.target.value))} />
                                         </div>
                                     </div>
                                 </div>
@@ -1015,10 +1341,10 @@ const SupplierContractModal: React.FC<SupplierContractModalProps> = ({
                                     />
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                         <div className="flex flex-col gap-1.5">
-                                            <input placeholder="CPF" aria-label="CPF Testemunha 2" className="bg-black/40 border border-white/10 rounded-xl h-12 px-5 text-xs text-white outline-none focus:border-primary transition-all" value={w2Cpf} onChange={e => setW2Cpf(e.target.value)} />
+                                            <input placeholder="000.000.000-00" maxLength={14} aria-label="CPF Testemunha 2" className="bg-black/40 border border-white/10 rounded-xl h-12 px-5 text-xs text-white outline-none focus:border-primary transition-all" value={w2Cpf} onChange={e => setW2Cpf(formatCPF(e.target.value))} />
                                         </div>
                                         <div className="flex flex-col gap-1.5">
-                                            <input placeholder="RG / CNH" aria-label="RG Testemunha 2" className="bg-black/40 border border-white/10 rounded-xl h-12 px-5 text-xs text-white outline-none focus:border-primary transition-all" value={w2Rg} onChange={e => setW2Rg(e.target.value)} />
+                                            <input placeholder="0.000.000 - SSP/AL" aria-label="RG Testemunha 2" className="bg-black/40 border border-white/10 rounded-xl h-12 px-5 text-xs text-white outline-none focus:border-primary transition-all" value={w2Rg} onChange={e => setW2Rg(formatRG(e.target.value))} />
                                         </div>
                                     </div>
                                 </div>

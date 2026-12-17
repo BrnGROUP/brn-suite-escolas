@@ -13,6 +13,7 @@ import {
     getBatchTotalValue,
     getBatchItemRubricLabel
 } from '../lib/batchRateioUtils';
+import { calculateContractExecutedValue } from '../lib/contractStatusHelper';
 
 interface ReportsFilters {
     schoolStatus?: SchoolStatusFilter;
@@ -258,7 +259,7 @@ export const useReports = (user: User, filters: ReportsFilters) => {
                     suppliers(*),
                     programs(name),
                     rubrics(name),
-                    financial_entries(date, description, value)
+                    financial_entries(id, date, invoice_date, payment_date, description, value, status, is_suspended, document_number)
                 `)
                 .order('created_at', { ascending: false });
 
@@ -282,9 +283,9 @@ export const useReports = (user: User, filters: ReportsFilters) => {
             const { data, error } = await query;
             if (error) throw error;
 
-            // Calculate executed value for each contract
+            // Calculate executed value for each contract (excluding suspended and reversed entries)
             return (data || []).map((c: any) => {
-                const executed_value = (c.financial_entries || []).reduce((acc: number, entry: any) => acc + Math.abs(entry.value), 0);
+                const executed_value = calculateContractExecutedValue(c.financial_entries);
                 return { ...c, executed_value };
             });
         },

@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { formatCurrency } from '../../lib/printUtils';
+import { checkContractLinkWarnings, formatContractOptionLabel } from '../../lib/contractStatusHelper';
 
 interface AttachmentSectionProps {
     isSimplified: boolean;
@@ -18,6 +19,9 @@ interface AttachmentSectionProps {
     setSingleRubricId: (val: string) => void;
     setTotalValue: (val: string) => void;
     setMainDescription: (val: string) => void;
+    entryDate?: string;
+    entryValue?: number;
+    editingId?: string | null;
 }
 
 export const AttachmentSection: React.FC<AttachmentSectionProps> = ({
@@ -36,7 +40,10 @@ export const AttachmentSection: React.FC<AttachmentSectionProps> = ({
     setSelectedProgramId,
     setSingleRubricId,
     setTotalValue,
-    setMainDescription
+    setMainDescription,
+    entryDate,
+    entryValue = 0,
+    editingId = null
 }) => {
     return (
         <div className="border-t border-white/5 pt-8 mt-4 bg-white/[0.01] -mx-4 md:-mx-8 px-4 md:px-8 pb-8">
@@ -269,10 +276,22 @@ export const AttachmentSection: React.FC<AttachmentSectionProps> = ({
 
             {schoolContracts.length > 0 && (
                 <div className="mt-6 p-6 md:p-8 bg-cyan-500/5 border border-cyan-500/20 rounded-[32px] overflow-hidden relative">
-                    <div className="absolute top-0 right-0 p-8 opacity-5">
+                    <div className="absolute top-0 right-0 p-8 opacity-5 pointer-events-none">
                         <span className="material-symbols-outlined text-8xl">history_edu</span>
                     </div>
-                    <label className="text-[10px] font-black uppercase text-cyan-400 tracking-[0.2em] mb-4 block leading-none">Contrato de Repasse de Serviços</label>
+                    <div className="flex items-center justify-between gap-2 mb-4 relative z-10">
+                        <label className="text-[10px] font-black uppercase text-cyan-400 tracking-[0.2em] block leading-none">Contrato de Repasse de Serviços</label>
+                        {selectedContractId && (
+                            <button
+                                type="button"
+                                onClick={() => setSelectedContractId('')}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 text-[10px] font-black uppercase tracking-wider transition-all"
+                            >
+                                <span className="material-symbols-outlined text-[13px]">link_off</span>
+                                Desvincular
+                            </button>
+                        )}
+                    </div>
                     <div className="relative z-10">
                         <select
                             title="Selecione o Contrato"
@@ -286,12 +305,12 @@ export const AttachmentSection: React.FC<AttachmentSectionProps> = ({
                                     setSingleRubricId(contract.rubric_id || '');
                                 }
                             }}
-                            className="w-full bg-black/40 border border-white/10 rounded-2xl h-14 px-5 pr-12 text-white text-sm focus:border-cyan-500 outline-none transition-all appearance-none font-bold"
+                            className="w-full bg-black/40 border border-white/10 rounded-2xl h-14 px-5 pr-12 text-white text-xs sm:text-sm focus:border-cyan-500 outline-none transition-all appearance-none font-bold"
                         >
                             <option value="">Nenhum Contrato Selecionado</option>
                             {schoolContracts.map(c => (
                                 <option key={c.id} value={c.id}>
-                                    {c.contract_number ? `${c.contract_number} - ` : ''}{c.description.substring(0, 60)}{c.description.length > 60 ? '...' : ''} ({formatCurrency(c.monthly_value)}/mês)
+                                    {formatContractOptionLabel(c)}
                                 </option>
                             ))}
                         </select>
@@ -303,15 +322,22 @@ export const AttachmentSection: React.FC<AttachmentSectionProps> = ({
                             {(() => {
                                 const c = schoolContracts.find(con => con.id === selectedContractId);
                                 if (!c) return null;
-                                const total = c.total_value || 0;
+                                const total = Math.abs(Number(c.total_value) || 0);
                                 const executed = c.executed_value || 0;
                                 const progress = total > 0 ? (executed / total) * 100 : 0;
+                                const check = checkContractLinkWarnings(c, entryDate, entryValue, { excludeEntryId: editingId });
+
                                 return (
                                     <>
                                         <div className="flex justify-between items-end">
                                             <div>
                                                 <p className="text-[9px] font-black text-slate-500 uppercase tracking-widest mb-1">Execução do Contrato</p>
-                                                <p className="text-xs font-black text-white">{formatCurrency(executed)} <span className="opacity-40">/ {formatCurrency(total)}</span></p>
+                                                <p className="text-xs font-black text-white">
+                                                    {formatCurrency(executed)} <span className="opacity-40">/ {formatCurrency(total)}</span>
+                                                    <span className="text-slate-400 font-bold ml-2">
+                                                        (Saldo: {formatCurrency(Math.max(0, total - executed))})
+                                                    </span>
+                                                </p>
                                             </div>
                                             <p className={`text-xs font-black transition-colors duration-500 ${progress < 30 ? 'text-red-500' :
                                                 progress < 60 ? 'text-yellow-500' :
@@ -327,10 +353,24 @@ export const AttachmentSection: React.FC<AttachmentSectionProps> = ({
                                                 style={{ width: `${Math.min(100, progress)}%` }}
                                             ></div>
                                         </div>
-                                        <div className="flex items-center gap-2 pt-2 border-t border-white/5 mt-2">
-                                            <span className="material-symbols-outlined text-[14px] text-emerald-500">check_circle</span>
-                                            <p className="text-[9px] text-emerald-500 font-black uppercase tracking-widest">Saldo disponível para execução</p>
-                                        </div>
+
+                                        {check.warnings.length > 0 ? (
+                                            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-1.5">
+                                                {check.warnings.map((w, idx) => (
+                                                    <div key={idx} className="flex items-start gap-2 text-xs text-amber-200 leading-relaxed">
+                                                        <span className="material-symbols-outlined text-amber-400 text-[16px] shrink-0 mt-0.5">warning</span>
+                                                        <span>{w}</span>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        ) : (
+                                            <div className="flex items-center gap-2 pt-2 border-t border-white/5 mt-2">
+                                                <span className="material-symbols-outlined text-[14px] text-emerald-500">check_circle</span>
+                                                <p className="text-[9px] text-emerald-500 font-black uppercase tracking-widest">
+                                                    Dentro da vigência e com saldo disponível para execução
+                                                </p>
+                                            </div>
+                                        )}
                                     </>
                                 );
                             })()}

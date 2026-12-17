@@ -528,4 +528,37 @@ describe('documentTemplates', () => {
         const noDiscountOrdem = generateOrdemHTML({ ...discountedProcess, discount: 0 });
         expect(noDiscountOrdem).not.toContain('color: #dc2626;');
     });
+
+    it('deve formatar CPF e RG antigos sem mascara no Contrato e no Termo Aditivo', () => {
+        const legacyProcess = {
+            ...mockProcess,
+            contract: {
+                ...mockProcess.contract,
+                category: 'INTERNET',
+                terms_json: {
+                    ...mockProcess.contract.terms_json,
+                    custom_director_name: 'Maria Diretora',
+                    custom_director_cpf: '50119176491',
+                    custom_director_rg: '73667 SSP/AL',
+                    witness_1_name: 'Maria Direide dos Santos',
+                    witness_1_cpf: '50119176491',
+                    witness_1_rg: '73667 SSP/AL',
+                    witness_2_name: 'Josefa França Rodrigues de Oliveira',
+                    witness_2_cpf: '36016874884',
+                    witness_2_rg: '3023905-2',
+                },
+            },
+        };
+
+        const contratoHtml = generateContratoServicoHTML(legacyProcess);
+        expect(contratoHtml).toContain('501.191.764-91');
+        expect(contratoHtml).toContain('73.667 - SSP/AL');
+        expect(contratoHtml).toContain('360.168.748-84');
+
+        const aditivoHtml = generateAditivoHTML(legacyProcess);
+        expect(aditivoHtml).toContain('501.191.764-91');
+        expect(aditivoHtml).toContain('73.667 - SSP/AL');
+        expect(aditivoHtml).toContain('360.168.748-84');
+        expect(aditivoHtml).toContain('3.023.905-2');
+    });
 });

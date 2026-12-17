@@ -264,6 +264,9 @@ const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
                             setSingleRubricId={setSingleRubricId}
                             setTotalValue={setTotalValue}
                             setMainDescription={setMainDescription}
+                            entryDate={paymentDate || invoiceDate || date}
+                            entryValue={parseFloat(totalValue) || 0}
+                            editingId={props.editingId}
                         />
 
                         {/* Audit Info Display */}
