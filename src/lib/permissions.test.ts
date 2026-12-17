@@ -70,6 +70,7 @@ describe('permissions RBAC engine', () => {
       canDelete: false,
     });
     expect(resolveEffectivePermission(supplierUser, 'reconciliation', DEFAULT_ROLE_PERMISSIONS).canView).toBe(false);
+    expect(resolveEffectivePermission(supplierUser, 'planning', DEFAULT_ROLE_PERMISSIONS).canView).toBe(false);
     expect(resolveEffectivePermission(supplierUser, 'fechamento', DEFAULT_ROLE_PERMISSIONS).canView).toBe(false);
     expect(resolveEffectivePermission(supplierUser, 'schools', DEFAULT_ROLE_PERMISSIONS).canView).toBe(false);
     expect(resolveEffectivePermission(supplierUser, 'users', DEFAULT_ROLE_PERMISSIONS).canView).toBe(false);

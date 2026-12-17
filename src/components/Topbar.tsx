@@ -154,6 +154,7 @@ const Topbar: React.FC<TopbarProps> = ({ user, activePageName, onOpenMobileMenu 
     users: 'Gestão de Usuários',
     vault: 'Cofre de Documentos',
     reconciliation: 'Conciliação Bancária',
+    planning: 'Planejamento Anual',
     fechamento: 'Fechamento Semestral',
     gee: 'Regionais (GEE)',
     notifications: 'Central de Alertas'
@@ -191,6 +192,7 @@ const Topbar: React.FC<TopbarProps> = ({ user, activePageName, onOpenMobileMenu 
       reports: { label: 'Operações', icon: 'description' },
       vault: { label: 'Operações', icon: 'folder_managed' },
       reconciliation: { label: 'Operações', icon: 'account_balance' },
+      planning: { label: 'Operações', icon: 'track_changes' },
       fechamento: { label: 'Operações', icon: 'event_repeat' },
       schools: { label: 'Gestão', icon: 'school' },
       gee: { label: 'Gestão', icon: 'map' },

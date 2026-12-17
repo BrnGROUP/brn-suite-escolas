@@ -80,6 +80,7 @@ const Sidebar: React.FC<SidebarProps> = ({
                     { id: 'reports', label: 'Prestação de Contas', icon: 'description', resource: 'reports' },
                     { id: 'reconciliation', label: 'Conciliação Bancária', icon: 'account_balance', resource: 'reconciliation', hideForSupplier: true },
                     { id: 'vault', label: 'Cofre Docs', icon: 'folder_managed', resource: 'vault', hideForSupplier: true },
+                    { id: 'planning', label: 'Planejamento Anual', icon: 'track_changes', resource: 'planning', hideForSupplier: true },
                     { id: 'fechamento', label: 'Fechamento Semestral', icon: 'event_repeat', resource: 'fechamento', hideForSupplier: true },
                 ]
             },

@@ -25,6 +25,18 @@ export interface SplitItem {
     description: string;
 }
 
+export interface PlanItemPrefill {
+    planItemId: string;
+    schoolId: string;
+    programId: string;
+    rubricId?: string;
+    nature: 'Custeio' | 'Capital';
+    description: string;
+    category?: string;
+    value?: number;
+    contractId?: string;
+}
+
 interface UseEntryFormProps {
     isOpen: boolean;
     onClose: () => void;
@@ -34,6 +46,7 @@ interface UseEntryFormProps {
     auxData: any;
     accessibleSchools: any[];
     onSave: () => void;
+    prefillFromPlanItem?: PlanItemPrefill | null;
 }
 
 export const useEntryForm = ({
@@ -44,7 +57,8 @@ export const useEntryForm = ({
     editingBatchId,
     auxData,
     accessibleSchools,
-    onSave
+    onSave,
+    prefillFromPlanItem = null
 }: UseEntryFormProps) => {
     // UI States
     const [activeTab, setActiveTab] = React.useState<'dados' | 'historico'>('dados');
@@ -86,6 +100,8 @@ export const useEntryForm = ({
     const lastFetchRef = React.useRef<{ accId: string; date: string } | null>(null);
     const [selectedContractId, setSelectedContractId] = React.useState('');
     const [schoolContracts, setSchoolContracts] = React.useState<any[]>([]);
+    const [selectedPlanItemId, setSelectedPlanItemId] = React.useState('');
+    const [schoolPlanItems, setSchoolPlanItems] = React.useState<any[]>([]);
     const [auditInfo, setAuditInfo] = React.useState<{ created_by?: string; updated_by?: string; created_at?: string } | null>(null);
 
     const [isSplitMode, setIsSplitMode] = React.useState(false);
@@ -166,6 +182,7 @@ export const useEntryForm = ({
         setSingleNature(TransactionNature.CUSTEIO);
         setActiveTab('dados');
         setSelectedContractId('');
+        setSelectedPlanItemId('');
         setInlineDocWarning(null);
         setInlineAuthWarning(null);
         setDuplicateAlert(null);
@@ -369,6 +386,7 @@ export const useEntryForm = ({
                     setPaymentDate(first.payment_date || '');
                     setAttachments(first.attachments || []);
                     setSelectedContractId(first.contract_id || '');
+                    setSelectedPlanItemId(first.plan_item_id || '');
                     setSelectedSupplierId(first.supplier_id || '');
                     const descParts = first.description.split(' - ');
                     setMainDescription(descParts[0]);
@@ -444,6 +462,7 @@ export const useEntryForm = ({
                     setAttachments(data.attachments || []);
                     setSingleRubricId(data.rubric_id || '');
                     setSelectedContractId(data.contract_id || '');
+                    setSelectedPlanItemId(data.plan_item_id || '');
                     setSingleNature(data.nature);
                     setAuditInfo({
                         created_by: data.created_by_name,
@@ -634,6 +653,7 @@ export const useEntryForm = ({
                         notes: notes.trim() || null,
                         batch_id: batchId,
                         contract_id: selectedContractId || null,
+                        plan_item_id: type === 'Saída' ? (selectedPlanItemId || null) : null,
                         is_reconciled: orig ? (orig.is_reconciled ?? false) : false,
                         reconciled_at: orig ? (orig.reconciled_at ?? null) : null,
                         bank_transaction_ref: orig ? (orig.bank_transaction_ref ?? null) : null,
@@ -695,6 +715,7 @@ export const useEntryForm = ({
                     notes: notes.trim() || null,
                     batch_id: null,
                     contract_id: selectedContractId || null,
+                    plan_item_id: type === 'Saída' ? (selectedPlanItemId || null) : null,
                     created_by_name: editingId ? undefined : user.name,
                     updated_by_name: user.name
                 };
@@ -775,10 +796,30 @@ export const useEntryForm = ({
                 fetchEntryData();
             } else {
                 resetForm();
+                if (prefillFromPlanItem) {
+                    setType('Saída');
+                    setSelectedSchoolId(prefillFromPlanItem.schoolId || user.schoolId || '');
+                    setSelectedProgramId(prefillFromPlanItem.programId || '');
+                    setSingleRubricId(prefillFromPlanItem.rubricId || '');
+                    setSingleNature(
+                        prefillFromPlanItem.nature === 'Capital' ? TransactionNature.CAPITAL : TransactionNature.CUSTEIO
+                    );
+                    setMainDescription(prefillFromPlanItem.description || '');
+                    if (prefillFromPlanItem.category && EXIT_CATEGORIES.includes(prefillFromPlanItem.category)) {
+                        setCategory(prefillFromPlanItem.category);
+                    }
+                    if (typeof prefillFromPlanItem.value === 'number' && prefillFromPlanItem.value > 0) {
+                        setTotalValue(String(prefillFromPlanItem.value));
+                    }
+                    if (prefillFromPlanItem.contractId) {
+                        setSelectedContractId(prefillFromPlanItem.contractId);
+                    }
+                    setSelectedPlanItemId(prefillFromPlanItem.planItemId);
+                }
             }
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isOpen, editingId, editingBatchId]);
+    }, [isOpen, editingId, editingBatchId, prefillFromPlanItem]);
 
     // Reset skip_accountability automatically when status is no longer Estornado or entry is Entrada
     React.useEffect(() => {
@@ -904,6 +945,55 @@ export const useEntryForm = ({
         }
     }, [selectedBankAccountId, date, paymentDate, fetchLinkedStatement, isOpen]);
 
+    // Annual Planning items loader (for optional Saída -> planned item link)
+    React.useEffect(() => {
+        if (!isOpen || type !== 'Saída' || !selectedSchoolId) {
+            setSchoolPlanItems([]);
+            return;
+        }
+        let cancelled = false;
+        const loadPlanItems = async () => {
+            try {
+                const refDate = paymentDate || invoiceDate || date;
+                const yearMatch = String(refDate || '').match(/^(\d{4})/);
+                const year = yearMatch ? Number(yearMatch[1]) : new Date().getFullYear();
+
+                const { data: plan } = await supabase
+                    .from('annual_plans')
+                    .select('id')
+                    .eq('school_id', selectedSchoolId)
+                    .eq('year', year)
+                    .maybeSingle();
+
+                if (cancelled) return;
+                if (!plan) {
+                    setSchoolPlanItems([]);
+                    return;
+                }
+
+                const { data: items } = await supabase
+                    .from('annual_plan_items')
+                    .select('id, title, program_id, rubric_id, nature, planned_amount, status, target_quarter')
+                    .eq('plan_id', plan.id)
+                    .order('title', { ascending: true });
+
+                if (cancelled) return;
+                const filtered = (items || []).filter(
+                    (it: any) =>
+                        (it.status !== 'Cancelado' || it.id === selectedPlanItemId) &&
+                        (!selectedProgramId || it.program_id === selectedProgramId || it.id === selectedPlanItemId)
+                );
+                setSchoolPlanItems(filtered);
+            } catch {
+                if (!cancelled) setSchoolPlanItems([]);
+            }
+        };
+        loadPlanItems();
+        return () => {
+            cancelled = true;
+        };
+    }, [isOpen, type, selectedSchoolId, selectedProgramId, date, paymentDate, invoiceDate, selectedPlanItemId]);
+
     // Filters logic (exclude inactive schools for new entries, while preserving the current school when editing)
     const filteredSchools = React.useMemo(() => {
         const baseList = accessibleSchools.filter(
@@ -1020,6 +1110,9 @@ export const useEntryForm = ({
         selectedContractId,
         setSelectedContractId,
         schoolContracts,
+        selectedPlanItemId,
+        setSelectedPlanItemId,
+        schoolPlanItems,
         auditInfo,
         isSplitMode,
         setIsSplitMode,

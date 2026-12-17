@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { User } from '../../types';
-import { useEntryForm } from '../../hooks/useEntryForm';
+import { useEntryForm, PlanItemPrefill } from '../../hooks/useEntryForm';
 import { EntryFormFields } from './EntryFormFields';
 import { SplitModeSection } from './SplitModeSection';
 import { AttachmentSection } from './AttachmentSection';
@@ -26,6 +26,7 @@ interface EntryFormModalProps {
     auxData: any;
     accessibleSchools: any[];
     onSave: () => void;
+    prefillFromPlanItem?: PlanItemPrefill | null;
 }
 
 const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
@@ -88,6 +89,9 @@ const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
         selectedContractId,
         setSelectedContractId,
         schoolContracts,
+        selectedPlanItemId,
+        setSelectedPlanItemId,
+        schoolPlanItems,
         auditInfo,
         isSplitMode,
         setIsSplitMode,
@@ -246,6 +250,47 @@ const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
                             type={type}
                             selectedSchoolId={selectedSchoolId}
                         />
+
+                        {type === 'Saída' && (schoolPlanItems.length > 0 || selectedPlanItemId) && (
+                            <div className="p-4 rounded-2xl bg-cyan-500/5 border border-cyan-500/20 flex flex-col sm:flex-row sm:items-center gap-3">
+                                <div className="flex items-center gap-2 shrink-0">
+                                    <span className="material-symbols-outlined text-cyan-400 text-lg">track_changes</span>
+                                    <div>
+                                        <p className="text-[10px] font-black uppercase tracking-widest text-cyan-300">
+                                            Item do Planejamento Anual (Opcional)
+                                        </p>
+                                        <p className="text-[10px] text-slate-400">
+                                            Vincule para acompanhar o executado direto no item planejado
+                                        </p>
+                                    </div>
+                                </div>
+                                <div className="flex-1 flex items-center gap-2">
+                                    <select
+                                        aria-label="Vincular a Item do Planejamento Anual"
+                                        value={selectedPlanItemId}
+                                        onChange={(e) => setSelectedPlanItemId(e.target.value)}
+                                        className="flex-1 h-10 bg-black/40 border border-white/10 rounded-xl px-3 text-xs font-bold text-white outline-none focus:border-cyan-400"
+                                    >
+                                        <option value="">Sem vínculo específico (entra no consolidado por rubrica)</option>
+                                        {schoolPlanItems.map((it: any) => (
+                                            <option key={it.id} value={it.id}>
+                                                {it.title} • {it.nature} • Previsto: {formatCurrencyBR(Number(it.planned_amount || 0))} ({it.target_quarter})
+                                            </option>
+                                        ))}
+                                    </select>
+                                    {selectedPlanItemId && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setSelectedPlanItemId('')}
+                                            title="Desvincular item do planejamento"
+                                            className="px-2.5 h-10 rounded-xl bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 border border-white/10 text-[10px] font-black uppercase tracking-wider shrink-0 transition-all"
+                                        >
+                                            Limpar
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        )}
 
                         <AttachmentSection
                             isSimplified={isSimplified}

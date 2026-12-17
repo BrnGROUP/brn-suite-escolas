@@ -8,6 +8,7 @@ export type AuditEntityType =
   | 'reprogrammed_balance'
   | 'reconciliation'
   | 'closure'
+  | 'planning'
   | 'school'
   | 'supplier'
   | 'user'

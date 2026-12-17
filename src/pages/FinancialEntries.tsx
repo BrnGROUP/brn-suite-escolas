@@ -1,5 +1,6 @@
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { supabase, fetchAllRows } from '../lib/supabaseClient';
 import { generateRelatorioGerencialHTML, generateLivroTomboHTML, generateLivroTomboCSV } from '../lib/reportUtils';
 import { TransactionStatus, User, UserRole } from '../types';
@@ -16,6 +17,7 @@ import FinancialTable from '../components/financial/FinancialTable';
 import { useFinancialEntries, FinancialEntryExtended } from '../hooks/useFinancialEntries';
 import ReprogrammedBalancesModal from '../components/financial/ReprogrammedBalancesModal';
 import EntryFormModal from '../components/financial/EntryFormModal';
+import { PlanItemPrefill } from '../hooks/useEntryForm';
 import EntryDocsModal from '../components/financial/EntryDocsModal';
 import ReportOptionsModal from '../components/reports/ReportOptionsModal';
 import { generateCSV, ReportOptions } from '../lib/reportUtils';
@@ -29,6 +31,9 @@ import SuspendRecordModal from '../components/common/SuspendRecordModal';
 
 const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
     const { confirm } = useConfirm();
+    const location = useLocation();
+    const navigate = useNavigate();
+    const [prefillFromPlanItem, setPrefillFromPlanItem] = useState<PlanItemPrefill | null>(null);
     // Search and Filter States
     const [filters, setFilters] = useState({
         schoolStatus: 'ativa' as SchoolStatusFilter,
@@ -88,6 +93,17 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
     );
 
     const { addToast } = useToast();
+
+    useEffect(() => {
+        const incoming = (location.state as any)?.prefillFromPlanItem as PlanItemPrefill | undefined;
+        if (incoming) {
+            setEditingId(null);
+            setEditingBatchId(null);
+            setPrefillFromPlanItem(incoming);
+            setShowForm(true);
+            navigate(location.pathname, { replace: true, state: null });
+        }
+    }, [location.state, location.pathname, navigate]);
 
     const handleEdit = (entry: FinancialEntryExtended) => {
         if (entry.is_locked && user.role !== UserRole.ADMIN) {
@@ -586,13 +602,14 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
             {/* Modals */}
             <EntryFormModal
                 isOpen={showForm}
-                onClose={() => setShowForm(false)}
+                onClose={() => { setShowForm(false); setPrefillFromPlanItem(null); }}
                 user={user}
                 editingId={editingId}
                 editingBatchId={editingBatchId}
                 auxData={auxData}
                 accessibleSchools={modalSchools}
                 onSave={() => refresh()}
+                prefillFromPlanItem={prefillFromPlanItem}
             />
 
             <ReprogrammedBalancesModal

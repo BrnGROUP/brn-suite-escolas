@@ -100,6 +100,7 @@ export interface FinancialEntry {
     supplier_id?: string;
     supplier?: string; // Display name
     nature: TransactionNature;
+    plan_item_id?: string | null;
     category?: string;
     batch_id?: string;
     invoice_date?: string;
@@ -288,6 +289,7 @@ export type PermissionResource =
     | 'reconciliation'
     | 'vault'
     | 'fechamento'
+    | 'planning'
     | 'schools'
     | 'suppliers'
     | 'settings'
@@ -331,6 +333,7 @@ export interface ReprogrammedBalance {
     program_id: string;
     rubric_id?: string;
     nature: TransactionNature;
+    plan_item_id?: string | null;
     period: string; // e.g. '2025'
     value: number;
 }
@@ -464,6 +467,7 @@ export interface SemesterClosureLine {
     rubric_id?: string;
     bank_account_id?: string;
     nature: TransactionNature;
+    plan_item_id?: string | null;
     total_income: number;
     total_expense: number;
     balance: number;
@@ -480,4 +484,52 @@ export interface SemesterClosureDocument {
     file_url?: string;
     file_name?: string;
     generated_at: string;
+}
+
+export type AnnualPlanStatus = 'Rascunho' | 'Aprovado' | 'Encerrado';
+export type PlanItemPriority = 'Alta' | 'Média' | 'Baixa';
+export type PlanItemQuarter = '1º Trim' | '2º Trim' | '3º Trim' | '4º Trim' | 'Anual';
+export type PlanItemStatus = 'Planejado' | 'Em Execução' | 'Concluído' | 'Cancelado';
+
+export interface AnnualPlan {
+    id: string;
+    school_id: string;
+    year: number;
+    status: AnnualPlanStatus;
+    approval_date?: string | null;
+    notes?: string | null;
+    created_by?: string | null;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface AnnualPlanRevenue {
+    id: string;
+    plan_id: string;
+    program_id: string;
+    nature: 'Custeio' | 'Capital';
+    estimated_amount: number;
+    expected_installments: number;
+    notes?: string | null;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface AnnualPlanItem {
+    id: string;
+    plan_id: string;
+    program_id: string;
+    rubric_id?: string | null;
+    nature: 'Custeio' | 'Capital';
+    title: string;
+    category?: string | null;
+    planned_amount: number;
+    priority: PlanItemPriority;
+    target_quarter: PlanItemQuarter;
+    status: PlanItemStatus;
+    contract_id?: string | null;
+    notes?: string | null;
+    created_by?: string | null;
+    created_at: string;
+    updated_at: string;
 }

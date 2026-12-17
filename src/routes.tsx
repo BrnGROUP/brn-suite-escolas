@@ -23,6 +23,7 @@ const LandingPage = lazy(() => import('./pages/LandingPage'));
 const Contract = lazy(() => import('./pages/Contract'));
 const ValidateReport = lazy(() => import('./pages/ValidateReport'));
 const SemesterClosure = lazy(() => import('./pages/SemesterClosure'));
+const AnnualPlanning = lazy(() => import('./pages/AnnualPlanning'));
 const AuditLogs = lazy(() => import('./pages/AuditLogs'));
 
 const AppRoutes: React.FC = () => {
@@ -110,6 +111,11 @@ const AppRoutes: React.FC = () => {
                 <Route path="/fechamento" element={
                     <ProtectedRoute requiredResource="fechamento">
                         <SemesterClosure user={currentUser!} />
+                    </ProtectedRoute>
+                } />
+                <Route path="/planning" element={
+                    <ProtectedRoute requiredResource="planning">
+                        <AnnualPlanning user={currentUser!} />
                     </ProtectedRoute>
                 } />
             </Route>
