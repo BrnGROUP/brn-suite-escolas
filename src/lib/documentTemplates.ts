@@ -753,7 +753,37 @@ ${getDocumentBaseCSS(customStyles, false, '1.5cm 1cm 1.5cm 1cm')}
 };
 
 export const generateReciboHTML = (process: DocumentProcess) => {
-    const { entry, school, program, rubricDisplay, winner, supplier, invoiceDate, paymentDate } = extractDocumentData(process);
+    const { entry, contract, school, program, rubricDisplay, winner, supplier, invoiceDate, paymentDate } = extractDocumentData(process);
+
+    const entryCategoryRaw = String(entry?.category || '').trim();
+    const effectiveCategory =
+        entryCategoryRaw && entryCategoryRaw.toUpperCase() !== 'OUTROS'
+            ? entryCategoryRaw
+            : (process.category || contract?.category || entryCategoryRaw);
+    const rawCategory = effectiveCategory
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toUpperCase()
+        .trim();
+    const isProductExplicit =
+        rawCategory.includes('COMPRA') ||
+        rawCategory.includes('PRODUTO') ||
+        rawCategory.includes('AQUISICAO') ||
+        rawCategory.includes('AQUICICAO') ||
+        rawCategory.includes('GAS');
+    const isServiceReceipt =
+        !isProductExplicit && (
+            rawCategory.includes('SERVICO') ||
+            rawCategory.includes('INTERNET') ||
+            rawCategory.includes('MANUTENCAO') ||
+            rawCategory.includes('LOCACAO') ||
+            rawCategory.includes('DEDETIZ') ||
+            rawCategory.includes('CONECTIVIDADE') ||
+            rawCategory.includes('PRESTACAO')
+        );
+    const receiptReferenceText = isServiceReceipt
+        ? 'REFERENTE A PRESTAÇÃO DE SERVIÇOS'
+        : 'REFERENTE A COMPRA DE PRODUTOS';
 
     const dispInvoiceDate = invoiceDate ? invoiceDate.toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : '___/___/_____';
     const dispPaymentDate = paymentDate ? paymentDate.toLocaleDateString('pt-BR', { timeZone: 'UTC' }) : '___/___/_____';
@@ -844,7 +874,7 @@ ${getDocumentBaseCSS(customStyles, false, '0')}
             RECEBEMOS DO <strong>${(school?.conselho_escolar || `CONSELHO ESCOLAR DA ESCOLA ESTADUAL ${school?.name || 'UNIDADE EXECUTORA'}`).toUpperCase()}</strong>, 
             CNPJ <strong>${formatCNPJ(school?.cnpj)}</strong>, SITUADO NA <strong>${(school?.address || 'ENDEREÇO NÃO INFORMADO').toUpperCase()}${school?.city ? `, NO MUNICÍPIO DE ${school.city.toUpperCase()}` : ''}${school?.uf ? ` - ${school.uf.toUpperCase()}` : ''}${school?.cep ? `, CEP: ${school.cep}` : ''}</strong>, 
             A IMPORTÂNCIA DE <strong>${formatCurrency(totalValue)} (${numberToWords(totalValue).toUpperCase()})</strong>, 
-            REFERENTE A COMPRA DE PRODUTOS CONFORME NOTA FISCAL DE Nº <strong>${entry?.document_number || entry?.invoice_number || '_______'}</strong>, 
+            ${receiptReferenceText} CONFORME NOTA FISCAL DE Nº <strong>${entry?.document_number || entry?.invoice_number || '_______'}</strong>, 
             DATADA DE <strong>${dispInvoiceDate}</strong>.
             <br/><br/>
             PAGO COM RECURSO <strong>${programDisplay}</strong>, 

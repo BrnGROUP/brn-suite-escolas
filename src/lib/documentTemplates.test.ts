@@ -561,4 +561,43 @@ describe('documentTemplates', () => {
         expect(aditivoHtml).toContain('360.168.748-84');
         expect(aditivoHtml).toContain('3.023.905-2');
     });
+
+    it('deve exibir PRESTAÇÃO DE SERVIÇOS no Recibo quando a categoria for serviço/internet e COMPRA DE PRODUTOS quando for produto/gás', () => {
+        const internetServiceReceipt = generateReciboHTML({
+            ...mockProcess,
+            financial_entries: {
+                ...mockProcess.financial_entries,
+                category: 'CONTRATO DE SERVIÇOS DE INTERNET',
+            },
+        });
+        expect(internetServiceReceipt).toContain('REFERENTE A PRESTAÇÃO DE SERVIÇOS');
+        expect(internetServiceReceipt).not.toContain('REFERENTE A COMPRA DE PRODUTOS');
+
+        const generalServiceReceipt = generateReciboHTML({
+            ...mockProcess,
+            financial_entries: {
+                ...mockProcess.financial_entries,
+                category: 'Contratação de Serviços',
+            },
+        });
+        expect(generalServiceReceipt).toContain('REFERENTE A PRESTAÇÃO DE SERVIÇOS');
+
+        const productReceipt = generateReciboHTML({
+            ...mockProcess,
+            financial_entries: {
+                ...mockProcess.financial_entries,
+                category: 'Compra de Produtos',
+            },
+        });
+        expect(productReceipt).toContain('REFERENTE A COMPRA DE PRODUTOS');
+
+        const gasContractReceipt = generateReciboHTML({
+            ...mockProcess,
+            financial_entries: {
+                ...mockProcess.financial_entries,
+                category: 'CONTRATO DE AQUICIÇÃO DE GÁS DE COZINHA',
+            },
+        });
+        expect(gasContractReceipt).toContain('REFERENTE A COMPRA DE PRODUTOS');
+    });
 });
