@@ -74,7 +74,7 @@ describe('permissions RBAC engine', () => {
     expect(resolveEffectivePermission(supplierUser, 'fechamento', DEFAULT_ROLE_PERMISSIONS).canView).toBe(false);
     expect(resolveEffectivePermission(supplierUser, 'schools', DEFAULT_ROLE_PERMISSIONS).canView).toBe(false);
     expect(resolveEffectivePermission(supplierUser, 'users', DEFAULT_ROLE_PERMISSIONS).canView).toBe(false);
-    expect(getDefaultRouteForRole(UserRole.FORNECEDOR)).toBe('/reports');
+    expect(getDefaultRouteForRole(UserRole.FORNECEDOR)).toBe('/portal-fornecedor');
   });
 
   it('aplica sobrescrita individual de usuario (user_permissions) sobre permissao do cargo', () => {

@@ -62,6 +62,24 @@ const Sidebar: React.FC<SidebarProps> = ({
 
         const isSupplier = user.role === UserRole.FORNECEDOR;
 
+        if (isSupplier) {
+            return [
+                {
+                    title: 'Fornecedor',
+                    items: [
+                        { id: 'portal-fornecedor', label: 'Portal do Fornecedor', icon: 'storefront' },
+                    ]
+                },
+                {
+                    title: 'Suporte',
+                    items: [
+                        { id: 'notifications', label: 'Notificações', icon: 'notifications' },
+                        { id: 'help', label: 'Ajuda', icon: 'help' },
+                    ]
+                }
+            ];
+        }
+
         type NavItem = {
             id: string;
             label: string;

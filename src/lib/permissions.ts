@@ -209,6 +209,6 @@ export function isUserPendingApproval(user: Pick<User, 'role' | 'active' | 'scho
  * Default landing route for each role after login.
  */
 export function getDefaultRouteForRole(role: UserRole): string {
-  if (role === UserRole.FORNECEDOR) return '/reports';
+  if (role === UserRole.FORNECEDOR) return '/portal-fornecedor';
   return '/dashboard';
 }

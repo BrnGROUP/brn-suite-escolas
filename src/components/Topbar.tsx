@@ -156,6 +156,7 @@ const Topbar: React.FC<TopbarProps> = ({ user, activePageName, onOpenMobileMenu 
     reconciliation: 'Conciliação Bancária',
     planning: 'Planejamento Anual',
     fechamento: 'Fechamento Semestral',
+    'portal-fornecedor': 'Portal do Fornecedor',
     gee: 'Regionais (GEE)',
     notifications: 'Central de Alertas'
   };
@@ -194,6 +195,7 @@ const Topbar: React.FC<TopbarProps> = ({ user, activePageName, onOpenMobileMenu 
       reconciliation: { label: 'Operações', icon: 'account_balance' },
       planning: { label: 'Operações', icon: 'track_changes' },
       fechamento: { label: 'Operações', icon: 'event_repeat' },
+      'portal-fornecedor': { label: 'Fornecedor', icon: 'storefront' },
       schools: { label: 'Gestão', icon: 'school' },
       gee: { label: 'Gestão', icon: 'map' },
       users: { label: 'Gestão', icon: 'group' },

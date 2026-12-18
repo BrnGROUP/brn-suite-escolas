@@ -24,6 +24,7 @@ const Contract = lazy(() => import('./pages/Contract'));
 const ValidateReport = lazy(() => import('./pages/ValidateReport'));
 const SemesterClosure = lazy(() => import('./pages/SemesterClosure'));
 const AnnualPlanning = lazy(() => import('./pages/AnnualPlanning'));
+const SupplierPortal = lazy(() => import('./pages/SupplierPortal'));
 const AuditLogs = lazy(() => import('./pages/AuditLogs'));
 
 const AppRoutes: React.FC = () => {
@@ -60,18 +61,31 @@ const AppRoutes: React.FC = () => {
             <Route element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
                 <Route path="/dashboard" element={
                     currentUser?.role === UserRole.FORNECEDOR
-                        ? <Navigate to="/reports" replace />
+                        ? <Navigate to="/portal-fornecedor" replace />
                         : <Dashboard user={currentUser!} />
                 } />
+                <Route path="/portal-fornecedor" element={
+                    currentUser?.role === UserRole.FORNECEDOR
+                        ? <SupplierPortal user={currentUser!} />
+                        : <Navigate to="/dashboard" replace />
+                } />
                 <Route path="/entries" element={
-                    <ProtectedRoute requiredResource="entries">
-                        <FinancialEntries user={currentUser!} />
-                    </ProtectedRoute>
+                    currentUser?.role === UserRole.FORNECEDOR ? (
+                        <Navigate to="/portal-fornecedor" replace />
+                    ) : (
+                        <ProtectedRoute requiredResource="entries">
+                            <FinancialEntries user={currentUser!} />
+                        </ProtectedRoute>
+                    )
                 } />
                 <Route path="/reports" element={
-                    <ProtectedRoute requiredResource="reports">
-                        <Reports user={currentUser!} />
-                    </ProtectedRoute>
+                    currentUser?.role === UserRole.FORNECEDOR ? (
+                        <Navigate to="/portal-fornecedor" replace />
+                    ) : (
+                        <ProtectedRoute requiredResource="reports">
+                            <Reports user={currentUser!} />
+                        </ProtectedRoute>
+                    )
                 } />
                 <Route path="/notifications" element={<Notifications user={currentUser!} />} />
                 <Route path="/settings" element={<Settings user={currentUser!} />} />
