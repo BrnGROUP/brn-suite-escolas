@@ -59,7 +59,7 @@ export interface Attachment {
     url: string;
     type: string;
     size?: number;
-    category?: 'Nota Fiscal' | 'Espelho da Nota' | 'Comprovante' | 'Extrato Bancário' | 'CNPJ' | 'Certidões' | 'FGTS' | 'Trabalhista' | 'Outros';
+    category?: 'Nota Fiscal' | 'Espelho da Nota' | 'Comprovante' | 'Extrato Bancário' | 'CNPJ' | 'Certidões' | 'FGTS' | 'Trabalhista' | 'Justificativa / Outros' | 'Prestação Completa' | 'Outros';
 }
 
 export interface Supplier {

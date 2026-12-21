@@ -257,7 +257,14 @@ const EntryDocsModal: React.FC<EntryDocsModalProps> = ({ isOpen, onClose, entry,
                                 const mergedAttachments = [
                                     ...((process as any).attachments || []),
                                     ...((entry as any)?.attachments || []),
-                                ].filter((att, idx, arr) => att?.url && arr.findIndex(a => a?.url === att.url) === idx);
+                                ].filter((att, idx, arr) => {
+                                    if (!att?.url) return false;
+                                    // Never expose full signed accountability dossier (contains Ata/Consolidacao/competitor quotes) to Fornecedor
+                                    if (isSupplier && String(att.category || '').toLowerCase().includes('prestação completa')) {
+                                        return false;
+                                    }
+                                    return arr.findIndex(a => a?.url === att.url) === idx;
+                                });
                                 if (mergedAttachments.length === 0) return null;
                                 return (
                                     <>

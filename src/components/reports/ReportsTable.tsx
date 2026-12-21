@@ -68,7 +68,16 @@ const ReportsTable: React.FC<ReportsTableProps> = ({
                 const mergedAttachments = [
                     ...((process as any).attachments || []),
                     ...(entry?.attachments || []),
-                ].filter((att: any, idx: number, arr: any[]) => att?.url && arr.findIndex((a: any) => a?.url === att.url) === idx);
+                ].filter((att: any, idx: number, arr: any[]) => {
+                    if (!att?.url) return false;
+                    if (isSupplier && String(att.category || '').toLowerCase().includes('prestação completa')) {
+                        return false;
+                    }
+                    return arr.findIndex((a: any) => a?.url === att.url) === idx;
+                });
+                const hasFullSignedDossier = !isSupplier && mergedAttachments.some((att: any) =>
+                    String(att.category || '').toLowerCase().includes('prestação completa')
+                );
                 const isSuspended = Boolean((process as any).is_suspended);
 
                 return (
@@ -108,6 +117,14 @@ const ReportsTable: React.FC<ReportsTableProps> = ({
                                             title={batchRubrics.join(' / ')}
                                         >
                                             <span className="material-symbols-outlined text-[10px]">call_split</span> Rateio ({batchEntries.length} rubricas)
+                                        </span>
+                                    )}
+                                    {hasFullSignedDossier && (
+                                        <span
+                                            className="text-[8px] bg-emerald-500/15 text-emerald-300 px-2 py-0.5 rounded border border-emerald-500/30 font-black uppercase whitespace-nowrap flex items-center gap-1"
+                                            title="Prestação de contas completa (analisada, paga e assinada) anexada"
+                                        >
+                                            <span className="material-symbols-outlined text-[10px]">folder_zip</span> Prestação Completa
                                         </span>
                                     )}
                                     <span className="text-[9px] bg-white/5 text-slate-400 px-2 py-0.5 rounded border border-white/10 font-black uppercase whitespace-nowrap">{entry?.nature || 'LICITAÇÃO'}</span>

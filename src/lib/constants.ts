@@ -37,6 +37,8 @@ export const ATTACHMENT_CATEGORIES = [
   'Certidões',
   'FGTS',
   'Trabalhista',
+  'Justificativa / Outros',
+  'Prestação Completa',
   'Outros'
 ];
 
@@ -53,6 +55,8 @@ export const ACCOUNTABILITY_DOC_CATEGORIES = [
   'Nota Fiscal',
   'Recibo / Quitação',
   'Comprovante de Pagamento',
+  'Justificativa / Complementar',
+  'Prestação Completa',
   'Outros'
 ];
 

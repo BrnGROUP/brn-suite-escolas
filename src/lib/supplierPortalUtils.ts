@@ -101,6 +101,11 @@ const mergeAttachments = (entryAtts: any[], procAtts: any[]): SupplierInvoiceAtt
     if (!Array.isArray(list)) return;
     list.forEach((a) => {
       if (!a?.url || seen.has(a.url)) return;
+      const catNorm = String(a.category || '').toLowerCase();
+      // Never expose full internal accountability dossier (contains competitor quotes / Ata / Consolidacao) to suppliers
+      if (catNorm.includes('prestação completa') || catNorm.includes('prestacao completa') || catNorm.includes('ata de assembleia') || catNorm.includes('consolida')) {
+        return;
+      }
       seen.add(a.url);
       out.push({
         id: a.id,

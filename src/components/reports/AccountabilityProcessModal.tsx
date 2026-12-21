@@ -37,6 +37,7 @@ const ACCOUNTABILITY_DOC_CATEGORIES = [
   'Recibo / Quitação',
   'Comprovante de Pagamento',
   'Justificativa / Complementar',
+  'Prestação Completa',
   'Outros'
 ];
 
@@ -546,9 +547,23 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
             <section className="bg-white/[0.02] p-4 sm:p-6 rounded-2xl md:rounded-3xl border border-white/5 shadow-2xl space-y-5 min-w-0">
               <h4 className="text-[10px] md:text-[12px] font-black uppercase text-white tracking-widest md:tracking-[0.2em] flex items-center gap-3"><span className="material-symbols-outlined text-primary text-lg">cloud_upload</span> 4. Anexos Técnicos</h4>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 md:gap-3">
-                {ACCOUNTABILITY_DOC_CATEGORIES.map(cat => (
-                  <label key={cat} className="flex flex-col items-center justify-center p-2 md:p-3 h-20 md:h-24 bg-black/40 border border-white/5 rounded-xl md:rounded-2xl text-[7px] md:text-[8px] font-black text-slate-500 uppercase tracking-tight text-center cursor-pointer hover:bg-primary hover:text-white transition-all gap-1.5 md:gap-2 group/up">
-                    <span className="material-symbols-outlined text-base md:text-lg opacity-40 group-hover/up:opacity-100 group-hover/up:scale-110 transition-all">upload</span>
+                {ACCOUNTABILITY_DOC_CATEGORIES.map(cat => {
+                  const isFullPacket = cat === 'Prestação Completa';
+                  return (
+                  <label
+                    key={cat}
+                    title={isFullPacket ? 'Anexar todos os documentos juntos da prestação analisada, paga e assinada' : `Upload de ${cat}`}
+                    className={`flex flex-col items-center justify-center p-2 md:p-3 h-20 md:h-24 border rounded-xl md:rounded-2xl text-[7px] md:text-[8px] font-black uppercase tracking-tight text-center cursor-pointer transition-all gap-1.5 md:gap-2 group/up ${
+                      isFullPacket
+                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500 hover:text-slate-950'
+                        : 'bg-black/40 border-white/5 text-slate-500 hover:bg-primary hover:text-white'
+                    }`}
+                  >
+                    <span className={`material-symbols-outlined text-base md:text-lg transition-all ${
+                      isFullPacket
+                        ? 'opacity-90 group-hover/up:scale-110'
+                        : 'opacity-40 group-hover/up:opacity-100 group-hover/up:scale-110'
+                    }`}>{isFullPacket ? 'folder_zip' : 'upload'}</span>
                     <span className="line-clamp-2 leading-tight">{cat}</span>
                     <input
                       type="file"
@@ -566,7 +581,8 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                         }
                       }} />
                   </label>
-                ))}
+                  );
+                })}
               </div>
               <div className="space-y-3">
                 {processAttachments.map(att => (
@@ -671,6 +687,10 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                               fields.push(renderCheck('atesto_quitacao', 'ATESTO QUITAÇÃO: Assinatura Fornecedor'));
                               fields.push(renderCheck('resource_id', 'IDENTIFICAÇÃO RECURSO: Carimbo com recurso pago'));
                               fields.push(renderInput('stamps_date', 'Data nos Carimbos', 'date'));
+                            } else if (cat === 'Prestação Completa') {
+                              fields.push(renderCheck('all_docs_merged', 'DOSSIÊ COMPLETO: Todos os documentos reunidos (Ata, Cotações, Consolidação, Ordem, NF, Comprovante e Recibo)'));
+                              fields.push(renderCheck('all_signatures', 'ASSINATURAS: Presidente, Secretário, Conselheiros e Fornecedor conferidos'));
+                              fields.push(renderCheck('payment_verified', 'PAGAMENTO: Valor e data do comprovante conferem com a NF e extrato'));
                             } else {
                               fields.push(<p key="na" className="text-[9px] text-slate-500 italic">Nenhum requisito específico para esta categoria.</p>);
                             }

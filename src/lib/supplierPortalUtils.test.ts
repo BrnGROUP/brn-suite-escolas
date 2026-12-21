@@ -29,7 +29,10 @@ describe('supplierPortalUtils', () => {
       programs: { name: 'PDDE MANUTENÇÃO' },
       rubrics: { name: 'Manutenção' },
       payment_methods: { name: 'PIX' },
-      attachments: [{ name: 'Comprovante PIX', url: 'https://cdn/comp1.pdf', category: 'Comprovante' }],
+      attachments: [
+        { name: 'Comprovante PIX', url: 'https://cdn/comp1.pdf', category: 'Comprovante' },
+        { name: 'Dossiê Assinado.pdf', url: 'https://cdn/dossie1.pdf', category: 'Prestação Completa' },
+      ],
     },
     // Pending rateio split into 2 entries -> MUST unify into 1 invoice of R$ 7.949,23 without accountability process yet
     {
@@ -128,6 +131,8 @@ describe('supplierPortalUtils', () => {
     expect(paid.hasComprovante).toBe(true);
     expect(paid.hasNotaFiscal).toBe(true);
     expect(paid.myQuoteIndex).toBe(0);
+    // Internal full signed dossier MUST never leak to Fornecedor
+    expect(paid.attachments.some((a) => a.category === 'Prestação Completa')).toBe(false);
   });
 
   it('calcula KPIs positivos (Faturado, Recebido, A Receber e Contratos) e resumo por escola', () => {

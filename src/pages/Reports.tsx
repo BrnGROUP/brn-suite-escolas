@@ -1,5 +1,5 @@
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { User, AccountabilityProcess, UserRole } from '../types';
 import {
   filterOperationalSchools,
@@ -74,6 +74,7 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
   // Data Hook
   const {
     loading,
+    loadingContracts,
     processes,
     contracts,
     availableEntries,
@@ -97,6 +98,7 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
   const [isSuspendingProcess, setIsSuspendingProcess] = useState(false);
   const [linkingContract, setLinkingContract] = useState<any | null>(null);
   const [renewingContract, setRenewingContract] = useState<any | null>(null);
+  const fullProcessCacheRef = useRef<Map<string, any>>(new Map());
   const accessibleSchools = useAccessibleSchools(user, schools);
   const operationalSchools = useMemo(
     () => filterOperationalSchools(accessibleSchools),
@@ -107,48 +109,96 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
     [accessibleSchools, filters.schoolStatus]
   );
 
-  const handlePrint = (process: AccountabilityProcess, type: string) => {
+  const refreshWithPrintCache = () => {
+    fullProcessCacheRef.current.clear();
+    refresh();
+  };
+
+  const hydrateProcessForPrint = async (process: AccountabilityProcess): Promise<AccountabilityProcess> => {
+    const existing = process as any;
+    if (Array.isArray(existing.accountability_items) && existing.financial_entries?.schools?.cnpj !== undefined) {
+      return process;
+    }
+
+    const cached = fullProcessCacheRef.current.get(process.id);
+    if (cached) return cached;
+
+    const { data, error } = await supabase
+      .from('accountability_processes')
+      .select(`
+        *,
+        schools(*),
+        financial_entries(*, schools(*), programs(name), rubrics(name), suppliers(*), payment_methods(name), supplier_contracts(*, schools(*), programs(name), rubrics(name), suppliers(*))),
+        supplier_contracts(*, schools(*), programs(name), rubrics(name), suppliers(*)),
+        accountability_items(*),
+        accountability_quotes(*, suppliers(*), accountability_quote_items(*))
+      `)
+      .eq('id', process.id)
+      .single();
+
+    if (error || !data) {
+      throw new Error(error?.message || 'Não foi possível carregar os detalhes completos da prestação para impressão.');
+    }
+
+    const resolvedContract = (data as any).supplier_contracts || (data as any).financial_entries?.supplier_contracts || null;
+    const hydrated: any = {
+      ...data,
+      schools: (data as any).financial_entries?.schools || resolvedContract?.schools || (data as any).schools || null,
+      programs: (data as any).financial_entries?.programs || resolvedContract?.programs || null,
+      contract: resolvedContract,
+      ...(Array.isArray(existing.batch_entries) ? { batch_entries: existing.batch_entries } : {}),
+      ...(Array.isArray(existing.batch_rubrics) ? { batch_rubrics: existing.batch_rubrics } : {}),
+      ...(typeof existing.batch_total_value === 'number' ? { batch_total_value: existing.batch_total_value } : {}),
+      ...(Array.isArray(existing.partial_balance_children) ? { partial_balance_children: existing.partial_balance_children } : {}),
+    };
+
+    fullProcessCacheRef.current.set(process.id, hydrated);
+    return hydrated as AccountabilityProcess;
+  };
+
+  const handlePrint = async (process: AccountabilityProcess, type: string) => {
     try {
+      const fullProcess = await hydrateProcessForPrint(process);
       let html = '';
       
       switch (type) {
         case 'ata':
-          html = generateAtaHTML(process);
+          html = generateAtaHTML(fullProcess);
           break;
         case 'ordem':
-          html = generateOrdemHTML(process, { customRules: orderAuthRules });
+          html = generateOrdemHTML(fullProcess, { customRules: orderAuthRules });
           break;
         case 'consolidacao':
-          html = generateConsolidacaoHTML(process);
+          html = generateConsolidacaoHTML(fullProcess);
           break;
         case 'recibo':
-          html = generateReciboHTML(process);
+          html = generateReciboHTML(fullProcess);
           break;
         case 'cotacao1':
-          html = generateCotacaoHTML(process, 0);
+          html = generateCotacaoHTML(fullProcess, 0);
           break;
         case 'cotacao2':
-          html = generateCotacaoHTML(process, 1);
+          html = generateCotacaoHTML(fullProcess, 1);
           break;
         case 'cotacao3':
-          html = generateCotacaoHTML(process, 2);
+          html = generateCotacaoHTML(fullProcess, 2);
           break;
         case 'contrato':
-          html = generateContratoServicoHTML(process);
+          html = generateContratoServicoHTML(fullProcess);
           break;
         case 'todos':
-          html = generateAllDocumentsHTML(process, { customRules: orderAuthRules });
+          html = generateAllDocumentsHTML(fullProcess, { customRules: orderAuthRules });
           break;
         default:
           return;
       }
       if (type === 'ordem' || type === 'todos') {
-        const firstWarning = resolveOrdemAuthorizationText(process, { customRules: orderAuthRules }).warnings[0];
+        const firstWarning = resolveOrdemAuthorizationText(fullProcess, { customRules: orderAuthRules }).warnings[0];
         if (firstWarning) {
           addToast(firstWarning, 'warning');
         }
       }
-      const printTitle = getDocumentPrintTitle(process, type);
+      const printTitle = getDocumentPrintTitle(fullProcess, type);
       printDocument(html, printTitle);
     } catch (error: any) {
       addToast(error.message, 'error');
@@ -852,7 +902,7 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
       </div>
 
       {/* List Section */}
-      {loading ? (
+      {(view === 'processes' ? loading : loadingContracts) ? (
         <div className="space-y-4">
           {[1, 2, 3].map(i => (
             <div key={i} className="h-24 bg-surface-dark border border-surface-border rounded-2xl animate-pulse"></div>
@@ -899,14 +949,14 @@ const Reports: React.FC<{ user: User }> = ({ user }) => {
         editingBatchId={null}
         auxData={auxData}
         accessibleSchools={filterableSchools.filter((s: any) => isSchoolOperational(s))}
-        onSave={() => refresh()}
+        onSave={refreshWithPrintCache}
       />
       <AccountabilityProcessModal
         isOpen={showNewProcessModal}
         onClose={() => setShowNewProcessModal(false)}
         user={user}
         editingId={editingProcessId}
-        onSave={refresh}
+        onSave={refreshWithPrintCache}
         onDismissAccountability={async (entry) => {
           try {
             await dismissEntryAccountability(entry);

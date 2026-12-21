@@ -55,7 +55,7 @@ export const useReports = (user: User, filters: ReportsFilters) => {
             const buildEntriesQuery = () => {
                 let entriesQuery = supabase
                     .from('financial_entries')
-                    .select('*, schools(*), programs(name), rubrics(name), suppliers(id, name, cnpj)')
+                    .select('id, type, school_id, program_id, rubric_id, supplier_id, batch_id, contract_id, date, invoice_date, payment_date, document_number, description, value, nature, category, status, is_suspended, skip_accountability, parent_entry_id, schools(id, name, active, status), programs(name), rubrics(name), suppliers(id, name, cnpj)')
                     .eq('type', 'Saída')
                     .order('date', { ascending: false })
                     .order('id', { ascending: true });
@@ -75,7 +75,7 @@ export const useReports = (user: User, filters: ReportsFilters) => {
             if (!buildEntriesQuery()) return [];
 
             const [allOutflows, existingRes] = await Promise.all([
-                fetchAllRows<FinancialEntry>(() => buildEntriesQuery()!),
+                fetchAllRows<any>(() => buildEntriesQuery()!),
                 fetchAllRows<{ financial_entry_id: string | null; is_suspended?: boolean }>(() =>
                     supabase.from('accountability_processes').select('financial_entry_id, is_suspended').order('id', { ascending: true })
                 )
@@ -90,26 +90,35 @@ export const useReports = (user: User, filters: ReportsFilters) => {
             );
             return groupAvailableEntriesByBatch(activeOutflows, usedIds);
         },
-        enabled: !!user.id && user.role !== UserRole.FORNECEDOR
+        enabled: !!user.id && user.role !== UserRole.FORNECEDOR,
+        staleTime: 1000 * 60 * 3
     });
 
     const { data: allProcesses = [], isLoading: loadingProcesses, refetch: refreshProcesses } = useQuery({
-        queryKey: ['accountability_processes', user.id, { ...filters, search: undefined, schoolStatus: undefined }],
+        queryKey: ['accountability_processes', user.id, user.schoolId, user.supplierId, user.assignedSchools],
         queryFn: async () => {
+            // Lightweight list projection: skips 6k+ accountability_items & 17k+ accountability_quote_items
+            // (full nested tree is fetched on-demand only when printing or editing a specific process)
             let query = supabase
                 .from('accountability_processes')
                 .select(`
-                    *, 
-                    schools(name),
-                    financial_entries(*, schools(*), programs(name), rubrics(name), suppliers(*), payment_methods(name), supplier_contracts(*, schools(*), programs(name), rubrics(name), suppliers(*))),
-                    supplier_contracts(*, schools(*), programs(name), rubrics(name), suppliers(*)),
-                    accountability_items(*),
-                    accountability_quotes(*, suppliers(*), accountability_quote_items(*))
+                    id, school_id, financial_entry_id, contract_id, status, description,
+                    discount, show_discount_in_docs, is_contract_based, is_chamada_publica,
+                    is_suspended, suspension_reason, suspended_by_name, attachments, created_at,
+                    schools(id, name),
+                    financial_entries(
+                        id, school_id, program_id, rubric_id, supplier_id, batch_id, contract_id,
+                        date, invoice_date, payment_date, document_number, description, value,
+                        nature, category, status, is_suspended, attachments,
+                        schools(id, name), programs(id, name), rubrics(id, name), suppliers(id, name)
+                    ),
+                    supplier_contracts(
+                        id, school_id, program_id, supplier_id, contract_number, category, description,
+                        schools(id, name), programs(id, name), suppliers(id, name)
+                    ),
+                    accountability_quotes(id, supplier_id, supplier_name, is_winner, total_value)
                 `)
                 .order('created_at', { ascending: false });
-
-            if (filters.schoolId) query = query.eq('school_id', filters.schoolId);
-            if (filters.status) query = query.eq('status', filters.status);
 
             if (user.role === UserRole.FORNECEDOR) {
                 if (!user.supplierId) return [];
@@ -195,19 +204,18 @@ export const useReports = (user: User, filters: ReportsFilters) => {
             }
 
             // Enrich processes whose financial_entry has linked partial balance ([SALDO]) children via parent_entry_id
-            const primaryEntryIds = Array.from(
-                new Set(
-                    results
-                        .map((p: any) => p.financial_entry_id || p.financial_entries?.id)
-                        .filter((eid: any): eid is string => Boolean(eid))
-                )
-            );
-
-            if (primaryEntryIds.length > 0) {
-                const { data: partialChildren } = await supabase
+            // Uses .not('parent_entry_id', 'is', null) instead of passing 500+ UUIDs in a GET query string
+            if (results.length > 0) {
+                let partialQuery = supabase
                     .from('financial_entries')
                     .select('id, parent_entry_id, value, date, payment_date, description, status')
-                    .in('parent_entry_id', primaryEntryIds);
+                    .not('parent_entry_id', 'is', null);
+
+                if (user.role === UserRole.DIRETOR || user.role === UserRole.CLIENTE) {
+                    if (user.schoolId) partialQuery = partialQuery.eq('school_id', user.schoolId);
+                }
+
+                const { data: partialChildren } = await partialQuery;
 
                 if (partialChildren && partialChildren.length > 0) {
                     const childrenMap = new Map<string, any[]>();
@@ -236,20 +244,14 @@ export const useReports = (user: User, filters: ReportsFilters) => {
                 }
             }
 
-            if (filters.programId) {
-                results = results.filter((p: any) => 
-                    p.financial_entries?.program_id === filters.programId || 
-                    p.supplier_contracts?.program_id === filters.programId
-                );
-            }
-
             return results as AccountabilityProcess[];
         },
-        enabled: !!user.id
+        enabled: !!user.id,
+        staleTime: 1000 * 60 * 3
     });
 
     const { data: allContracts = [], isLoading: loadingContracts, refetch: refreshContracts } = useQuery({
-        queryKey: ['supplier_contracts', user.id, { ...filters, search: undefined, schoolStatus: undefined }],
+        queryKey: ['supplier_contracts', user.id, user.schoolId, user.supplierId, user.assignedSchools],
         queryFn: async () => {
             let query = supabase
                 .from('supplier_contracts')
@@ -262,10 +264,6 @@ export const useReports = (user: User, filters: ReportsFilters) => {
                     financial_entries(id, date, invoice_date, payment_date, description, value, status, is_suspended, document_number)
                 `)
                 .order('created_at', { ascending: false });
-
-            if (filters.schoolId) query = query.eq('school_id', filters.schoolId);
-            if (filters.programId) query = query.eq('program_id', filters.programId);
-            if (filters.status) query = query.eq('status', filters.status);
 
             if (user.role === UserRole.FORNECEDOR) {
                 if (!user.supplierId) return [];
@@ -289,7 +287,8 @@ export const useReports = (user: User, filters: ReportsFilters) => {
                 return { ...c, executed_value };
             });
         },
-        enabled: !!user.id
+        enabled: !!user.id,
+        staleTime: 1000 * 60 * 3
     });
 
     const includedSchoolIds = useMemo(() => {
@@ -329,7 +328,7 @@ export const useReports = (user: User, filters: ReportsFilters) => {
         [availableEntries]
     );
 
-    // Client-side status & advanced search for processes
+    // Client-side school, program, status & advanced search for processes (instant 0ms filtering)
     const processes = useMemo(() => {
         let base = allProcesses;
         if (user.role !== UserRole.FORNECEDOR && auxData.schools.length > 0) {
@@ -337,6 +336,20 @@ export const useReports = (user: User, filters: ReportsFilters) => {
                 const sid = p.school_id || p.financial_entries?.school_id || p.supplier_contracts?.school_id;
                 return sid ? includedSchoolIds.has(sid) : true;
             });
+        }
+        if (filters.schoolId) {
+            base = base.filter((p: any) =>
+                (p.school_id || p.financial_entries?.school_id || p.supplier_contracts?.school_id) === filters.schoolId
+            );
+        }
+        if (filters.programId) {
+            base = base.filter((p: any) =>
+                p.financial_entries?.program_id === filters.programId ||
+                p.supplier_contracts?.program_id === filters.programId
+            );
+        }
+        if (filters.status) {
+            base = base.filter((p: any) => p.status === filters.status);
         }
 
         if (!filters.search) return base;
@@ -419,13 +432,22 @@ export const useReports = (user: User, filters: ReportsFilters) => {
 
             return false;
         });
-    }, [allProcesses, auxData.schools.length, includedSchoolIds, filters.search]);
+    }, [allProcesses, auxData.schools.length, includedSchoolIds, filters.schoolId, filters.programId, filters.status, filters.search]);
 
-    // Client-side status & advanced search for contracts
+    // Client-side school, program, status & advanced search for contracts (instant 0ms filtering)
     const contracts = useMemo(() => {
         let base = allContracts;
         if (user.role !== UserRole.FORNECEDOR && auxData.schools.length > 0) {
             base = base.filter((c: any) => includedSchoolIds.has(c.school_id));
+        }
+        if (filters.schoolId) {
+            base = base.filter((c: any) => c.school_id === filters.schoolId);
+        }
+        if (filters.programId) {
+            base = base.filter((c: any) => c.program_id === filters.programId);
+        }
+        if (filters.status) {
+            base = base.filter((c: any) => c.status === filters.status);
         }
 
         if (!filters.search) return base;
@@ -484,7 +506,7 @@ export const useReports = (user: User, filters: ReportsFilters) => {
 
             return false;
         });
-    }, [allContracts, auxData.schools.length, includedSchoolIds, filters.search]);
+    }, [allContracts, auxData.schools.length, includedSchoolIds, filters.schoolId, filters.programId, filters.status, filters.search]);
 
     const deleteProcessMut = useMutation({
         mutationFn: async (id: string) => {
@@ -553,7 +575,9 @@ export const useReports = (user: User, filters: ReportsFilters) => {
     }, [processes, contracts]);
 
     return {
-        loading: loadingProcesses || loadingEntries || loadingContracts,
+        loading: loadingProcesses,
+        loadingContracts,
+        loadingEntries,
         processes,
         contracts,
         availableEntries,

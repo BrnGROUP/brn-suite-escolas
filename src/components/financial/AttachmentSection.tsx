@@ -106,13 +106,36 @@ export const AttachmentSection: React.FC<AttachmentSectionProps> = ({
                             // Documentos complementares (Justificativas, Ofícios, Outros) — sempre disponível e compartilhado com a Prestação de Contas
                             cats.push({ label: 'Justificativa / Outros', icon: 'note_add' });
 
-                            return cats.map(c => (
+                            // Dossiê completo da prestação de contas (analisada, paga e assinada) — todos os documentos reunidos em 1 arquivo
+                            if (!isSimplified) {
+                                cats.push({
+                                    label: 'Prestação Completa',
+                                    icon: 'folder_zip',
+                                    highlight: true,
+                                    title: 'Anexar prestação de contas completa (analisada, paga e assinada — todos os documentos juntos)',
+                                });
+                            }
+
+                            return cats.map((c: any) => (
                                 <label 
                                     key={c.label} 
-                                    className="cursor-pointer group flex flex-col items-center justify-center w-[calc(33.33%-8px)] aspect-square bg-white/5 border border-white/10 rounded-2xl hover:border-cyan-500/50 hover:bg-cyan-500/5 transition-all text-center p-2"
+                                    title={c.title || `Anexar ${c.label}`}
+                                    className={`cursor-pointer group flex flex-col items-center justify-center w-[calc(33.33%-8px)] aspect-square rounded-2xl transition-all text-center p-2 border ${
+                                        c.highlight
+                                            ? 'bg-emerald-500/10 border-emerald-500/30 hover:border-emerald-400 hover:bg-emerald-500/15'
+                                            : 'bg-white/5 border-white/10 hover:border-cyan-500/50 hover:bg-cyan-500/5'
+                                    }`}
                                 >
-                                    <span className="material-symbols-outlined text-slate-500 group-hover:text-cyan-400 transition-colors mb-1">{c.icon}</span>
-                                    <span className="text-[8px] font-black text-slate-400 group-hover:text-white uppercase leading-tight">{c.label}</span>
+                                    <span className={`material-symbols-outlined transition-colors mb-1 ${
+                                        c.highlight
+                                            ? 'text-emerald-400 group-hover:text-emerald-300'
+                                            : 'text-slate-500 group-hover:text-cyan-400'
+                                    }`}>{c.icon}</span>
+                                    <span className={`text-[8px] font-black uppercase leading-tight ${
+                                        c.highlight
+                                            ? 'text-emerald-300 group-hover:text-white'
+                                            : 'text-slate-400 group-hover:text-white'
+                                    }`}>{c.label}</span>
                                     <input 
                                         type="file" 
                                         aria-label={`Anexar ${c.label}`} 
