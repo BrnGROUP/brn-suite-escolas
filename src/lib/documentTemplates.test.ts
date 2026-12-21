@@ -600,4 +600,22 @@ describe('documentTemplates', () => {
         });
         expect(gasContractReceipt).toContain('REFERENTE A COMPRA DE PRODUTOS');
     });
+
+    it('deve usar margin: 0 no @page em todos os documentos para evitar cabecalho de data/hora do navegador ao imprimir', () => {
+        const docs = [
+            generateAtaHTML(mockProcess),
+            generateConsolidacaoHTML(mockProcess),
+            generateOrdemHTML(mockProcess),
+            generateReciboHTML(mockProcess),
+            generateCotacaoHTML(mockProcess, 0),
+            generateContratoGasHTML(mockProcess),
+            generateAllDocumentsHTML(mockProcess),
+            generateAllContractDocumentsHTML(mockProcess),
+        ];
+
+        docs.forEach((html) => {
+            expect(html).toMatch(/@page[^{]*\{[^}]*margin:\s*0(?:\s*!important)?;/);
+            expect(html).not.toContain('Emitido via BRN Suite Escolas em');
+        });
+    });
 });

@@ -212,8 +212,8 @@ export const BASE_PRINT_WRAPPER_CSS = `
       width: 100% !important;
       min-height: auto !important;
     }
-    .doc-sheet.portrait { padding: 8mm 10mm !important; }
-    .doc-sheet.landscape { padding: 4mm 6mm !important; }
+    .doc-sheet.portrait { padding: 12mm 14mm !important; }
+    .doc-sheet.landscape { padding: 8mm 10mm !important; }
   }
 `;
 
@@ -230,7 +230,7 @@ export const wrapPrintHtml = (params: {
   <meta charset="utf-8" />
   <title>${escapeHtml(title)}</title>
   <style>
-    @page { size: A4 ${orientation}; margin: 6mm; }
+    @page { size: A4 ${orientation}; margin: 0; }
     ${BASE_PRINT_WRAPPER_CSS}
     ${extraCss}
   </style>

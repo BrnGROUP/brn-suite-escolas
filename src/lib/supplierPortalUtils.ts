@@ -464,7 +464,6 @@ export const generateSupplierStatementHTML = (params: {
   periodLabel?: string;
 }): string => {
   const { supplierName, supplierCnpj, invoices, stats, periodLabel } = params;
-  const generatedAt = new Date().toLocaleString('pt-BR');
 
   const rowsHtml = invoices
     .map(
@@ -491,9 +490,9 @@ export const generateSupplierStatementHTML = (params: {
   <meta charset="UTF-8" />
   <title>Extrato de Fornecimentos - ${escapeHtml(supplierName)}</title>
   <style>
-    @page { size: A4 landscape; margin: 1.2cm; }
-    body { font-family: Arial, sans-serif; color: #0f172a; font-size: 11px; margin: 0; padding: 16px; }
-    @media print { body { padding: 0; } }
+    @page { size: A4 landscape; margin: 0; }
+    body { font-family: Arial, sans-serif; color: #0f172a; font-size: 11px; margin: 0; padding: 1.2cm; }
+    @media print { body { padding: 1.2cm !important; } }
     .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 14px; }
     .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
     .card { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 12px; background: #f8fafc; }
@@ -512,7 +511,6 @@ export const generateSupplierStatementHTML = (params: {
     </div>
     <div style="text-align:right;font-size:10px;color:#475569;">
       <div><strong>Período:</strong> ${escapeHtml(periodLabel || 'Todos os períodos')}</div>
-      <div>Emitido em ${escapeHtml(generatedAt)}</div>
     </div>
   </div>
 

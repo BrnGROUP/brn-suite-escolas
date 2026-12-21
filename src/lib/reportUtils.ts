@@ -36,7 +36,6 @@ async function generateDocHash(data: string) {
 export const generateRelatorioGerencialHTML = async (entries: any[], stats: any, filters: any, reprogrammed: any[] = [], options: ReportOptions) => {
     const now = new Date();
     const reportDate = now.toLocaleDateString('pt-BR');
-    const reportTime = now.toLocaleTimeString('pt-BR');
     const isLivroCaixa = options.reportMode === 'livro_caixa';
     let reportTitle = isLivroCaixa ? 'Livro Caixa - Prestação de Contas' : 'Relatório de Movimentação';
 
@@ -271,7 +270,7 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
             }
             .page-break { page-break-before: always; }
             .no-break { break-inside: avoid; }
-            @page { size: A4; margin: 1.5cm 1.2cm; }
+            @page { size: A4; margin: 0; }
             .no-print { display: none !important; }
             
             /* High contrast adjustments for print */
@@ -536,10 +535,7 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
                 ` : ''}
             </div>
             <div class="text-right">
-                <p class="text-[9px] font-black uppercase text-slate-400 mb-1">Emissão em</p>
-                <p class="text-lg font-bold text-slate-900">${reportDate}</p>
-                <p class="text-[9px] text-slate-400 font-medium">${reportTime}</p>
-                <p class="text-[10px] text-slate-400 font-medium mt-2">Ref: ${periodText.replace('Período: ', '')}</p>
+                <p class="text-[10px] text-slate-500 font-bold mt-2">Ref: ${periodText.replace('Período: ', '')}</p>
             </div>
         </header>
 
@@ -911,10 +907,6 @@ export const generateLivroTomboCSV = (rows: any[]) => {
 };
 
 export const generateLivroTomboHTML = async (rows: any[], schoolName: string, yearText: string) => {
-    const now = new Date();
-    const reportDate = now.toLocaleDateString('pt-BR');
-    const reportTime = now.toLocaleTimeString('pt-BR');
-
     // Calculate total value
     const grandTotal = rows.reduce((sum, r) => sum + r.totalPrice, 0);
 
@@ -961,11 +953,11 @@ export const generateLivroTomboHTML = async (rows: any[], schoolName: string, ye
                 box-shadow: none !important; 
                 border: none !important; 
                 max-width: 100% !important;
-                padding: 0 !important;
+                padding: 1cm !important;
                 margin: 0 !important;
                 border-radius: 0 !important;
             }
-            @page { size: A4 landscape; margin: 1cm; }
+            @page { size: A4 landscape; margin: 0; }
             .no-print { display: none !important; }
         }
 
@@ -1064,7 +1056,6 @@ export const generateLivroTomboHTML = async (rows: any[], schoolName: string, ye
     <div class="print-container">
         <div class="metadata-bar">
             <span>BRN Suite v5.0</span>
-            <span>Gerado em ${reportDate} às ${reportTime}</span>
         </div>
 
         <div class="livro-tombo-header">

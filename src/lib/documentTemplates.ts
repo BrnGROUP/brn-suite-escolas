@@ -212,7 +212,7 @@ export const getDocumentBaseCSS = (
     pageMargin: string = '',
     skipDefaultPageRule: boolean = false
 ) => {
-    const marginValue = pageMargin ? pageMargin : (isLandscape ? '1cm' : '0');
+    const marginValue = pageMargin ? pageMargin : '0';
     return `<head>
     <meta charset="utf-8"/>
     <style>
@@ -227,7 +227,7 @@ export const getDocumentBaseCSS = (
         ${skipDefaultPageRule ? '' : `@page { size: ${isLandscape ? 'A4 landscape' : 'A4 portrait'}; margin: ${marginValue}; }`}
 
         @media print {
-            body { background: white !important; padding: 0 !important; margin: 0 !important; }
+            body { background: white !important; padding: 0; margin: 0 !important; }
             .no-print { display: none !important; }
         }
 
@@ -426,7 +426,6 @@ ${getDocumentBaseCSS(customStyles, false, '0')}
         <!-- Subtle Footer Info -->
         <div class="mt-auto pt-10 flex justify-between items-center text-[8px] text-gray-300 border-t border-gray-100 no-print">
             <div>Hash ID: ${process.id.substring(0, 8).toUpperCase()}</div>
-            <div>Emitido via BRN Suite Escolas em ${new Date().toLocaleDateString('pt-BR')} ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</div>
         </div>
     </div>
 </body>
@@ -458,8 +457,9 @@ export const generateConsolidacaoHTML = (process: DocumentProcess) => {
     };
 
     const customStyles = `
-        body { padding: 12px; font-size: 7.5px; }
-        @media print { body { padding: 0; } }
+        * { box-sizing: border-box; }
+        body { padding: 1.2cm 1.5cm; font-size: 7.5px; }
+        @media print { body { padding: 1.2cm 1.5cm !important; } }
         table { width: 100%; border-collapse: collapse; margin-bottom: 3px; }
         thead { display: table-header-group; }
         tr { break-inside: avoid; page-break-inside: avoid; }
@@ -474,7 +474,7 @@ export const generateConsolidacaoHTML = (process: DocumentProcess) => {
 
     return `<!DOCTYPE html>
 <html lang="pt-BR">
-${getDocumentBaseCSS(customStyles, true, '1.5cm')}
+${getDocumentBaseCSS(customStyles, true, '0')}
 <body>
     <div class="w-full">
         <div class="flex justify-between items-end mb-2">
@@ -638,8 +638,8 @@ export const generateOrdemHTML = (process: DocumentProcess, options?: OrderTempl
 
     const customStyles = `
         * { box-sizing: border-box; }
-        body { padding: 10px; font-size: 10px; }
-        @media print { body { padding: 0; } }
+        body { padding: 1.4cm 1cm; font-size: 10px; }
+        @media print { body { padding: 1.4cm 1cm !important; } }
         table { width: 100%; border-collapse: collapse; margin-bottom: -1px; table-layout: fixed; }
         thead { display: table-header-group; }
         tr { break-inside: avoid; page-break-inside: avoid; }
@@ -652,7 +652,7 @@ export const generateOrdemHTML = (process: DocumentProcess, options?: OrderTempl
 
     return `<!DOCTYPE html>
 <html lang="pt-BR">
-${getDocumentBaseCSS(customStyles, false, '1.5cm 1cm 1.5cm 1cm')}
+${getDocumentBaseCSS(customStyles, false, '0')}
 <body>
     <div style="width: 100%; max-width: 190mm; margin: 0 auto;">
         <table>
@@ -918,8 +918,8 @@ export const generateCotacaoHTML = (process: DocumentProcess, supplierIdx: numbe
 
     const customStyles = `
         * { box-sizing: border-box; }
-        body { padding: 10px; font-size: 9px; }
-        @media print { body { padding: 0; } }
+        body { padding: 1.4cm 1cm; font-size: 9px; }
+        @media print { body { padding: 1.4cm 1cm !important; } }
         table { width: 100%; border-collapse: collapse; margin-bottom: -1px; table-layout: fixed; }
         thead { display: table-header-group; }
         tr { break-inside: avoid; page-break-inside: avoid; }
@@ -932,7 +932,7 @@ export const generateCotacaoHTML = (process: DocumentProcess, supplierIdx: numbe
 
     return `<!DOCTYPE html>
 <html lang="pt-BR">
-${getDocumentBaseCSS(customStyles, false, '1.5cm 1cm 1.5cm 1cm')}
+${getDocumentBaseCSS(customStyles, false, '0')}
 <body>
     <div style="width: 100%; max-width: 190mm; margin: 0 auto;">
         <table>
@@ -1115,15 +1115,16 @@ export const generateContratoServicoHTML = (process: DocumentProcess) => {
         .clause-block { break-inside: avoid; page-break-inside: avoid; margin-bottom: 14px; }
         @media print {
             @page {
-                size: A4;
-                margin: 2.0cm 2.0cm 2.0cm 2.5cm !important;
+                size: A4 portrait;
+                margin: 0 !important;
             }
             .print-container { 
-                padding: 0 !important; 
+                padding: 2.0cm 2.0cm 2.0cm 2.5cm !important; 
                 width: 100% !important; 
                 margin: 0 !important; 
                 box-shadow: none !important;
                 border: none !important;
+                box-sizing: border-box !important;
             }
         }
         .header-box { border-bottom: 1.5px solid black; padding-bottom: 10px; margin-bottom: 20px; text-align: center; }
@@ -1339,15 +1340,16 @@ export const generateContratoGasHTML = (process: DocumentProcess) => {
         .clause-block { break-inside: avoid; page-break-inside: avoid; margin-bottom: 14px; }
         @media print {
             @page {
-                size: A4;
-                margin: 2.0cm 2.0cm 2.0cm 2.5cm !important;
+                size: A4 portrait;
+                margin: 0 !important;
             }
             .print-container { 
-                padding: 0 !important; 
+                padding: 2.0cm 2.0cm 2.0cm 2.5cm !important; 
                 width: 100% !important; 
                 margin: 0 !important; 
                 box-shadow: none !important;
                 border: none !important;
+                box-sizing: border-box !important;
             }
         }
         .header-box { border-bottom: 1.5px solid black; padding-bottom: 10px; margin-bottom: 20px; text-align: center; }
@@ -1592,15 +1594,16 @@ export const generateAditivoHTML = (process: DocumentProcess) => {
         .clause-block { break-inside: avoid; page-break-inside: avoid; margin-bottom: 14px; }
         @media print {
             @page {
-                size: A4;
-                margin: 2.0cm 2.0cm 2.0cm 2.5cm !important;
+                size: A4 portrait;
+                margin: 0 !important;
             }
             .print-container { 
-                padding: 0 !important; 
+                padding: 2.0cm 2.0cm 2.0cm 2.5cm !important; 
                 width: 100% !important; 
                 margin: 0 !important; 
                 box-shadow: none !important;
                 border: none !important;
+                box-sizing: border-box !important;
             }
         }
     `;
@@ -1713,24 +1716,32 @@ export const generateAllDocumentsHTML = (process: DocumentProcess, options?: Ord
     }
 
     const globalCSS = `
-    @page { size: A4 portrait; margin: 1.4cm 1cm; }
-    @page ata_page { size: A4 portrait; margin: 2cm 2.2cm; }
-    @page landscape_page { size: 297mm 210mm; margin: 1.5cm; }
+    @page { size: A4 portrait; margin: 0; }
+    @page ata_page { size: A4 portrait; margin: 0; }
+    @page landscape_page { size: 297mm 210mm; margin: 0; }
 
     @media print {
         body { padding: 0 !important; margin: 0 !important; }
         .break-before-page { break-before: page; page-break-before: always; }
-        .doc-ata, .doc-ordem, .doc-recibo, .doc-cotacao {
-            padding: 0 !important;
+        .doc-ata, .doc-recibo {
+            padding: 2cm 2.2cm !important;
             margin: 0 !important;
             max-width: none !important;
+            width: 100% !important;
+            border: none !important;
+        }
+        .doc-ordem, .doc-cotacao {
+            padding: 1.4cm 1cm !important;
+            margin: 0 !important;
+            max-width: none !important;
+            width: 100% !important;
             border: none !important;
         }
         .doc-consolidacao {
             page: landscape_page;
-            width: 267mm !important;
+            width: 297mm !important;
             max-width: none !important;
-            padding: 0 !important;
+            padding: 1.2cm 1.5cm !important;
             margin: 0 !important;
             border: none !important;
         }
@@ -1831,25 +1842,40 @@ export const generateAllContractDocumentsHTML = (process: DocumentProcess, optio
     const isAditivo = Boolean(contract?.terms_json?.is_aditivo);
 
     const globalCSS = `
-    @page { size: A4 portrait; margin: 1.4cm 1cm; }
-    @page ata_page { size: A4 portrait; margin: 2cm 2.2cm; }
-    @page landscape_page { size: 297mm 210mm; margin: 1.5cm; }
-    @page contract_page { size: A4 portrait; margin: 2.0cm 2.0cm 2.0cm 2.5cm; }
+    @page { size: A4 portrait; margin: 0; }
+    @page ata_page { size: A4 portrait; margin: 0; }
+    @page landscape_page { size: 297mm 210mm; margin: 0; }
+    @page contract_page { size: A4 portrait; margin: 0; }
 
     @media print {
         body { padding: 0 !important; margin: 0 !important; }
         .break-before-page { break-before: page; page-break-before: always; }
-        .doc-cotacao, .doc-ata, .doc-ordem, .doc-contrato {
-            padding: 0 !important;
+        .doc-cotacao, .doc-ordem {
+            padding: 1.4cm 1cm !important;
             margin: 0 !important;
             max-width: none !important;
+            width: 100% !important;
+            border: none !important;
+        }
+        .doc-ata {
+            padding: 2cm 2.2cm !important;
+            margin: 0 !important;
+            max-width: none !important;
+            width: 100% !important;
+            border: none !important;
+        }
+        .doc-contrato {
+            padding: 2.0cm 2.0cm 2.0cm 2.5cm !important;
+            margin: 0 !important;
+            max-width: none !important;
+            width: 100% !important;
             border: none !important;
         }
         .doc-consolidacao {
             page: landscape_page;
-            width: 267mm !important;
+            width: 297mm !important;
             max-width: none !important;
-            padding: 0 !important;
+            padding: 1.2cm 1.5cm !important;
             margin: 0 !important;
             border: none !important;
         }
