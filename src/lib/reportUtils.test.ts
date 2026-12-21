@@ -265,5 +265,31 @@ describe('generateRelatorioGerencialHTML', () => {
     expect(html).toContain('<colgroup>');
     expect(html).toContain('class="report-table w-full');
   });
+
+  it('should render consolidated title and filter badges when multiple schools, programs, rubrics and suppliers are selected', async () => {
+    const html = await generateRelatorioGerencialHTML(
+      sampleEntries,
+      {},
+      {},
+      sampleReprogrammed,
+      {
+        ...defaultOptions,
+        filterSchool: '',
+        filterSchools: ['s1', 's2'],
+        filterPrograms: ['p1', 'p2'],
+        filterRubrics: ['r1', 'r2'],
+        filterSuppliers: ['sup1', 'sup2'],
+        filterSchoolNames: ['Escola Carlos Lyra', 'Escola Manoel de Matos'],
+        filterProgramNames: ['Mais Merenda', 'PNAE'],
+        filterRubricNames: ['Gás', 'Internet'],
+        filterSupplierNames: ['Fornecedor A', 'Fornecedor B'],
+      }
+    );
+
+    expect(html).toContain('Relatório Consolidado (2 Escolas)');
+    expect(html).toContain('Mais Merenda, PNAE');
+    expect(html).toContain('Gás, Internet');
+    expect(html).toContain('Fornecedor A, Fornecedor B');
+  });
 });
 

@@ -149,4 +149,28 @@ describe('filterReprogrammedBalances', () => {
     const res = filterReprogrammedBalances(balances, { program: 'p1', rubric: 'r-gas', allowedSchoolIds: ['s1'] });
     expect(sumValues(res)).toBe(170);
   });
+
+  it('should support multi-select schools, programs and rubrics (including "none")', () => {
+    const multiRubrics = filterReprogrammedBalances(balances, {
+      schools: ['s1'],
+      programs: ['p1'],
+      rubrics: ['r-gas', 'r-internet'],
+    });
+    expect(sumValues(multiRubrics)).toBe(1190);
+
+    const withNone = filterReprogrammedBalances(balances, {
+      schools: ['s1'],
+      programs: ['p1'],
+      rubrics: ['r-gas', 'none'],
+      nature: 'Custeio',
+    });
+    expect(sumValues(withNone)).toBe(277.83);
+
+    const multiSchools = filterReprogrammedBalances(balances, {
+      schools: ['s1', 's2'],
+      programs: ['p1'],
+      rubrics: ['r-gas'],
+    });
+    expect(sumValues(multiSchools)).toBe(670);
+  });
 });

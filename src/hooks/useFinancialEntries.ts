@@ -79,9 +79,30 @@ export function useFinancialEntries(user: User, filters: any = {}) {
         enabled: !!user && user.role !== UserRole.FORNECEDOR
     });
 
-    // Main Query for Financial Entries (paginated to prevent Supabase 1000-row truncation)
+    // Normalize multi-select arrays with backwards compatibility for legacy singular string fields
+    const selectedSchools: string[] = useMemo(() => {
+        if (Array.isArray(filters.schools) && filters.schools.length > 0) return filters.schools.filter(Boolean);
+        return filters.school ? [filters.school] : [];
+    }, [filters.schools, filters.school]);
+
+    const selectedPrograms: string[] = useMemo(() => {
+        if (Array.isArray(filters.programs) && filters.programs.length > 0) return filters.programs.filter(Boolean);
+        return filters.program ? [filters.program] : [];
+    }, [filters.programs, filters.program]);
+
+    const selectedRubrics: string[] = useMemo(() => {
+        if (Array.isArray(filters.rubrics) && filters.rubrics.length > 0) return filters.rubrics.filter(Boolean);
+        return filters.rubric ? [filters.rubric] : [];
+    }, [filters.rubrics, filters.rubric]);
+
+    const selectedSuppliers: string[] = useMemo(() => {
+        if (Array.isArray(filters.suppliers) && filters.suppliers.length > 0) return filters.suppliers.filter(Boolean);
+        return filters.supplier ? [filters.supplier] : [];
+    }, [filters.suppliers, filters.supplier]);
+
+    // Main Query for Financial Entries (scoped by role; UI filters run in-memory for instant multi-select UX)
     const { data: allEntries = [], isLoading: loading, refetch: refreshQuery } = useQuery({
-        queryKey: ['financial_entries', user.id, { ...filters, search: undefined, schoolStatus: undefined }],
+        queryKey: ['financial_entries', user.id, user.role, user.schoolId, user.supplierId, user.assignedSchools],
         queryFn: async () => {
             if (
                 user.role !== UserRole.ADMIN &&
@@ -123,35 +144,6 @@ export function useFinancialEntries(user: User, filters: any = {}) {
                     }
                 }
 
-                // UI Filter logic
-                if (filters.school) q = q.eq('school_id', filters.school);
-                if (filters.program) q = q.eq('program_id', filters.program);
-                if (filters.rubric) {
-                    if (filters.rubric === 'none') {
-                        q = q.is('rubric_id', null);
-                    } else {
-                        q = q.eq('rubric_id', filters.rubric);
-                    }
-                }
-                if (filters.supplier) q = q.eq('supplier_id', filters.supplier);
-                if (filters.startDate) q = q.gte('date', filters.startDate);
-                if (filters.endDate) q = q.lte('date', filters.endDate);
-                if (filters.nature) q = q.eq('nature', filters.nature);
-
-                if (filters.quick === 'pending') q = q.eq('status', TransactionStatus.PENDENTE);
-                if (filters.quick === 'paid') q = q.eq('status', TransactionStatus.PAGO);
-                if (filters.quick === 'repasses') q = q.eq('category', 'Repasse / Crédito');
-                if (filters.quick === 'tarifas') q = q.eq('category', 'Tarifa Bancária');
-                if (filters.quick === 'rendimentos') q = q.eq('category', 'Rendimento de Aplicação');
-                if (filters.quick === 'entradas') q = q.eq('type', 'Entrada');
-                if (filters.quick === 'saidas') q = q.eq('type', 'Saída');
-                if (filters.quick === 'prestacao_contas' || filters.quick === 'missing_info') {
-                    q = q.eq('type', 'Saída')
-                        .neq('category', 'Tarifa Bancária')
-                        .neq('category', 'Aplicação Financeira')
-                        .neq('category', 'Impostos / Tributos');
-                }
-
                 return q;
             });
 
@@ -179,20 +171,22 @@ export function useFinancialEntries(user: User, filters: any = {}) {
                 };
             }) as FinancialEntryExtended[];
         },
-        enabled: !!user // Only run if user is loaded
+        enabled: !!user, // Only run if user is loaded
+        staleTime: 1000 * 60 * 3
     });
 
     const includedSchoolIds = useMemo(() => {
         const statusFilter: SchoolStatusFilter = filters.schoolStatus || 'ativa';
-        const effectiveExplicitSchoolId =
-            filters.school ||
-            ((user.role === UserRole.DIRETOR || user.role === UserRole.CLIENTE) &&
-            user.schoolId &&
-            isSchoolOperational(auxData.schools.find((s: any) => s.id === user.schoolId))
-                ? user.schoolId
-                : undefined);
-        return getIncludedSchoolIds(auxData.schools, statusFilter, effectiveExplicitSchoolId);
-    }, [auxData.schools, filters.schoolStatus, filters.school, user.role, user.schoolId]);
+        const effectiveExplicitSchools: string[] | string | undefined =
+            selectedSchools.length > 0
+                ? selectedSchools
+                : ((user.role === UserRole.DIRETOR || user.role === UserRole.CLIENTE) &&
+                  user.schoolId &&
+                  isSchoolOperational(auxData.schools.find((s: any) => s.id === user.schoolId))
+                    ? user.schoolId
+                    : undefined);
+        return getIncludedSchoolIds(auxData.schools, statusFilter, effectiveExplicitSchools);
+    }, [auxData.schools, filters.schoolStatus, selectedSchools, user.role, user.schoolId]);
 
     // Enrich entries with batch rateio totals/counts across allEntries so total invoice value is searchable and visible
     const enrichedEntries = useMemo(() => {
@@ -217,12 +211,72 @@ export function useFinancialEntries(user: User, filters: any = {}) {
         });
     }, [allEntries]);
 
-    // Client-side advanced filtering based on school status and search query
+    // Client-side advanced filtering (multi-select schools, programs, rubrics, suppliers, dates, quick filters, search)
     const entries = useMemo(() => {
         let result = enrichedEntries;
 
         if (user.role !== UserRole.FORNECEDOR && auxData.schools.length > 0) {
             result = result.filter((entry) => includedSchoolIds.has(entry.school_id));
+        }
+
+        if (selectedSchools.length > 0) {
+            const schoolSet = new Set(selectedSchools);
+            result = result.filter((entry) => schoolSet.has(entry.school_id));
+        }
+
+        if (selectedPrograms.length > 0) {
+            const progSet = new Set(selectedPrograms);
+            result = result.filter((entry) => progSet.has(entry.program_id));
+        }
+
+        if (selectedRubrics.length > 0) {
+            const includeNone = selectedRubrics.includes('none');
+            const rubricSet = new Set(selectedRubrics.filter((id) => id !== 'none'));
+            result = result.filter((entry) => {
+                if (includeNone && !entry.rubric_id) return true;
+                return Boolean(entry.rubric_id && rubricSet.has(entry.rubric_id));
+            });
+        }
+
+        if (selectedSuppliers.length > 0) {
+            const supplierSet = new Set(selectedSuppliers);
+            result = result.filter((entry) => Boolean(entry.supplier_id && supplierSet.has(entry.supplier_id)));
+        }
+
+        if (filters.startDate) {
+            result = result.filter((entry) => String(entry.date || '').slice(0, 10) >= filters.startDate);
+        }
+
+        if (filters.endDate) {
+            result = result.filter((entry) => String(entry.date || '').slice(0, 10) <= filters.endDate);
+        }
+
+        if (filters.nature) {
+            result = result.filter((entry) => entry.nature === filters.nature);
+        }
+
+        if (filters.quick === 'pending') {
+            result = result.filter((entry) => entry.status === TransactionStatus.PENDENTE);
+        } else if (filters.quick === 'paid') {
+            result = result.filter((entry) => entry.status === TransactionStatus.PAGO);
+        } else if (filters.quick === 'repasses') {
+            result = result.filter((entry) => entry.category === 'Repasse / Crédito');
+        } else if (filters.quick === 'tarifas') {
+            result = result.filter((entry) => entry.category === 'Tarifa Bancária');
+        } else if (filters.quick === 'rendimentos') {
+            result = result.filter((entry) => entry.category === 'Rendimento de Aplicação');
+        } else if (filters.quick === 'entradas') {
+            result = result.filter((entry) => entry.type === 'Entrada');
+        } else if (filters.quick === 'saidas') {
+            result = result.filter((entry) => entry.type === 'Saída');
+        } else if (filters.quick === 'prestacao_contas' || filters.quick === 'missing_info') {
+            result = result.filter(
+                (entry) =>
+                    entry.type === 'Saída' &&
+                    entry.category !== 'Tarifa Bancária' &&
+                    entry.category !== 'Aplicação Financeira' &&
+                    entry.category !== 'Impostos / Tributos'
+            );
         }
 
         if (filters.quick === 'suspended') {
@@ -340,7 +394,21 @@ export function useFinancialEntries(user: User, filters: any = {}) {
             const dateB = b.payment_date || b.invoice_date || b.date;
             return dateB.localeCompare(dateA);
         });
-    }, [enrichedEntries, auxData.schools.length, includedSchoolIds, filters.search, filters.quick]);
+    }, [
+        enrichedEntries,
+        auxData.schools.length,
+        includedSchoolIds,
+        selectedSchools,
+        selectedPrograms,
+        selectedRubrics,
+        selectedSuppliers,
+        filters.startDate,
+        filters.endDate,
+        filters.nature,
+        filters.search,
+        filters.quick,
+        user.role
+    ]);
 
     // Compute stats derived from entries
     const stats = useMemo(() => {
@@ -359,9 +427,9 @@ export function useFinancialEntries(user: User, filters: any = {}) {
         }
 
         const filteredReprog = filterReprogrammedBalances(reprogrammedBalances, {
-            school: filters.school,
-            program: filters.program,
-            rubric: filters.rubric,
+            schools: selectedSchools,
+            programs: selectedPrograms,
+            rubrics: selectedRubrics,
             nature: filters.nature,
             allowedSchoolIds
         });
@@ -381,10 +449,11 @@ export function useFinancialEntries(user: User, filters: any = {}) {
             reprogrammed: calculated.reprogramado,
             reembolsos: calculated.reembolsos
         };
-    }, [entries, reprogrammedBalances, auxData.schools.length, includedSchoolIds, filters.school, filters.program, filters.rubric, filters.nature, user.role, user.schoolId, user.assignedSchools]);
+    }, [entries, reprogrammedBalances, auxData.schools.length, includedSchoolIds, selectedSchools, selectedPrograms, selectedRubrics, filters.nature, user.role, user.schoolId, user.assignedSchools]);
 
     return {
         entries,
+        allEntries: enrichedEntries,
         loading,
         stats,
         auxData,

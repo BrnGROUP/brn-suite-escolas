@@ -10,6 +10,14 @@ export interface ReportOptions {
     format: 'pdf' | 'csv';
     filterSchool?: string;
     filterProgram?: string;
+    filterSchools?: string[];
+    filterPrograms?: string[];
+    filterRubrics?: string[];
+    filterSuppliers?: string[];
+    filterSchoolNames?: string[];
+    filterProgramNames?: string[];
+    filterRubricNames?: string[];
+    filterSupplierNames?: string[];
     filterStartDate?: string;
     filterEndDate?: string;
     reportMode?: 'gerencial' | 'livro_caixa' | 'livro_tombo';
@@ -32,18 +40,55 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
     const isLivroCaixa = options.reportMode === 'livro_caixa';
     let reportTitle = isLivroCaixa ? 'Livro Caixa - Prestação de Contas' : 'Relatório de Movimentação';
 
+    const selectedSchoolIds = options.filterSchools?.length
+        ? options.filterSchools
+        : options.filterSchool ? [options.filterSchool] : [];
+    const selectedProgramIds = options.filterPrograms?.length
+        ? options.filterPrograms
+        : options.filterProgram ? [options.filterProgram] : [];
+
     let inepCode = '';
-    const entryWithInep = entries.find(e => e.inep || e.schools?.inep);
-    if (entryWithInep) {
-        inepCode = entryWithInep.inep || entryWithInep.schools?.inep || '';
+    if (selectedSchoolIds.length <= 1) {
+        const entryWithInep = entries.find(e => e.inep || e.schools?.inep);
+        if (entryWithInep) {
+            inepCode = entryWithInep.inep || entryWithInep.schools?.inep || '';
+        }
     }
 
-    if (options.filterSchool) {
-        const schoolName = entries.find(e => e.school_id === options.filterSchool)?.school || 'Unidade Específica';
+    if (selectedSchoolIds.length === 1) {
+        const schoolName =
+            options.filterSchoolNames?.[0] ||
+            entries.find(e => e.school_id === selectedSchoolIds[0])?.school ||
+            'Unidade Específica';
         reportTitle = isLivroCaixa ? `Livro Caixa: ${schoolName}` : `Relatório: ${schoolName}`;
-    } else if (options.filterProgram) {
-        const programName = entries.find(e => e.program_id === options.filterProgram)?.program || 'Programa Específico';
+    } else if (selectedSchoolIds.length > 1) {
+        reportTitle = isLivroCaixa
+            ? `Livro Caixa Consolidado (${selectedSchoolIds.length} Escolas)`
+            : `Relatório Consolidado (${selectedSchoolIds.length} Escolas)`;
+    } else if (selectedProgramIds.length === 1) {
+        const programName =
+            options.filterProgramNames?.[0] ||
+            entries.find(e => e.program_id === selectedProgramIds[0])?.program ||
+            'Programa Específico';
         reportTitle = isLivroCaixa ? `Livro Caixa: ${programName}` : `Relatório Conexo: ${programName}`;
+    } else if (selectedProgramIds.length > 1) {
+        reportTitle = isLivroCaixa
+            ? `Livro Caixa (${selectedProgramIds.length} Programas)`
+            : `Relatório Conexo (${selectedProgramIds.length} Programas)`;
+    }
+
+    const filterBadges: { label: string; value: string }[] = [];
+    if (options.filterSchoolNames && options.filterSchoolNames.length > 1) {
+        filterBadges.push({ label: 'Escolas', value: options.filterSchoolNames.join(', ') });
+    }
+    if (options.filterProgramNames && options.filterProgramNames.length > 0) {
+        filterBadges.push({ label: 'Programas', value: options.filterProgramNames.join(', ') });
+    }
+    if (options.filterRubricNames && options.filterRubricNames.length > 0) {
+        filterBadges.push({ label: 'Rubricas', value: options.filterRubricNames.join(', ') });
+    }
+    if (options.filterSupplierNames && options.filterSupplierNames.length > 0) {
+        filterBadges.push({ label: 'Fornecedores', value: options.filterSupplierNames.join(', ') });
     }
 
     const periodText = (options.filterStartDate && options.filterEndDate)
@@ -479,6 +524,16 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
                 </div>
                 <h1 class="text-3xl font-black text-slate-900 tracking-tight mb-2">${reportTitle}</h1>
                 <p class="text-slate-400 font-bold uppercase text-[9px] tracking-[0.25em] mt-1">${isLivroCaixa ? 'Registro Formal de Movimentação Financeira' : 'Dashboard Executivo de Prestação de Contas'}</p>
+                ${filterBadges.length > 0 ? `
+                <div class="mt-3 flex flex-wrap gap-2">
+                    ${filterBadges.map(b => `
+                        <div class="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 border border-slate-200 rounded-lg text-[9px]">
+                            <span class="font-black uppercase text-slate-500">${b.label}:</span>
+                            <span class="font-bold text-slate-800">${b.value}</span>
+                        </div>
+                    `).join('')}
+                </div>
+                ` : ''}
             </div>
             <div class="text-right">
                 <p class="text-[9px] font-black uppercase text-slate-400 mb-1">Emissão em</p>

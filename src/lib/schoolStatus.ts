@@ -82,14 +82,19 @@ export const filterOperationalSchools = <T extends SchoolStatusLike>(schools: T[
 
 /**
  * Returns the set of school IDs whose data should be included in summaries/lists.
- * If an explicit school is selected, it is always allowed even if isolated/inactive.
+ * If one or more explicit schools are selected, they are always allowed even if isolated/inactive.
  */
 export const getIncludedSchoolIds = <T extends SchoolStatusLike & { id: string }>(
   schools: T[],
   statusFilter: SchoolStatusFilter = 'ativa',
-  explicitSchoolId?: string
+  explicitSchoolId?: string | string[]
 ): Set<string> => {
-  if (explicitSchoolId) {
+  if (Array.isArray(explicitSchoolId)) {
+    const cleaned = explicitSchoolId.filter(Boolean);
+    if (cleaned.length > 0) {
+      return new Set(cleaned);
+    }
+  } else if (explicitSchoolId) {
     return new Set([explicitSchoolId]);
   }
   return new Set(filterSchoolsByStatus(schools, statusFilter).map((s) => s.id));

@@ -1,6 +1,7 @@
 
 import React from 'react';
 import { getSchoolStatus, SCHOOL_STATUS_FILTER_OPTIONS } from '../../lib/schoolStatus';
+import MultiSelectFilter, { MultiSelectOption } from '../common/MultiSelectFilter';
 
 interface FilterBarProps {
     filters: any;
@@ -29,12 +30,28 @@ const FilterBar: React.FC<FilterBarProps> = ({
     auxData,
     onPrintReport
 }) => {
-    const [supplierSearch, setSupplierSearch] = React.useState('');
     const [selectedPeriod, setSelectedPeriod] = React.useState('');
+
+    const selectedSchools: string[] = Array.isArray(filters.schools)
+        ? filters.schools
+        : filters.school ? [filters.school] : [];
+    const selectedPrograms: string[] = Array.isArray(filters.programs)
+        ? filters.programs
+        : filters.program ? [filters.program] : [];
+    const selectedRubrics: string[] = Array.isArray(filters.rubrics)
+        ? filters.rubrics
+        : filters.rubric ? [filters.rubric] : [];
+    const selectedSuppliers: string[] = Array.isArray(filters.suppliers)
+        ? filters.suppliers
+        : filters.supplier ? [filters.supplier] : [];
 
     const clearFilters = () => {
         setFilters({
             schoolStatus: 'ativa',
+            schools: [],
+            programs: [],
+            rubrics: [],
+            suppliers: [],
             school: '',
             program: '',
             rubric: '',
@@ -44,47 +61,139 @@ const FilterBar: React.FC<FilterBarProps> = ({
             nature: '',
             search: ''
         });
-        setSupplierSearch('');
         setSelectedPeriod('');
     };
 
-    const filteredSuppliers = React.useMemo(() => {
-        if (!supplierSearch) return auxData.suppliers;
-        const s = supplierSearch.toLowerCase().trim();
-        const sClean = s.replace(/[^\d]/g, '');
+    const programNameMap = React.useMemo(() => {
+        const map = new Map<string, string>();
+        auxData.programs.forEach((p: any) => map.set(p.id, p.name));
+        return map;
+    }, [auxData.programs]);
 
-        return auxData.suppliers.filter((supp: any) => {
-            if (supp.id === filters.supplier) return true;
+    const schoolOptions: MultiSelectOption[] = React.useMemo(
+        () =>
+            auxData.schools.map((s: any) => {
+                const st = getSchoolStatus(s);
+                const suffix = st === 'isolada' ? ' [Isolada]' : st === 'inativa' ? ' [Inativa]' : '';
+                return {
+                    value: s.id,
+                    label: `${s.name}${suffix}`,
+                    sublabel: s.inep ? `INEP: ${s.inep}` : undefined,
+                };
+            }),
+        [auxData.schools]
+    );
 
-            const matchName = supp.name?.toLowerCase().includes(s);
-            let matchCnpj = false;
+    const programOptions: MultiSelectOption[] = React.useMemo(
+        () =>
+            auxData.programs.map((p: any) => ({
+                value: p.id,
+                label: p.name,
+            })),
+        [auxData.programs]
+    );
 
-            if (supp.cnpj) {
-                if (supp.cnpj.toLowerCase().includes(s)) {
-                    matchCnpj = true;
-                } else if (sClean.length > 0) {
-                    const cnpjClean = supp.cnpj.replace(/[^\d]/g, '');
-                    if (cnpjClean.includes(sClean)) {
-                        matchCnpj = true;
-                    }
-                }
-            }
-
-            return matchName || matchCnpj;
+    const filteredRubricsList = React.useMemo(() => {
+        return auxData.rubrics.filter((r: any) => {
+            const matchProgram = selectedPrograms.length === 0 || selectedPrograms.includes(r.program_id);
+            const matchSchool =
+                selectedSchools.length === 0 || !r.school_id || selectedSchools.includes(r.school_id);
+            return matchProgram && matchSchool;
         });
-    }, [auxData.suppliers, supplierSearch, filters.supplier]);
+    }, [auxData.rubrics, selectedPrograms, selectedSchools]);
+
+    const rubricOptions: MultiSelectOption[] = React.useMemo(() => {
+        const opts: MultiSelectOption[] = [
+            { value: 'none', label: 'Nenhuma / Natureza Direta' },
+        ];
+        filteredRubricsList.forEach((r: any) => {
+            opts.push({
+                value: r.id,
+                label: r.name,
+                group: programNameMap.get(r.program_id) || 'Outros Programas',
+            });
+        });
+        return opts;
+    }, [filteredRubricsList, programNameMap]);
+
+    const supplierOptions: MultiSelectOption[] = React.useMemo(
+        () =>
+            auxData.suppliers.map((s: any) => ({
+                value: s.id,
+                label: s.name,
+                sublabel: s.cnpj || undefined,
+                searchText: s.cnpj ? s.cnpj.replace(/\D/g, '') : undefined,
+            })),
+        [auxData.suppliers]
+    );
+
+    const handleSchoolsChange = (nextSchools: string[]) => {
+        const validRubricIds = new Set(
+            auxData.rubrics
+                .filter((r: any) => {
+                    const matchProgram = selectedPrograms.length === 0 || selectedPrograms.includes(r.program_id);
+                    const matchSchool = nextSchools.length === 0 || !r.school_id || nextSchools.includes(r.school_id);
+                    return matchProgram && matchSchool;
+                })
+                .map((r: any) => r.id)
+        );
+        const prunedRubrics = selectedRubrics.filter((id) => id === 'none' || validRubricIds.has(id));
+        setFilters({
+            ...filters,
+            schools: nextSchools,
+            school: nextSchools.length === 1 ? nextSchools[0] : '',
+            rubrics: prunedRubrics,
+            rubric: prunedRubrics.length === 1 ? prunedRubrics[0] : '',
+        });
+    };
+
+    const handleProgramsChange = (nextPrograms: string[]) => {
+        const validRubricIds = new Set(
+            auxData.rubrics
+                .filter((r: any) => {
+                    const matchProgram = nextPrograms.length === 0 || nextPrograms.includes(r.program_id);
+                    const matchSchool = selectedSchools.length === 0 || !r.school_id || selectedSchools.includes(r.school_id);
+                    return matchProgram && matchSchool;
+                })
+                .map((r: any) => r.id)
+        );
+        const prunedRubrics = selectedRubrics.filter((id) => id === 'none' || validRubricIds.has(id));
+        setFilters({
+            ...filters,
+            programs: nextPrograms,
+            program: nextPrograms.length === 1 ? nextPrograms[0] : '',
+            rubrics: prunedRubrics,
+            rubric: prunedRubrics.length === 1 ? prunedRubrics[0] : '',
+        });
+    };
+
+    const handleRubricsChange = (nextRubrics: string[]) => {
+        setFilters({
+            ...filters,
+            rubrics: nextRubrics,
+            rubric: nextRubrics.length === 1 ? nextRubrics[0] : '',
+        });
+    };
+
+    const handleSuppliersChange = (nextSuppliers: string[]) => {
+        setFilters({
+            ...filters,
+            suppliers: nextSuppliers,
+            supplier: nextSuppliers.length === 1 ? nextSuppliers[0] : '',
+        });
+    };
 
     const activeAdvancedCount = React.useMemo(() => {
         let count = 0;
         if (filters.schoolStatus && filters.schoolStatus !== 'ativa') count += 1;
-        if (filters.school) count += 1;
-        if (filters.program) count += 1;
-        if (filters.rubric) count += 1;
-        if (filters.supplier) count += 1;
+        if (selectedSchools.length > 0) count += selectedSchools.length;
+        if (selectedPrograms.length > 0) count += selectedPrograms.length;
+        if (selectedRubrics.length > 0) count += selectedRubrics.length;
+        if (selectedSuppliers.length > 0) count += selectedSuppliers.length;
         if (filters.startDate || filters.endDate) count += 1;
         if (filters.nature) count += 1;
         return count;
-    }, [filters]);
+    }, [filters.schoolStatus, filters.startDate, filters.endDate, filters.nature, selectedSchools.length, selectedPrograms.length, selectedRubrics.length, selectedSuppliers.length]);
 
     const flowFilters = [
         {
@@ -326,12 +435,12 @@ const FilterBar: React.FC<FilterBarProps> = ({
             </div>
 
             {showFilters && (
-                <div className="bg-[#111a22] border border-surface-border rounded-2xl p-4 md:p-6 grid grid-cols-1 md:grid-cols-4 lg:grid-cols-6 gap-6 items-end animate-in fade-in slide-in-from-top-4">
+                <div className="bg-[#111a22] border border-surface-border rounded-2xl p-4 md:p-6 grid grid-cols-1 md:grid-cols-4 lg:grid-cols-6 gap-5 items-start animate-in fade-in slide-in-from-top-4">
                     <div className="flex flex-col gap-2">
                         <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Status das Escolas</label>
                         <select title="Filtrar por Status das Escolas" aria-label="Filtrar por Status das Escolas"
                             value={filters.schoolStatus || 'ativa'}
-                            onChange={e => setFilters({ ...filters, schoolStatus: e.target.value, school: '' })}
+                            onChange={e => setFilters({ ...filters, schoolStatus: e.target.value, schools: [], school: '' })}
                             className="w-full bg-[#1c2936] text-white text-xs h-10 px-3 rounded-xl border border-white/10 outline-none focus:border-primary"
                         >
                             {SCHOOL_STATUS_FILTER_OPTIONS.map((opt) => (
@@ -339,49 +448,44 @@ const FilterBar: React.FC<FilterBarProps> = ({
                             ))}
                         </select>
                     </div>
-                    <div className="flex flex-col gap-2">
-                        <label htmlFor="entries_school_filter" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Escola</label>
-                        <select
-                            id="entries_school_filter"
-                            title="Filtrar por Escola"
-                            aria-label="Filtrar por Escola"
-                            value={filters.school}
-                            onChange={e => setFilters({ ...filters, school: e.target.value })}
-                            className="w-full bg-[#1c2936] text-white text-xs h-10 px-3 rounded-xl border border-white/10 outline-none focus:border-primary"
-                        >
-                            <option value="">Todas as Escolas ({SCHOOL_STATUS_FILTER_OPTIONS.find(o => o.value === (filters.schoolStatus || 'ativa'))?.label})</option>
-                            {auxData.schools.map((s: any, i: number) => {
-                                const st = getSchoolStatus(s);
-                                const suffix = st === 'isolada' ? ' [Isolada]' : st === 'inativa' ? ' [Inativa]' : '';
-                                return <option key={s.id || `school-${i}`} value={s.id}>{s.name}{suffix}</option>;
-                            })}
-                        </select>
+                    <div className="flex flex-col gap-2 min-w-0">
+                        <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Escolas</label>
+                        <MultiSelectFilter
+                            options={schoolOptions}
+                            selected={selectedSchools}
+                            onChange={handleSchoolsChange}
+                            placeholder={`Todas (${SCHOOL_STATUS_FILTER_OPTIONS.find(o => o.value === (filters.schoolStatus || 'ativa'))?.label})`}
+                            searchPlaceholder="Buscar escola ou INEP..."
+                            ariaLabel="Filtrar por Escolas"
+                            showChips
+                            maxChips={2}
+                        />
                     </div>
-                    <div className="flex flex-col gap-2">
-                        <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Programa / Recurso</label>
-                        <select title="Filtrar por Programa" aria-label="Filtrar por Programa"
-                            value={filters.program}
-                            onChange={e => setFilters({ ...filters, program: e.target.value, rubric: '' })}
-                            className="w-full bg-[#1c2936] text-white text-xs h-10 px-3 rounded-xl border border-white/10 outline-none focus:border-primary"
-                        >
-                            <option value="">Todos</option>
-                            {auxData.programs.map((p, i) => <option key={p.id || `prog-${i}`} value={p.id}>{p.name}</option>)}
-                        </select>
+                    <div className="flex flex-col gap-2 min-w-0">
+                        <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Programas / Recursos</label>
+                        <MultiSelectFilter
+                            options={programOptions}
+                            selected={selectedPrograms}
+                            onChange={handleProgramsChange}
+                            placeholder="Todos os Programas"
+                            searchPlaceholder="Buscar programa..."
+                            ariaLabel="Filtrar por Programas"
+                            showChips
+                            maxChips={2}
+                        />
                     </div>
-                    <div className="flex flex-col gap-2">
-                        <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Rubrica</label>
-                        <select title="Filtrar por Rubrica" aria-label="Filtrar por Rubrica"
-                            value={filters.rubric}
-                            onChange={e => setFilters({ ...filters, rubric: e.target.value })}
-                            className="w-full bg-[#1c2936] text-white text-xs h-10 px-3 rounded-xl border border-white/10 outline-none focus:border-primary"
-                        >
-                            <option value="">Todas</option>
-                            <option value="none">Nenhuma / Natureza Direta</option>
-                            {auxData.rubrics
-                                .filter(r => !filters.program || r.program_id === filters.program)
-                                .filter(r => !filters.school || !r.school_id || r.school_id === filters.school)
-                                .map((r, i) => <option key={r.id || `rubric-${i}`} value={r.id}>{r.name}</option>)}
-                        </select>
+                    <div className="flex flex-col gap-2 min-w-0">
+                        <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Rubricas</label>
+                        <MultiSelectFilter
+                            options={rubricOptions}
+                            selected={selectedRubrics}
+                            onChange={handleRubricsChange}
+                            placeholder="Todas as Rubricas"
+                            searchPlaceholder="Buscar rubrica..."
+                            ariaLabel="Filtrar por Rubricas"
+                            showChips
+                            maxChips={2}
+                        />
                     </div>
                     <div className="flex flex-col gap-2">
                         <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Período</label>
@@ -425,28 +529,22 @@ const FilterBar: React.FC<FilterBarProps> = ({
                             <option value="Capital">Capital</option>
                         </select>
                     </div>
-                    <div className="flex flex-col gap-2 relative min-w-0">
-                        <div className="flex justify-between items-center gap-2 px-1 min-w-0">
-                            <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest shrink-0">Fornecedor</label>
-                            <div className="relative flex-1 max-w-[115px] min-w-[72px]">
-                                <input
-                                    type="text"
-                                    placeholder="Buscar..."
-                                    value={supplierSearch}
-                                    onChange={e => setSupplierSearch(e.target.value)}
-                                    className="w-full bg-[#1c2936]/50 border border-white/5 rounded-lg h-6 px-2 pl-6 text-[10px] text-white outline-none focus:border-primary transition-colors placeholder:text-slate-600"
-                                />
-                                <span className="material-symbols-outlined absolute left-1.5 top-1 text-[12px] text-slate-500">search</span>
-                            </div>
-                        </div>
-                        <select title="Filtrar por Fornecedor" aria-label="Filtrar por Fornecedor" value={filters.supplier} onChange={e => setFilters({ ...filters, supplier: e.target.value })} className="w-full bg-[#1c2936] text-white text-xs h-10 px-3 rounded-xl border border-white/10 outline-none focus:border-primary">
-                            <option value="">Todos</option>
-                            {filteredSuppliers.map((s: any, i: number) => <option key={s.id || `supplier-${i}`} value={s.id}>{s.name}{s.cnpj ? ` (${s.cnpj})` : ''}</option>)}
-                        </select>
+                    <div className="flex flex-col gap-2 relative min-w-0 md:col-span-2 lg:col-span-2">
+                        <label className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Fornecedores</label>
+                        <MultiSelectFilter
+                            options={supplierOptions}
+                            selected={selectedSuppliers}
+                            onChange={handleSuppliersChange}
+                            placeholder="Todos os Fornecedores"
+                            searchPlaceholder="Buscar por nome ou CNPJ..."
+                            ariaLabel="Filtrar por Fornecedores"
+                            showChips
+                            maxChips={2}
+                        />
                     </div>
-                    <div className="md:col-span-3 lg:col-span-2 lg:col-start-5 grid grid-cols-2 gap-2">
-                        <button onClick={clearFilters} className="bg-white/5 border border-white/10 text-white text-[10px] font-black uppercase tracking-tighter h-10 rounded-xl hover:bg-white/10 transition-colors">Limpar</button>
-                        <button onClick={onPrintReport} className="bg-blue-600 border border-blue-500 text-white text-[10px] font-black uppercase tracking-tighter h-10 rounded-xl hover:bg-blue-700 transition-colors flex items-center justify-center gap-2">
+                    <div className="md:col-span-2 lg:col-span-2 grid grid-cols-2 gap-2 md:self-end pt-6">
+                        <button type="button" onClick={clearFilters} className="bg-white/5 border border-white/10 text-white text-[10px] font-black uppercase tracking-tighter h-10 rounded-xl hover:bg-white/10 transition-colors">Limpar</button>
+                        <button type="button" onClick={onPrintReport} className="bg-blue-600 border border-blue-500 text-white text-[10px] font-black uppercase tracking-tighter h-10 rounded-xl hover:bg-blue-700 transition-colors flex items-center justify-center gap-2">
                             <span className="material-symbols-outlined text-sm">print</span>
                             Relatório
                         </button>

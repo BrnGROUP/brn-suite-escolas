@@ -1,7 +1,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { supabase, fetchAllRows } from '../lib/supabaseClient';
+import { supabase } from '../lib/supabaseClient';
 import { generateRelatorioGerencialHTML, generateLivroTomboHTML, generateLivroTomboCSV } from '../lib/reportUtils';
 import { TransactionStatus, User, UserRole } from '../types';
 import { usePermissions, useAccessibleSchools } from '../hooks/usePermissions';
@@ -37,6 +37,10 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
     // Search and Filter States
     const [filters, setFilters] = useState({
         schoolStatus: 'ativa' as SchoolStatusFilter,
+        schools: [] as string[],
+        programs: [] as string[],
+        rubrics: [] as string[],
+        suppliers: [] as string[],
         school: '',
         program: '',
         rubric: '',
@@ -51,6 +55,7 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
     // Hook for data fetching and management
     const {
         entries,
+        allEntries,
         stats,
         auxData,
         loading,
@@ -304,49 +309,64 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
     const handleExport = async (options: ReportOptions) => {
         setShowReportOptions(false);
         try {
-            let exportEntries = entries;
-            let exportReprogrammed = reprogrammedBalances;
+            const reportSchools = options.filterSchools?.length
+                ? options.filterSchools
+                : options.filterSchool ? [options.filterSchool] : [];
+            const reportPrograms = options.filterPrograms?.length
+                ? options.filterPrograms
+                : options.filterProgram ? [options.filterProgram] : [];
+            const reportRubrics = options.filterRubrics || [];
+            const reportSuppliers = options.filterSuppliers || [];
+
+            const sameSet = (a: string[], b: string[]) =>
+                a.length === b.length && a.every((v) => b.includes(v));
 
             const filtersChanged =
-                options.filterSchool !== filters.school ||
-                options.filterProgram !== filters.program ||
-                options.filterStartDate !== filters.startDate ||
-                options.filterEndDate !== filters.endDate;
+                !sameSet(reportSchools, filters.schools) ||
+                !sameSet(reportPrograms, filters.programs) ||
+                !sameSet(reportRubrics, filters.rubrics) ||
+                !sameSet(reportSuppliers, filters.suppliers) ||
+                (options.filterStartDate || '') !== (filters.startDate || '') ||
+                (options.filterEndDate || '') !== (filters.endDate || '');
 
             const exportIncludedIds = getIncludedSchoolIds(
                 accessibleSchools,
                 filters.schoolStatus,
-                options.filterSchool || undefined
+                reportSchools.length > 0 ? reportSchools : undefined
             );
 
+            let exportEntries: any[];
             if (filtersChanged) {
-                // Fetch specific data for report (paginated past 1000-row limit) to avoid affecting main list UI
-                const data = await fetchAllRows((from, to) => {
-                    let query = supabase
-                        .from('financial_entries')
-                        .select('*, schools(name, inep), programs(name), rubrics(name), suppliers(name)')
-                        .order('date', { ascending: true })
-                        .order('id', { ascending: true })
-                        .range(from, to);
+                // Filter directly from allEntries (already role-scoped and paginated past 1000-row limit)
+                const schoolSet = new Set(reportSchools);
+                const programSet = new Set(reportPrograms);
+                const includeNoneRubric = reportRubrics.includes('none');
+                const rubricSet = new Set(reportRubrics.filter((id) => id !== 'none'));
+                const supplierSet = new Set(reportSuppliers);
 
-                    if (options.filterSchool) query = query.eq('school_id', options.filterSchool);
-                    if (options.filterProgram) query = query.eq('program_id', options.filterProgram);
-                    if (options.filterStartDate) query = query.gte('date', options.filterStartDate);
-                    if (options.filterEndDate) query = query.lte('date', options.filterEndDate);
-
-                    return query;
-                });
-
-                // Format for consistency and enforce school status scope
-                exportEntries = data
+                exportEntries = allEntries
+                    .filter((e: any) => !e.is_suspended)
                     .filter((e: any) => accessibleSchools.length === 0 || exportIncludedIds.has(e.school_id))
-                    .map(e => ({
+                    .filter((e: any) => reportSchools.length === 0 || schoolSet.has(e.school_id))
+                    .filter((e: any) => reportPrograms.length === 0 || programSet.has(e.program_id))
+                    .filter((e: any) => {
+                        if (reportRubrics.length === 0) return true;
+                        if (includeNoneRubric && !e.rubric_id) return true;
+                        return Boolean(e.rubric_id && rubricSet.has(e.rubric_id));
+                    })
+                    .filter((e: any) => reportSuppliers.length === 0 || Boolean(e.supplier_id && supplierSet.has(e.supplier_id)))
+                    .filter((e: any) => !options.filterStartDate || String(e.date || '').slice(0, 10) >= options.filterStartDate)
+                    .filter((e: any) => !options.filterEndDate || String(e.date || '').slice(0, 10) <= options.filterEndDate)
+                    .map((e: any) => ({
                         ...e,
-                        school: e.schools?.name,
                         inep: e.schools?.inep || '',
-                        program: e.programs?.name,
-                        rubric: e.rubrics?.name,
-                        supplier: e.suppliers?.name
+                    }));
+            } else {
+                exportEntries = entries
+                    .filter((e: any) => !e.is_suspended)
+                    .map((e: any) => ({
+                        ...e,
+                        inep: (e as any).schools?.inep || '',
                     }));
             }
 
@@ -405,8 +425,10 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                     return;
                 }
 
-                const schoolName = options.filterSchool 
-                    ? (capitalEntries.find(e => e.school_id === options.filterSchool)?.school || 'Unidade Escolar')
+                const schoolName = reportSchools.length === 1
+                    ? (options.filterSchoolNames?.[0] || capitalEntries.find(e => e.school_id === reportSchools[0])?.school || 'Unidade Escolar')
+                    : reportSchools.length > 1
+                    ? (options.filterSchoolNames?.join(' / ') || `${reportSchools.length} Unidades Escolares`)
                     : 'Todas as Unidades';
                     
                 const yearText = options.filterStartDate 
@@ -422,7 +444,7 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                 return;
             }
 
-            // Always filter reprogrammed balances to match report scope (including rubric & nature when exporting current view)
+            // Always filter reprogrammed balances to match report scope (including multiple schools, programs, rubrics & nature)
             let allowedSchoolIds: string[] | undefined;
             if (user.role === UserRole.DIRETOR || user.role === UserRole.CLIENTE) {
                 allowedSchoolIds = user.schoolId ? [user.schoolId] : [];
@@ -437,10 +459,10 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                     : statusAllowed;
             }
 
-            exportReprogrammed = filterReprogrammedBalances(reprogrammedBalances, {
-                school: options.filterSchool,
-                program: options.filterProgram,
-                rubric: filtersChanged ? undefined : filters.rubric,
+            const exportReprogrammed = filterReprogrammedBalances(reprogrammedBalances, {
+                schools: reportSchools,
+                programs: reportPrograms,
+                rubrics: reportRubrics,
                 nature: filtersChanged ? undefined : filters.nature,
                 allowedSchoolIds
             });
@@ -645,6 +667,8 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                 auxData={{
                     schools: filterableSchools,
                     programs: auxData.programs,
+                    rubrics: auxData.rubrics,
+                    suppliers: auxData.suppliers,
                     periods: auxData.periods
                 }}
                 currentFilters={filters}

@@ -34,19 +34,32 @@ export interface ReprogrammedBalanceLike {
 
 export interface ReprogrammedBalanceFilter {
   school?: string;
+  schools?: string[];
   program?: string;
+  programs?: string[];
   rubric?: string;
+  rubrics?: string[];
   nature?: string;
   allowedSchoolIds?: string[];
 }
 
+const normalizeIds = (multi?: string[], single?: string): string[] => {
+  if (Array.isArray(multi) && multi.length > 0) return multi.filter(Boolean);
+  if (single) return [single];
+  return [];
+};
+
 /**
- * Filters reprogrammed balances by school, program, rubric, nature, and role-based school scope.
+ * Filters reprogrammed balances by school(s), program(s), rubric(s), nature, and role-based school scope.
  */
 export const filterReprogrammedBalances = <T extends ReprogrammedBalanceLike>(
   balances: T[],
   filters: ReprogrammedBalanceFilter
 ): T[] => {
+  const schoolIds = normalizeIds(filters.schools, filters.school);
+  const programIds = normalizeIds(filters.programs, filters.program);
+  const rubricIds = normalizeIds(filters.rubrics, filters.rubric);
+
   return balances.filter((r) => {
     if (filters.allowedSchoolIds) {
       if (!r.school_id || !filters.allowedSchoolIds.includes(r.school_id)) {
@@ -54,14 +67,18 @@ export const filterReprogrammedBalances = <T extends ReprogrammedBalanceLike>(
       }
     }
 
-    const matchesSchool = !filters.school || r.school_id === filters.school;
-    const matchesProgram = !filters.program || r.program_id === filters.program;
+    const matchesSchool =
+      schoolIds.length === 0 || (Boolean(r.school_id) && schoolIds.includes(r.school_id!));
+    const matchesProgram =
+      programIds.length === 0 || (Boolean(r.program_id) && programIds.includes(r.program_id!));
 
     let matchesRubric = true;
-    if (filters.rubric === 'none') {
-      matchesRubric = !r.rubric_id;
-    } else if (filters.rubric) {
-      matchesRubric = r.rubric_id === filters.rubric;
+    if (rubricIds.length > 0) {
+      const includeNone = rubricIds.includes('none');
+      const specificIds = rubricIds.filter((id) => id !== 'none');
+      const isNoneMatch = includeNone && !r.rubric_id;
+      const isIdMatch = Boolean(r.rubric_id) && specificIds.includes(r.rubric_id!);
+      matchesRubric = isNoneMatch || isIdMatch;
     }
 
     const matchesNature =
