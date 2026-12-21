@@ -1,4 +1,12 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
+import {
+    filterSchoolsByStatus,
+    getIncludedSchoolIds,
+    getSchoolStatus,
+    isSchoolOperational,
+    SCHOOL_STATUS_FILTER_OPTIONS,
+    SchoolStatusFilter,
+} from '../../lib/schoolStatus';
 
 interface RubricsSectionProps {
     rubrics: any[];
@@ -32,6 +40,55 @@ const RubricsSection: React.FC<RubricsSectionProps> = ({
     search, setSearch, filterProgram, setFilterProgram, filterSchool, setFilterSchool,
     loading
 }) => {
+    const [schoolStatusFilter, setSchoolStatusFilter] = useState<SchoolStatusFilter>('ativa');
+
+    const schoolById = useMemo(() => {
+        const map = new Map<string, any>();
+        schools.forEach((s) => map.set(s.id, s));
+        return map;
+    }, [schools]);
+
+    const filteredSchools = useMemo(
+        () => filterSchoolsByStatus(schools, schoolStatusFilter),
+        [schools, schoolStatusFilter]
+    );
+
+    const formSelectableSchools = useMemo(() => {
+        const base = filteredSchools.filter((s) => isSchoolOperational(s));
+        if (newRubric.school_id && !base.some((s) => s.id === newRubric.school_id)) {
+            const current = schoolById.get(newRubric.school_id);
+            if (current) return [...base, current];
+        }
+        return base;
+    }, [filteredSchools, newRubric.school_id, schoolById]);
+
+    const includedSchoolIds = useMemo(
+        () => getIncludedSchoolIds(schools, schoolStatusFilter, filterSchool && filterSchool !== 'Global' ? filterSchool : undefined),
+        [schools, schoolStatusFilter, filterSchool]
+    );
+
+    const handleSchoolStatusChange = (nextStatus: SchoolStatusFilter) => {
+        setSchoolStatusFilter(nextStatus);
+        if (filterSchool && filterSchool !== 'Global') {
+            const nextList = filterSchoolsByStatus(schools, nextStatus);
+            if (!nextList.some((s) => s.id === filterSchool)) {
+                setFilterSchool('');
+            }
+        }
+    };
+
+    const visibleRubrics = useMemo(() => {
+        const term = search.trim().toLowerCase();
+        return rubrics.filter((r) => {
+            if (term && !String(r.name || '').toLowerCase().includes(term)) return false;
+            if (filterProgram && r.program_id !== filterProgram) return false;
+            if (filterSchool === 'Global') return !r.school_id;
+            if (filterSchool) return r.school_id === filterSchool;
+            if (r.school_id && !includedSchoolIds.has(r.school_id)) return false;
+            return true;
+        });
+    }, [rubrics, search, filterProgram, filterSchool, includedSchoolIds]);
+
     return (
         <div className="flex flex-col gap-10 animate-in fade-in">
             <div className="flex flex-col gap-6">
@@ -75,7 +132,7 @@ const RubricsSection: React.FC<RubricsSectionProps> = ({
                                 className="bg-surface-dark border border-surface-border rounded-lg px-3 py-2 text-sm text-white focus:border-primary outline-none"
                             >
                                 <option value="">Global (Todas as Escolas)</option>
-                                {schools.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                                {formSelectableSchools.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                             </select>
                         </div>
                         <div className="flex flex-col gap-1">
@@ -108,8 +165,8 @@ const RubricsSection: React.FC<RubricsSectionProps> = ({
                 </div>
 
                 {/* Filters */}
-                <div className="flex flex-col md:flex-row gap-4 mt-6">
-                    <div className="flex-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 mt-6">
+                    <div className="lg:col-span-4">
                         <input
                             aria-label="Buscar rubrica"
                             type="text"
@@ -119,7 +176,20 @@ const RubricsSection: React.FC<RubricsSectionProps> = ({
                             className="w-full bg-[#111a22] border border-surface-border rounded px-3 py-2 text-sm text-white focus:border-primary outline-none"
                         />
                     </div>
-                    <div className="w-full md:w-56">
+                    <div className="lg:col-span-3">
+                        <select
+                            title="Status das Escolas"
+                            aria-label="Status das Escolas"
+                            value={schoolStatusFilter}
+                            onChange={e => handleSchoolStatusChange(e.target.value as SchoolStatusFilter)}
+                            className="w-full bg-[#111a22] border border-surface-border rounded px-3 py-2 text-sm text-white focus:border-primary outline-none"
+                        >
+                            {SCHOOL_STATUS_FILTER_OPTIONS.map(opt => (
+                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                            ))}
+                        </select>
+                    </div>
+                    <div className="lg:col-span-2">
                         <select
                             title="Filtrar por Programa"
                             aria-label="Filtrar por Programa"
@@ -131,7 +201,7 @@ const RubricsSection: React.FC<RubricsSectionProps> = ({
                             {programs.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                         </select>
                     </div>
-                    <div className="w-full md:w-56">
+                    <div className="lg:col-span-3">
                         <select
                             title="Filtrar por Escola"
                             aria-label="Filtrar por Escola"
@@ -139,9 +209,9 @@ const RubricsSection: React.FC<RubricsSectionProps> = ({
                             onChange={e => setFilterSchool(e.target.value)}
                             className="w-full bg-[#111a22] border border-surface-border rounded px-3 py-2 text-sm text-white focus:border-primary outline-none"
                         >
-                            <option value="">Todas as Escolas</option>
+                            <option value="">Todas as Escolas ({filteredSchools.length})</option>
                             <option value="Global">Global (Sem Escola)</option>
-                            {schools.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                            {filteredSchools.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
                         </select>
                     </div>
                 </div>
@@ -153,24 +223,27 @@ const RubricsSection: React.FC<RubricsSectionProps> = ({
                             Carregando...
                         </div>
                     ) : (
-                        rubrics
-                            .filter(r =>
-                                (!search || r.name.toLowerCase().includes(search.toLowerCase())) &&
-                                (!filterProgram || r.program_id === filterProgram) &&
-                                (!filterSchool || (filterSchool === 'Global' ? (!r.school_id) : r.school_id === filterSchool))
-                            )
-                            .map((r) => (
+                        visibleRubrics.map((r) => {
+                            const schoolObj = r.school_id ? schoolById.get(r.school_id) : null;
+                            const schoolStatus = schoolObj ? getSchoolStatus(schoolObj) : 'ativa';
+                            return (
                                 <div key={r.id} className="flex items-center p-4 bg-surface-dark border border-surface-border rounded-xl hover:border-slate-500 transition-colors group">
                                     <div className="flex-1 flex flex-col">
                                         <span className="font-bold text-white text-sm">{r.name}</span>
                                         <span className="text-[10px] text-primary font-bold uppercase tracking-tighter">{r.programs?.name || 'Sem Conta'}</span>
                                     </div>
 
-                                    <div className="w-48 hidden md:block">
+                                    <div className="w-56 hidden md:block">
                                         {r.schools ? (
-                                            <div className="flex items-center gap-1.5 text-xs text-emerald-400 font-semibold bg-emerald-400/5 px-2 py-1 rounded w-fit border border-emerald-400/20">
+                                            <div className="flex items-center gap-1.5 flex-wrap text-xs text-emerald-400 font-semibold bg-emerald-400/5 px-2 py-1 rounded w-fit border border-emerald-400/20">
                                                 <span className="material-symbols-outlined text-[14px]">school</span>
-                                                {r.schools.name}
+                                                <span>{r.schools.name}</span>
+                                                {schoolStatus === 'isolada' && (
+                                                    <span className="text-[9px] bg-amber-500/15 text-amber-300 border border-amber-500/30 px-1 rounded font-black uppercase">Isolada</span>
+                                                )}
+                                                {schoolStatus === 'inativa' && (
+                                                    <span className="text-[9px] bg-slate-500/20 text-slate-400 border border-slate-500/30 px-1 rounded font-black uppercase">Inativa</span>
+                                                )}
                                             </div>
                                         ) : (
                                             <div className="flex items-center gap-1.5 text-xs text-slate-500 font-semibold px-2 py-1 italic">
@@ -195,7 +268,8 @@ const RubricsSection: React.FC<RubricsSectionProps> = ({
                                         </button>
                                     </div>
                                 </div>
-                            ))
+                            );
+                        })
                     )}
                 </div>
             </div>
