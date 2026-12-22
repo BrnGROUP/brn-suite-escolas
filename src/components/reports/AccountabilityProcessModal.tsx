@@ -3,6 +3,7 @@ import { User, Supplier } from '../../types';
 import { formatCurrency, printDocument, getContractPrintTitle, roundCurrency, sumItemTotals } from '../../lib/printUtils';
 import { generateContratoServicoHTML, generateAditivoHTML } from '../../lib/documentTemplates';
 import { getBatchItemRubricLabel, isReversedEntryStatus } from '../../lib/batchRateioUtils';
+import { hasFullAccountabilityPacketAttachment } from '../../lib/entryValidation';
 import { useAccountabilityProcess } from '../../hooks/useAccountabilityProcess';
 import { ProcessChecklist } from './ProcessChecklist';
 import { ImportModal } from './ImportModal';
@@ -59,6 +60,7 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
     setSelectedEntry,
     processStatus,
     setProcessStatus,
+    isAutoConcluded,
     isContractBased,
     setIsContractBased,
     isChamadaPublica,
@@ -216,10 +218,16 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                   </div>
                   <div className="sm:col-span-4 min-w-0">
                     <label htmlFor="process_status" className="text-[9px] sm:text-[10px] font-black uppercase text-slate-500 tracking-widest sm:tracking-[0.2em] mb-2 block opacity-70">Status</label>
-                    <select title="Selecionar Status do Processo" aria-label="Selecionar Status do Processo" id="process_status" value={processStatus} onChange={e => setProcessStatus(e.target.value as any)} className="w-full bg-black/40 border border-white/10 rounded-xl h-12 px-3 text-white text-[11px] font-black focus:border-primary outline-none transition-all">
+                    <select title="Selecionar Status do Processo" aria-label="Selecionar Status do Processo" id="process_status" value={processStatus} onChange={e => setProcessStatus(e.target.value as any)} className={`w-full bg-black/40 border rounded-xl h-12 px-3 text-[11px] font-black focus:border-primary outline-none transition-all ${processStatus === 'Concluído' ? 'border-emerald-500/40 text-emerald-300' : 'border-white/10 text-white'}`}>
                       <option value="Em Andamento">Em Andamento</option>
                       <option value="Concluído">Concluído</option>
                     </select>
+                    {isAutoConcluded && processStatus === 'Concluído' && (
+                      <p className="mt-1.5 text-[9px] font-bold text-emerald-400 flex items-center gap-1 leading-tight">
+                        <span className="material-symbols-outlined text-[13px] shrink-0">verified</span>
+                        <span>Automático (Pago + Prestação Completa)</span>
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -585,14 +593,38 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                 })}
               </div>
               <div className="space-y-3">
-                {processAttachments.map(att => (
-                  <div key={att.id} className="flex flex-col gap-3 p-4 bg-primary/5 rounded-2xl border border-primary/10 group/itematt">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-4 truncate">
-                        <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center text-primary transition-transform shrink-0"><span className="material-symbols-outlined">attachment</span></div>
-                        <div className="truncate">
-                          <span className="text-[11px] text-white font-black block truncate">{att.name}</span>
-                          <span className="text-[8px] text-primary font-black uppercase opacity-60">{att.category}</span>
+                {[...processAttachments]
+                  .sort((a, b) => (hasFullAccountabilityPacketAttachment([a]) ? 0 : 1) - (hasFullAccountabilityPacketAttachment([b]) ? 0 : 1))
+                  .map(att => {
+                  const isFullPacket = hasFullAccountabilityPacketAttachment([att]);
+                  return (
+                  <div
+                    key={att.id}
+                    className={`flex flex-col gap-3 p-4 rounded-2xl border group/itematt transition-all ${
+                      isFullPacket
+                        ? 'bg-emerald-500/10 border-emerald-500/40 shadow-[0_0_20px_rgba(16,185,129,0.12)]'
+                        : 'bg-primary/5 border-primary/10'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-4 min-w-0">
+                        <div className={`w-10 h-10 rounded-xl flex items-center justify-center transition-transform shrink-0 ${
+                          isFullPacket ? 'bg-emerald-500/20 text-emerald-400' : 'bg-primary/10 text-primary'
+                        }`}>
+                          <span className="material-symbols-outlined">{isFullPacket ? 'folder_zip' : 'attachment'}</span>
+                        </div>
+                        <div className="min-w-0">
+                          <span className={`text-[11px] font-black block truncate ${isFullPacket ? 'text-emerald-50' : 'text-white'}`}>{att.name}</span>
+                          <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                            <span className={`text-[8px] font-black uppercase ${
+                              isFullPacket
+                                ? 'px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                : 'text-primary opacity-60'
+                            }`}>{att.category}</span>
+                            {isFullPacket && (
+                              <span className="text-[8px] font-black bg-emerald-400/15 text-emerald-200 px-1.5 py-0.5 rounded uppercase tracking-wider">Dossiê Final</span>
+                            )}
+                          </div>
                         </div>
                       </div>
                       <div className="flex gap-2">
@@ -714,25 +746,66 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                       </div>
                     )}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
 
-            <section className="bg-white/[0.02] p-4 sm:p-6 rounded-2xl md:rounded-3xl border border-white/5 border-dashed shadow-2xl space-y-5 opacity-60 min-w-0">
+            <section className="bg-white/[0.02] p-4 sm:p-6 rounded-2xl md:rounded-3xl border border-white/5 border-dashed shadow-2xl space-y-5 min-w-0">
               <h4 className="text-[11px] sm:text-xs font-black uppercase text-slate-400 tracking-widest sm:tracking-[0.2em] flex items-center gap-3"><span className="material-symbols-outlined">history_edu</span> Anexos Financeiros</h4>
               <div className="space-y-3">
-                {selectedEntry?.attachments?.map((att: any) => (
-                  <div key={att.id} className="flex items-center justify-between p-4 bg-black/40 rounded-2xl border border-white/5">
-                    <div className="flex items-center gap-4 truncate">
-                      <div className="w-10 h-10 rounded-xl bg-white/5 flex items-center justify-center text-slate-600 shrink-0"><span className="material-symbols-outlined">receipt_long</span></div>
-                      <div className="truncate">
-                        <span className="text-[11px] text-white font-black block truncate">{att.name}</span>
-                        <span className="text-[8px] text-slate-600 font-black uppercase">{att.category || 'FINANCEIRO'}</span>
+                {selectedEntry?.attachments && selectedEntry.attachments.length > 0 ? (
+                  [...selectedEntry.attachments]
+                    .sort((a: any, b: any) => (hasFullAccountabilityPacketAttachment([a]) ? 0 : 1) - (hasFullAccountabilityPacketAttachment([b]) ? 0 : 1))
+                    .map((att: any) => {
+                    const isFullPacket = hasFullAccountabilityPacketAttachment([att]);
+                    return (
+                      <div
+                        key={att.id}
+                        className={`flex items-center justify-between p-4 rounded-2xl border transition-all ${
+                          isFullPacket
+                            ? 'bg-emerald-500/10 border-emerald-500/40 shadow-[0_0_20px_rgba(16,185,129,0.12)]'
+                            : 'bg-black/40 border-white/5 opacity-70'
+                        }`}
+                      >
+                        <div className="flex items-center gap-4 min-w-0">
+                          <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                            isFullPacket ? 'bg-emerald-500/20 text-emerald-400' : 'bg-white/5 text-slate-600'
+                          }`}>
+                            <span className="material-symbols-outlined">{isFullPacket ? 'folder_zip' : 'receipt_long'}</span>
+                          </div>
+                          <div className="min-w-0">
+                            <span className={`text-[11px] font-black block truncate ${isFullPacket ? 'text-emerald-50' : 'text-white'}`}>{att.name}</span>
+                            <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                              <span className={`text-[8px] font-black uppercase ${
+                                isFullPacket
+                                  ? 'px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                  : 'text-slate-500'
+                              }`}>{att.category || 'FINANCEIRO'}</span>
+                              {isFullPacket && (
+                                <span className="text-[8px] font-black bg-emerald-400/15 text-emerald-200 px-1.5 py-0.5 rounded uppercase tracking-wider">Dossiê Final</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                        <a
+                          href={att.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`w-9 h-9 flex items-center justify-center rounded-xl transition-all shrink-0 ${
+                            isFullPacket
+                              ? 'bg-emerald-500/20 hover:bg-emerald-500 text-emerald-300 hover:text-slate-950'
+                              : 'bg-white/5 hover:bg-white/20 text-slate-500 hover:text-white'
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[18px]">visibility</span>
+                        </a>
                       </div>
-                    </div>
-                    <a href={att.url} target="_blank" rel="noopener noreferrer" className="w-9 h-9 flex items-center justify-center bg-white/5 hover:bg-white/20 rounded-xl text-slate-500 hover:text-white transition-all"><span className="material-symbols-outlined text-[18px]">visibility</span></a>
-                  </div>
-                )) || <div className="text-center py-10 text-slate-700 text-[10px] font-black uppercase tracking-widest">Nenhum anexo.</div>}
+                    );
+                  })
+                ) : (
+                  <div className="text-center py-10 text-slate-700 text-[10px] font-black uppercase tracking-widest">Nenhum anexo.</div>
+                )}
               </div>
             </section>
           </div>

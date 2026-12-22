@@ -27,6 +27,12 @@ import { useConfirm } from '../context/ConfirmContext';
 import { updateContractStatusFromEntries } from '../lib/contractStatusHelper';
 import { calcItemTotal } from '../lib/printUtils';
 import { logAuditEvent } from '../lib/auditLogger';
+import {
+    getMissingPaidRequirements,
+    isSimplifiedEntryCategory,
+    shouldAutoConcludeAccountability,
+} from '../lib/entryValidation';
+import { stripPaymentLabelPrefix } from '../lib/entryDuplicateCheck';
 import SuspendRecordModal from '../components/common/SuspendRecordModal';
 
 const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
@@ -505,6 +511,50 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
             addToast('Você não tem permissão para conciliar lançamentos.', 'warning');
             return;
         }
+
+        const targetEntries = allEntries.filter(e => ids.includes(e.id));
+        const incompleteEntries: Array<{ description: string; missing: string[] }> = [];
+
+        for (const entry of targetEntries) {
+            const isSimplifiedCat = isSimplifiedEntryCategory(entry.category);
+            const isPnae = (entry.program || '').toUpperCase().includes('PNAE');
+            const availAccounts = (auxData.bankAccounts || []).filter(
+                (b: any) => b.school_id === entry.school_id && b.program_id === entry.program_id
+            ).length;
+
+            const missing = getMissingPaidRequirements({
+                type: entry.type === 'Entrada' ? 'Entrada' : 'Saída',
+                isSimplified: isSimplifiedCat,
+                isPnae,
+                availableBankAccountsCount: availAccounts,
+                selectedBankAccountId: entry.bank_account_id || '',
+                selectedPaymentMethodId: entry.payment_method_id || '',
+                authNumber: stripPaymentLabelPrefix(entry.auth_number) || '',
+                paymentDate: entry.payment_date || '',
+                attachments: entry.attachments || [],
+            });
+
+            if (missing.length > 0) {
+                incompleteEntries.push({ description: entry.description, missing });
+            }
+        }
+
+        if (incompleteEntries.length > 0) {
+            const firstIncomplete = incompleteEntries[0];
+            if (incompleteEntries.length === 1 && firstIncomplete) {
+                addToast(
+                    `Não é possível conciliar "${firstIncomplete.description}": faltam ${firstIncomplete.missing.join(', ')}. Edite o lançamento para completar.`,
+                    'warning'
+                );
+            } else {
+                addToast(
+                    `${incompleteEntries.length} lançamento(s) não podem ser conciliados sem dados de pagamento completos e comprovante anexado.`,
+                    'warning'
+                );
+            }
+            return;
+        }
+
         if (!await confirm({
             title: 'Conciliar Lançamentos',
             message: `Deseja realmente conciliar os ${ids.length} lançamentos selecionados? Isso consolidará os registros no sistema.`
@@ -520,6 +570,33 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
                 entryId: ids.length === 1 ? ids[0] : null,
                 summary: `${ids.length} lançamento(s) marcado(s) como Conciliado`,
             });
+
+            // Auto-conclude linked accountability processes that already have Prestação Completa attached
+            const { data: linkedProcs } = await supabase
+                .from('accountability_processes')
+                .select('id, financial_entry_id, status, attachments')
+                .in('financial_entry_id', ids)
+                .neq('status', 'Concluído');
+
+            if (Array.isArray(linkedProcs) && linkedProcs.length > 0) {
+                const toConcludeIds = linkedProcs
+                    .filter((proc: any) => {
+                        const entry = targetEntries.find(e => e.id === proc.financial_entry_id);
+                        return shouldAutoConcludeAccountability(TransactionStatus.CONCILIADO, [
+                            ...(proc.attachments || []),
+                            ...(entry?.attachments || []),
+                        ]);
+                    })
+                    .map((proc: any) => proc.id);
+
+                if (toConcludeIds.length > 0) {
+                    await supabase
+                        .from('accountability_processes')
+                        .update({ status: 'Concluído', updated_at: new Date().toISOString() })
+                        .in('id', toConcludeIds);
+                }
+            }
+
             addToast(`${ids.length} lançamentos conciliados`, 'success');
         }
         setSelectedIds([]);

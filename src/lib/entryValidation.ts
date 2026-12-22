@@ -21,13 +21,32 @@ export type EntryValidationField =
     | 'selectedBankAccountId'
     | 'selectedPaymentMethodId'
     | 'documentNumber'
+    | 'authNumber'
     | 'invoiceDate'
     | 'paymentDate'
+    | 'paymentVoucher'
     | 'singleRubricId'
     | 'singleNature'
     | 'splitItems';
 
 export type EntryFieldErrors = Partial<Record<EntryValidationField, string>>;
+
+export interface EntryAttachmentLike {
+    category?: string | null;
+    name?: string | null;
+}
+
+export interface PaidRequirementsInput {
+    type: 'Entrada' | 'Saída';
+    isSimplified: boolean;
+    isPnae: boolean;
+    availableBankAccountsCount: number;
+    selectedBankAccountId: string;
+    selectedPaymentMethodId: string;
+    authNumber: string;
+    paymentDate: string;
+    attachments: EntryAttachmentLike[];
+}
 
 export interface EntryValidationInput {
     type: 'Entrada' | 'Saída';
@@ -47,8 +66,10 @@ export interface EntryValidationInput {
     selectedPaymentMethodId: string;
     status: TransactionStatus;
     documentNumber: string;
+    authNumber: string;
     invoiceDate: string;
     paymentDate: string;
+    attachments: EntryAttachmentLike[];
     isSplitMode: boolean;
     singleRubricId: string;
     singleNature: TransactionNature | string;
@@ -72,8 +93,10 @@ export const ENTRY_FIELD_LABELS: Record<EntryValidationField, string> = {
     selectedBankAccountId: 'Conta Bancária',
     selectedPaymentMethodId: 'Forma de Pagamento',
     documentNumber: 'Nº do Documento',
+    authNumber: 'Nº Pagamento',
     invoiceDate: 'Data da Nota',
     paymentDate: 'Data do Pagamento',
+    paymentVoucher: 'Comprovante de Pagamento',
     singleRubricId: 'Rubrica',
     singleNature: 'Natureza',
     splitItems: 'Rateio / Classificação',
@@ -89,11 +112,80 @@ export const ENTRY_FIELD_DOM_IDS: Record<EntryValidationField, string> = {
     selectedBankAccountId: 'entry_bank_account_id',
     selectedPaymentMethodId: 'entry_payment_method_id',
     documentNumber: 'document_number',
+    authNumber: 'auth_number',
     invoiceDate: 'invoice_date',
     paymentDate: 'payment_date',
+    paymentVoucher: 'entry_payment_voucher_section',
     singleRubricId: 'entry_single_rubric',
     singleNature: 'entry_single_nature',
     splitItems: 'entry_split_section',
+};
+
+export const hasPaymentVoucherAttachment = (
+    attachments?: EntryAttachmentLike[] | null
+): boolean => {
+    if (!Array.isArray(attachments) || attachments.length === 0) return false;
+    return attachments.some((a) => {
+        const cat = (a?.category || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .trim()
+            .toLowerCase();
+        const name = (a?.name || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .trim()
+            .toLowerCase();
+        return (
+            cat === 'comprovante' ||
+            cat === 'comprovante de pagamento' ||
+            cat === 'prestacao completa' ||
+            name.includes('comprovante')
+        );
+    });
+};
+
+export const hasFullAccountabilityPacketAttachment = (
+    attachments?: EntryAttachmentLike[] | null
+): boolean => {
+    if (!Array.isArray(attachments) || attachments.length === 0) return false;
+    return attachments.some((a) => {
+        const cat = (a?.category || '')
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .trim()
+            .toLowerCase();
+        return cat === 'prestacao completa';
+    });
+};
+
+export const shouldAutoConcludeAccountability = (
+    entryStatus?: TransactionStatus | string | null,
+    attachments?: EntryAttachmentLike[] | null
+): boolean => {
+    if (!entryStatus || !isEntryStatusPaidLike(entryStatus)) return false;
+    return hasFullAccountabilityPacketAttachment(attachments);
+};
+
+export const getMissingPaidRequirements = (input: PaidRequirementsInput): string[] => {
+    if (input.isSimplified || input.type !== 'Saída') return [];
+    const missing: string[] = [];
+    if (!input.isPnae && input.availableBankAccountsCount > 0 && !input.selectedBankAccountId) {
+        missing.push('Conta Bancária');
+    }
+    if (!input.selectedPaymentMethodId) {
+        missing.push('Forma de Pagamento');
+    }
+    if (!input.authNumber || !input.authNumber.trim()) {
+        missing.push('Nº Pagamento');
+    }
+    if (!input.paymentDate) {
+        missing.push('Data do Pagamento');
+    }
+    if (!hasPaymentVoucherAttachment(input.attachments)) {
+        missing.push('Comprovante');
+    }
+    return missing;
 };
 
 export const isEntryStatusPaidLike = (status: TransactionStatus | string): boolean => {
@@ -103,6 +195,23 @@ export const isEntryStatusPaidLike = (status: TransactionStatus | string): boole
         status === TransactionStatus.CONCILIADO ||
         status === TransactionStatus.CONSOLIDADO
     );
+};
+
+const SIMPLIFIED_ENTRY_CATEGORIES = [
+    'TARIFA BANCÁRIA',
+    'RENDIMENTO DE APLICAÇÃO',
+    'APLICAÇÃO FINANCEIRA',
+    'RESGATE DE APLICAÇÃO',
+    'DEVOLUÇÃO DE RECURSO (FNDE/ESTADO)',
+    'REPASSE / CRÉDITO',
+    'DOAÇÃO/RECURSOS PRÓPRIOS',
+    'IMPOSTOS / TRIBUTOS',
+    'REEMBOLSO / ESTORNO',
+];
+
+export const isSimplifiedEntryCategory = (category?: string | null): boolean => {
+    const norm = (category || '').trim().toUpperCase();
+    return SIMPLIFIED_ENTRY_CATEGORIES.includes(norm);
 };
 
 export const validateEntryForm = (input: EntryValidationInput): EntryValidationResult => {
@@ -148,7 +257,7 @@ export const validateEntryForm = (input: EntryValidationInput): EntryValidationR
         addError('mainDescription', 'Informe a descrição do lançamento.');
     }
 
-    // 6. Paid/Reconciled expense requirements (Bank Account, Payment Method, Payment Date)
+    // 6. Paid/Reconciled expense requirements (Bank Account, Payment Method, Auth Number, Payment Date, Voucher)
     const requirePaymentDetails =
         !input.isSimplified &&
         input.type === 'Saída' &&
@@ -163,10 +272,13 @@ export const validateEntryForm = (input: EntryValidationInput): EntryValidationR
         }
     }
 
-    // 7. Invoice Document Number & Invoice Date (required for non-simplified entries)
+    // 7. Invoice Document Number, Auth Number & Invoice Date
     if (!input.isSimplified) {
         if (!input.documentNumber || !input.documentNumber.trim()) {
             addError('documentNumber', 'Informe o número da nota / documento.');
+        }
+        if (requirePaymentDetails && (!input.authNumber || !input.authNumber.trim())) {
+            addError('authNumber', 'Informe o número do pagamento.');
         }
         if (!input.invoiceDate) {
             addError('invoiceDate', 'Informe a data da nota fiscal.');
@@ -183,6 +295,14 @@ export const validateEntryForm = (input: EntryValidationInput): EntryValidationR
         input.paymentDate < input.invoiceDate
     ) {
         addError('paymentDate', 'A Data do Pagamento não pode ser anterior à Data da Nota.');
+    }
+
+    // 8b. Payment Voucher attachment required when Paid/Reconciled
+    if (requirePaymentDetails && !hasPaymentVoucherAttachment(input.attachments)) {
+        addError(
+            'paymentVoucher',
+            'Anexe o Comprovante de Pagamento (ou a Prestação Completa) para marcar o lançamento como Pago/Conciliado.'
+        );
     }
 
     // 9. Financial Classification (Rubric & Nature / Split)

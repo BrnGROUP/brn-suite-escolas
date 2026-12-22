@@ -70,6 +70,8 @@ interface EntryFormFieldsProps {
     onDocumentNumberBlur?: () => void;
     onAuthNumberBlur?: () => void;
     fieldErrors?: EntryFieldErrors;
+    missingPaidRequirements?: string[];
+    canMarkAsPaid?: boolean;
     auxData: {
         bankAccounts: any[];
         paymentMethods: any[];
@@ -130,6 +132,8 @@ export const EntryFormFields: React.FC<EntryFormFieldsProps> = ({
     onDocumentNumberBlur,
     onAuthNumberBlur,
     fieldErrors = {},
+    missingPaidRequirements = [],
+    canMarkAsPaid = true,
     auxData
 }) => {
     const { bankAccounts, paymentMethods } = auxData;
@@ -418,14 +422,65 @@ export const EntryFormFields: React.FC<EntryFormFieldsProps> = ({
                     aria-label="Selecione o Status"
                     id="entry_status"
                     value={status}
-                    onChange={e => setStatus(e.target.value as TransactionStatus)}
-                    className="bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border border-white/5 focus:border-cyan-500"
+                    onChange={e => {
+                        const nextStatus = e.target.value as TransactionStatus;
+                        if (!canMarkAsPaid && isEntryStatusPaidLike(nextStatus)) return;
+                        setStatus(nextStatus);
+                    }}
+                    className={`bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border transition-colors ${!canMarkAsPaid && isEntryStatusPaidLike(status) ? 'border-rose-500/80 ring-1 ring-rose-500/30 focus:border-rose-400' : 'border-white/5 focus:border-cyan-500'}`}
                 >
                     <option value={TransactionStatus.PENDENTE}>Pendente</option>
-                    <option value={TransactionStatus.PAGO}>Pago / Recebido</option>
-                    <option value={TransactionStatus.CONCILIADO}>Conciliado</option>
+                    <option value={TransactionStatus.PAGO} disabled={!canMarkAsPaid}>
+                        {canMarkAsPaid ? 'Pago / Recebido' : 'Pago / Recebido (preencha dados de pgto e anexe comprovante)'}
+                    </option>
+                    <option value={TransactionStatus.CONCILIADO} disabled={!canMarkAsPaid}>
+                        {canMarkAsPaid ? 'Conciliado' : 'Conciliado (preencha dados de pgto e anexe comprovante)'}
+                    </option>
                     <option value={TransactionStatus.ESTORNADO}>Estornado / Cancelado</option>
                 </select>
+
+                {type === 'Saída' && !isSimplified && !canMarkAsPaid && (
+                    <div
+                        role={isEntryStatusPaidLike(status) ? 'alert' : 'status'}
+                        className={`flex items-start gap-2 rounded-xl px-3 py-2.5 border text-[11px] leading-snug ${
+                            isEntryStatusPaidLike(status)
+                                ? 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+                                : 'bg-amber-500/10 border-amber-500/25 text-amber-200'
+                        }`}
+                    >
+                        <span className={`material-symbols-outlined text-[16px] shrink-0 mt-0.5 ${isEntryStatusPaidLike(status) ? 'text-rose-400' : 'text-amber-400'}`}>
+                            {isEntryStatusPaidLike(status) ? 'error' : 'lock'}
+                        </span>
+                        <div className="flex flex-col gap-1 min-w-0">
+                            <span className="font-bold">
+                                {isEntryStatusPaidLike(status)
+                                    ? 'Para salvar como Pago / Conciliado, complete os itens pendentes:'
+                                    : 'Para liberar Pago / Conciliado, preencha e anexe:'}
+                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                                {missingPaidRequirements.map((item) => (
+                                    <span
+                                        key={item}
+                                        className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wide ${
+                                            isEntryStatusPaidLike(status)
+                                                ? 'bg-rose-500/20 text-rose-200 border border-rose-500/30'
+                                                : 'bg-amber-500/15 text-amber-200 border border-amber-500/30'
+                                        }`}
+                                    >
+                                        {item}
+                                    </span>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {type === 'Saída' && !isSimplified && canMarkAsPaid && status === TransactionStatus.PENDENTE && (
+                    <div className="flex items-center gap-1.5 rounded-xl px-3 py-2 bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-300 font-semibold">
+                        <span className="material-symbols-outlined text-[15px] text-emerald-400 shrink-0">lock_open</span>
+                        <span>Dados de pagamento e comprovante prontos — você já pode alterar o status para Pago / Recebido.</span>
+                    </div>
+                )}
 
                 {type === 'Saída' && status === TransactionStatus.ESTORNADO && (
                     <label
@@ -493,15 +548,18 @@ export const EntryFormFields: React.FC<EntryFormFieldsProps> = ({
                             />
                         </div>
                         <div className="flex flex-col gap-2">
-                            <label htmlFor="auth_number" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Nº Pagamento</label>
+                            <label htmlFor="auth_number" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">
+                                Nº Pagamento{requirePaymentDetails && <RequiredStar />}
+                            </label>
                             <input 
                                 id="auth_number" 
                                 type="text" 
                                 value={authNumber} 
                                 onChange={e => setAuthNumber(e.target.value)}
                                 onBlur={onAuthNumberBlur}
-                                className={`bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border transition-colors ${inlineAuthWarning ? 'border-amber-500/70 focus:border-amber-400' : 'border-white/5 focus:border-cyan-500'}`} 
+                                className={`bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border transition-colors ${fieldErrors.authNumber ? fieldBorder(fieldErrors.authNumber) : inlineAuthWarning ? 'border-amber-500/70 focus:border-amber-400' : 'border-white/5 focus:border-cyan-500'}`} 
                             />
+                            <FieldError message={fieldErrors.authNumber} />
                             {inlineAuthWarning && (
                                 <div role="status" className="flex items-start gap-1.5 text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5 leading-snug">
                                     <span className="material-symbols-outlined text-[15px] text-amber-400 shrink-0 mt-0.5">warning</span>

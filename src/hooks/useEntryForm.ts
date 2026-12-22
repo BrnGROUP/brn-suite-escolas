@@ -20,7 +20,11 @@ import {
     EntryFieldErrors,
     EntryValidationField,
     GENERAL_RUBRIC_SENTINEL,
+    getMissingPaidRequirements,
+    hasPaymentVoucherAttachment,
+    isEntryStatusPaidLike,
     normalizeRubricIdForDb,
+    shouldAutoConcludeAccountability,
     validateEntryForm,
 } from '../lib/entryValidation';
 
@@ -197,6 +201,33 @@ export const useEntryForm = ({
         ).length;
     }, [bankAccounts, selectedSchoolId, selectedProgramId]);
 
+    const missingPaidRequirements = React.useMemo(
+        () =>
+            getMissingPaidRequirements({
+                type,
+                isSimplified,
+                isPnae: isPnaeProgram,
+                availableBankAccountsCount,
+                selectedBankAccountId,
+                selectedPaymentMethodId,
+                authNumber,
+                paymentDate,
+                attachments,
+            }),
+        [
+            type,
+            isSimplified,
+            isPnaeProgram,
+            availableBankAccountsCount,
+            selectedBankAccountId,
+            selectedPaymentMethodId,
+            authNumber,
+            paymentDate,
+            attachments,
+        ]
+    );
+    const canMarkAsPaid = missingPaidRequirements.length === 0;
+
     // Clear individual validation errors automatically as the user updates each field
     React.useEffect(() => { if (totalValue && parseFloat(totalValue) !== 0) clearFieldError('totalValue'); }, [totalValue, clearFieldError]);
     React.useEffect(() => { if (date) clearFieldError('date'); }, [date, clearFieldError]);
@@ -207,8 +238,10 @@ export const useEntryForm = ({
     React.useEffect(() => { if (selectedBankAccountId) clearFieldError('selectedBankAccountId'); }, [selectedBankAccountId, clearFieldError]);
     React.useEffect(() => { if (selectedPaymentMethodId) clearFieldError('selectedPaymentMethodId'); }, [selectedPaymentMethodId, clearFieldError]);
     React.useEffect(() => { if (documentNumber.trim()) clearFieldError('documentNumber'); }, [documentNumber, clearFieldError]);
+    React.useEffect(() => { if (authNumber.trim()) clearFieldError('authNumber'); }, [authNumber, clearFieldError]);
     React.useEffect(() => { if (invoiceDate) clearFieldError('invoiceDate'); }, [invoiceDate, clearFieldError]);
     React.useEffect(() => { if (paymentDate) clearFieldError('paymentDate'); }, [paymentDate, clearFieldError]);
+    React.useEffect(() => { if (hasPaymentVoucherAttachment(attachments)) clearFieldError('paymentVoucher'); }, [attachments, clearFieldError]);
     React.useEffect(() => { if (singleRubricId) clearFieldError('singleRubricId'); }, [singleRubricId, clearFieldError]);
     React.useEffect(() => { if (singleNature) clearFieldError('singleNature'); }, [singleNature, clearFieldError]);
     React.useEffect(() => { clearFieldError('splitItems'); }, [splitItems, isSplitMode, totalValue, clearFieldError]);
@@ -611,8 +644,10 @@ export const useEntryForm = ({
             selectedPaymentMethodId,
             status,
             documentNumber,
+            authNumber,
             invoiceDate,
             paymentDate,
+            attachments,
             isSplitMode,
             singleRubricId,
             singleNature,
@@ -855,6 +890,29 @@ export const useEntryForm = ({
                     .from('accountability_processes')
                     .update({ contract_id: selectedContractId || null })
                     .eq('financial_entry_id', editingId);
+            }
+
+            // Auto-conclude linked accountability process if entry is paid and Prestação Completa is attached
+            if (editingId && isEntryStatusPaidLike(status)) {
+                const { data: linkedProc } = await supabase
+                    .from('accountability_processes')
+                    .select('id, status, attachments')
+                    .eq('financial_entry_id', editingId)
+                    .maybeSingle();
+
+                if (
+                    linkedProc &&
+                    linkedProc.status !== 'Concluído' &&
+                    shouldAutoConcludeAccountability(status, [
+                        ...attachments,
+                        ...(linkedProc.attachments || []),
+                    ])
+                ) {
+                    await supabase
+                        .from('accountability_processes')
+                        .update({ status: 'Concluído', updated_at: new Date().toISOString() })
+                        .eq('id', linkedProc.id);
+                }
             }
 
             // Automatically check and update contract statuses
@@ -1228,6 +1286,8 @@ export const useEntryForm = ({
         filteredSuppliers,
         fieldErrors,
         clearFieldError,
+        missingPaidRequirements,
+        canMarkAsPaid,
 
         // Actions
         handleFileUpload,

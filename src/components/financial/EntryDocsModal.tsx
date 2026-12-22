@@ -16,6 +16,7 @@ import {
 } from '../../lib/documentTemplates';
 import { resolveOrdemAuthorizationText } from '../../lib/orderAuthorizationText';
 import { useOrderAuthorizationRules } from '../../hooks/useOrderAuthorizationRules';
+import { hasFullAccountabilityPacketAttachment } from '../../lib/entryValidation';
 import { UserRole } from '../../types';
 
 interface EntryDocsModalProps {
@@ -258,23 +259,36 @@ const EntryDocsModal: React.FC<EntryDocsModalProps> = ({ isOpen, onClose, entry 
                                         <div className="w-full h-px bg-white/5 my-1"></div>
                                         <p className="text-xs text-slate-400 text-center uppercase tracking-widest font-bold">Anexos para Download</p>
                                         <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1 custom-scrollbar">
-                                            {mergedAttachments.map((att: any, idx: number) => (
-                                                <a
-                                                    key={att.id || idx}
-                                                    href={att.url}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-white/[0.03] hover:bg-white/10 border border-white/5 text-xs text-slate-200 transition-all"
-                                                >
-                                                    <span className="truncate flex items-center gap-2">
-                                                        <span className="material-symbols-outlined text-sm text-primary shrink-0">download</span>
-                                                        <span className="truncate">{att.name || att.category || 'Documento Anexo'}</span>
-                                                    </span>
-                                                    {att.category && (
-                                                        <span className="text-[9px] font-black uppercase text-slate-500 shrink-0">{att.category}</span>
-                                                    )}
-                                                </a>
-                                            ))}
+                                            {[...mergedAttachments]
+                                                .sort((a: any, b: any) => (hasFullAccountabilityPacketAttachment([a]) ? 0 : 1) - (hasFullAccountabilityPacketAttachment([b]) ? 0 : 1))
+                                                .map((att: any, idx: number) => {
+                                                const isFullPacket = hasFullAccountabilityPacketAttachment([att]);
+                                                return (
+                                                    <a
+                                                        key={att.id || idx}
+                                                        href={att.url}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border text-xs transition-all ${
+                                                            isFullPacket
+                                                                ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/40 text-emerald-100 font-bold'
+                                                                : 'bg-white/[0.03] hover:bg-white/10 border-white/5 text-slate-200'
+                                                        }`}
+                                                    >
+                                                        <span className="truncate flex items-center gap-2">
+                                                            <span className={`material-symbols-outlined text-sm shrink-0 ${isFullPacket ? 'text-emerald-400' : 'text-primary'}`}>
+                                                                {isFullPacket ? 'folder_zip' : 'download'}
+                                                            </span>
+                                                            <span className="truncate">{att.name || att.category || 'Documento Anexo'}</span>
+                                                        </span>
+                                                        {att.category && (
+                                                            <span className={`text-[9px] font-black uppercase shrink-0 ${isFullPacket ? 'text-emerald-300' : 'text-slate-500'}`}>
+                                                                {att.category}
+                                                            </span>
+                                                        )}
+                                                    </a>
+                                                );
+                                            })}
                                         </div>
                                     </>
                                 );

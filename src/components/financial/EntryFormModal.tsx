@@ -6,6 +6,7 @@ import { SplitModeSection } from './SplitModeSection';
 import { AttachmentSection } from './AttachmentSection';
 import { AuditLogTab } from './AuditLogTab';
 import { stripPaymentLabelPrefix } from '../../lib/entryDuplicateCheck';
+import { isEntryStatusPaidLike } from '../../lib/entryValidation';
 
 const formatDateBR = (raw?: string | null): string => {
     if (!raw) return '—';
@@ -116,6 +117,8 @@ const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
         filteredPrograms,
         filteredSuppliers,
         fieldErrors,
+        missingPaidRequirements,
+        canMarkAsPaid,
         handleFileUpload,
         removeAttachment,
         checkDocumentNumberBlur,
@@ -259,6 +262,8 @@ const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
                             onDocumentNumberBlur={checkDocumentNumberBlur}
                             onAuthNumberBlur={checkAuthNumberBlur}
                             fieldErrors={fieldErrors}
+                            missingPaidRequirements={missingPaidRequirements}
+                            canMarkAsPaid={canMarkAsPaid}
                             auxData={props.auxData}
                         />
 
@@ -379,6 +384,8 @@ const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
                             entryDate={paymentDate || invoiceDate || date}
                             entryValue={parseFloat(totalValue) || 0}
                             editingId={props.editingId}
+                            paymentVoucherError={fieldErrors.paymentVoucher}
+                            requirePaymentVoucher={!isSimplified && type === 'Saída' && isEntryStatusPaidLike(status)}
                         />
 
                         {/* Audit Info Display */}

@@ -7,6 +7,7 @@ import { formatCurrency, roundCurrency, sumItemTotals } from '../lib/printUtils'
 import { isChamadaPublicaEntry } from '../lib/orderAuthorizationText';
 import { logAuditEvent } from '../lib/auditLogger';
 import { updateContractStatusFromEntries } from '../lib/contractStatusHelper';
+import { isEntryStatusPaidLike, shouldAutoConcludeAccountability } from '../lib/entryValidation';
 import { useFileUpload } from './useFileUpload';
 
 interface UseAccountabilityProcessProps {
@@ -123,7 +124,9 @@ export const useAccountabilityProcess = ({
       if (process) {
         const entry = process.financial_entries;
         setSelectedEntry(entry);
-        setProcessStatus(process.status);
+        const combinedAttachments = [...(process.attachments || []), ...(entry?.attachments || [])];
+        const autoConclude = shouldAutoConcludeAccountability(entry?.status, combinedAttachments);
+        setProcessStatus(autoConclude ? 'Concluído' : process.status);
         setIsContractBased(process.is_contract_based || false);
         setDiscount(process.discount || 0);
         setShowDiscountInDocs(process.show_discount_in_docs ?? true);
@@ -253,6 +256,13 @@ export const useAccountabilityProcess = ({
         .then(({ data }) => setPartialBalanceChildren(data || []));
     } else {
       setPartialBalanceChildren([]);
+    }
+
+    if (selectedEntry) {
+      const combinedAtts = [...processAttachments, ...(selectedEntry.attachments || [])];
+      if (shouldAutoConcludeAccountability(selectedEntry.status, combinedAtts)) {
+        setProcessStatus('Concluído');
+      }
     }
   }, [selectedEntry]);
 
@@ -504,7 +514,7 @@ export const useAccountabilityProcess = ({
         }
       }
 
-      if (processStatus === 'Concluído' && selectedEntry) {
+      if (processStatus === 'Concluído' && selectedEntry && isEntryStatusPaidLike(selectedEntry.status)) {
         const { error: updateFinErr } = await supabase
           .from('financial_entries')
           .update({ status: 'Consolidado' })
@@ -705,17 +715,25 @@ export const useAccountabilityProcess = ({
       const customPath = `accountability/${Date.now()}_${safeName}`;
       
       const { publicUrl } = await uploadFile(file, customPath);
-      
-      setProcessAttachments(prev => [
-        ...prev,
-        {
-          id: Math.random().toString(),
-          name: file.name,
-          url: publicUrl,
-          category
-        }
-      ]);
-      addToast('Documento anexado com sucesso!', 'success');
+      const nextAttachment = {
+        id: Math.random().toString(),
+        name: file.name,
+        url: publicUrl,
+        category
+      };
+      const nextProcessAttachments = [...processAttachments, nextAttachment];
+      setProcessAttachments(nextProcessAttachments);
+
+      const combinedAtts = [...nextProcessAttachments, ...(selectedEntry?.attachments || [])];
+      if (
+        processStatus !== 'Concluído' &&
+        shouldAutoConcludeAccountability(selectedEntry?.status, combinedAtts)
+      ) {
+        setProcessStatus('Concluído');
+        addToast('Prestação Completa anexada em lançamento pago — status alterado automaticamente para Concluído!', 'success');
+      } else {
+        addToast('Documento anexado com sucesso!', 'success');
+      }
     } catch (err: any) {
       addToast('Erro no upload: ' + err.message, 'error');
     } finally {
@@ -744,12 +762,18 @@ export const useAccountabilityProcess = ({
     link.click();
   };
 
+  const isAutoConcluded = shouldAutoConcludeAccountability(selectedEntry?.status, [
+    ...processAttachments,
+    ...(selectedEntry?.attachments || [])
+  ]);
+
   return {
     loading,
     selectedEntry,
     setSelectedEntry,
     processStatus,
     setProcessStatus,
+    isAutoConcluded,
     isContractBased,
     setIsContractBased,
     isChamadaPublica,

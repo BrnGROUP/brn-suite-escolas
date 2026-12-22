@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { formatCurrency } from '../../lib/printUtils';
 import { checkContractLinkWarnings, formatContractOptionLabel } from '../../lib/contractStatusHelper';
+import { hasFullAccountabilityPacketAttachment } from '../../lib/entryValidation';
 
 interface AttachmentSectionProps {
     isSimplified: boolean;
@@ -22,6 +23,8 @@ interface AttachmentSectionProps {
     entryDate?: string;
     entryValue?: number;
     editingId?: string | null;
+    paymentVoucherError?: string;
+    requirePaymentVoucher?: boolean;
 }
 
 export const AttachmentSection: React.FC<AttachmentSectionProps> = ({
@@ -43,10 +46,12 @@ export const AttachmentSection: React.FC<AttachmentSectionProps> = ({
     setMainDescription,
     entryDate,
     entryValue = 0,
-    editingId = null
+    editingId = null,
+    paymentVoucherError,
+    requirePaymentVoucher = false
 }) => {
     return (
-        <div className="border-t border-white/5 pt-8 mt-4 bg-white/[0.01] -mx-4 md:-mx-8 px-4 md:px-8 pb-8">
+        <div id="entry_payment_voucher_section" className="border-t border-white/5 pt-8 mt-4 bg-white/[0.01] -mx-4 md:-mx-8 px-4 md:px-8 pb-8">
             <div className="flex items-center justify-between mb-6">
                 <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-cyan-500/10 flex items-center justify-center text-cyan-400">
@@ -64,6 +69,13 @@ export const AttachmentSection: React.FC<AttachmentSectionProps> = ({
                     </div>
                 )}
             </div>
+
+            {paymentVoucherError && (
+                <div role="alert" className="mb-5 flex items-center gap-2 rounded-xl px-3.5 py-2.5 bg-rose-500/10 border border-rose-500/30 text-xs font-semibold text-rose-300">
+                    <span className="material-symbols-outlined text-[16px] text-rose-400 shrink-0">error</span>
+                    <span>{paymentVoucherError}</span>
+                </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                 <div className="flex flex-col gap-4">
@@ -116,26 +128,38 @@ export const AttachmentSection: React.FC<AttachmentSectionProps> = ({
                                 });
                             }
 
-                            return cats.map((c: any) => (
+                            return cats.map((c: any) => {
+                                const isVoucherSlot = c.label === 'Comprovante';
+                                const isVoucherError = Boolean(paymentVoucherError) && (isVoucherSlot || c.label === 'Prestação Completa');
+                                return (
                                 <label 
                                     key={c.label} 
                                     title={c.title || `Anexar ${c.label}`}
                                     className={`cursor-pointer group flex flex-col items-center justify-center w-[calc(33.33%-8px)] aspect-square rounded-2xl transition-all text-center p-2 border ${
-                                        c.highlight
+                                        isVoucherError
+                                            ? 'bg-rose-500/10 border-rose-500/70 ring-1 ring-rose-500/30 hover:border-rose-400'
+                                            : c.highlight
                                             ? 'bg-emerald-500/10 border-emerald-500/30 hover:border-emerald-400 hover:bg-emerald-500/15'
                                             : 'bg-white/5 border-white/10 hover:border-cyan-500/50 hover:bg-cyan-500/5'
                                     }`}
                                 >
                                     <span className={`material-symbols-outlined transition-colors mb-1 ${
-                                        c.highlight
+                                        isVoucherError
+                                            ? 'text-rose-400 group-hover:text-rose-300'
+                                            : c.highlight
                                             ? 'text-emerald-400 group-hover:text-emerald-300'
                                             : 'text-slate-500 group-hover:text-cyan-400'
                                     }`}>{c.icon}</span>
                                     <span className={`text-[8px] font-black uppercase leading-tight ${
-                                        c.highlight
+                                        isVoucherError
+                                            ? 'text-rose-200 group-hover:text-white'
+                                            : c.highlight
                                             ? 'text-emerald-300 group-hover:text-white'
                                             : 'text-slate-400 group-hover:text-white'
-                                    }`}>{c.label}</span>
+                                    }`}>
+                                        {c.label}
+                                        {isVoucherSlot && requirePaymentVoucher && <span className="text-rose-400 ml-0.5" aria-hidden="true">*</span>}
+                                    </span>
                                     <input 
                                         type="file" 
                                         aria-label={`Anexar ${c.label}`} 
@@ -144,41 +168,79 @@ export const AttachmentSection: React.FC<AttachmentSectionProps> = ({
                                         disabled={isUploading} 
                                     />
                                 </label>
-                            ));
+                                );
+                            });
                         })()}
                     </div>
 
                     <div className="space-y-2 mt-2">
                         <h5 className="text-[9px] font-black text-slate-500 uppercase tracking-[0.2em] mb-3">Arquivos Anexados ({attachments.length})</h5>
-                        {attachments.map(att => (
+                        {[...attachments]
+                            .sort((a, b) => {
+                                const aFull = hasFullAccountabilityPacketAttachment([a]) ? 0 : 1;
+                                const bFull = hasFullAccountabilityPacketAttachment([b]) ? 0 : 1;
+                                return aFull - bFull;
+                            })
+                            .map(att => {
+                            const isFullPacket = hasFullAccountabilityPacketAttachment([att]);
+                            return (
                             <div 
                                 key={att.id} 
-                                className={`flex items-center justify-between p-3 rounded-2xl border group transition-all ${att.source === 'accountability' ? 'bg-cyan-500/5 border-cyan-500/10 hover:border-cyan-500/30' : 'bg-black/40 border-white/5 hover:border-cyan-500/30'}`}
+                                className={`flex items-center justify-between p-3 rounded-2xl border group transition-all ${
+                                    isFullPacket
+                                        ? 'bg-emerald-500/10 border-emerald-500/40 shadow-[0_0_20px_rgba(16,185,129,0.12)] hover:border-emerald-400'
+                                        : att.source === 'accountability'
+                                        ? 'bg-cyan-500/5 border-cyan-500/10 hover:border-cyan-500/30'
+                                        : 'bg-black/40 border-white/5 hover:border-cyan-500/30'
+                                }`}
                             >
-                                <div className="flex items-center gap-3">
-                                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${att.source === 'accountability' ? 'bg-cyan-500/20' : 'bg-white/5'}`}>
-                                        <span className={`material-symbols-outlined text-base ${att.source === 'accountability' ? 'text-cyan-400' : 'text-slate-500'}`}>
-                                            {att.source === 'accountability' ? 'verified' : 'attachment'}
+                                <div className="flex items-center gap-3 min-w-0">
+                                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                                        isFullPacket
+                                            ? 'bg-emerald-500/20 text-emerald-400'
+                                            : att.source === 'accountability'
+                                            ? 'bg-cyan-500/20'
+                                            : 'bg-white/5'
+                                    }`}>
+                                        <span className={`material-symbols-outlined text-base ${
+                                            isFullPacket
+                                                ? 'text-emerald-400'
+                                                : att.source === 'accountability'
+                                                ? 'text-cyan-400'
+                                                : 'text-slate-500'
+                                        }`}>
+                                            {isFullPacket ? 'folder_zip' : att.source === 'accountability' ? 'verified' : 'attachment'}
                                         </span>
                                     </div>
                                     <div className="min-w-0">
-                                        <p className="text-xs text-white font-bold truncate max-w-[150px]">{att.name}</p>
-                                        <div className="flex items-center gap-1.5">
-                                            <span className={`text-[9px] font-black uppercase tracking-tighter ${att.source === 'accountability' ? 'text-cyan-400' : 'text-cyan-400'}`}>
+                                        <p className={`text-xs font-bold truncate max-w-[180px] sm:max-w-[240px] ${isFullPacket ? 'text-emerald-50' : 'text-white'}`}>{att.name}</p>
+                                        <div className="flex items-center gap-1.5 flex-wrap mt-0.5">
+                                            <span className={`text-[9px] font-black uppercase tracking-tighter ${
+                                                isFullPacket
+                                                    ? 'px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                                    : 'text-cyan-400'
+                                            }`}>
                                                 {att.category}
                                             </span>
+                                            {isFullPacket && (
+                                                <span className="text-[8px] font-black bg-emerald-400/15 text-emerald-200 px-1.5 py-0.5 rounded uppercase tracking-wider">Dossiê Final</span>
+                                            )}
                                             {att.source === 'accountability' && (
                                                 <span className="text-[7px] font-black bg-cyan-500/20 text-cyan-400 px-1.5 py-0.5 rounded uppercase">Via Prestação</span>
                                             )}
                                         </div>
                                     </div>
                                 </div>
-                                <div className="flex gap-1">
+                                <div className="flex gap-1 shrink-0">
                                     <a 
                                         href={att.url} 
                                         target="_blank" 
                                         rel="noopener noreferrer"
-                                        className="w-8 h-8 flex items-center justify-center hover:bg-white/10 rounded-xl text-slate-400 hover:text-white transition-all"
+                                        className={`w-8 h-8 flex items-center justify-center rounded-xl transition-all ${
+                                            isFullPacket
+                                                ? 'bg-emerald-500/15 hover:bg-emerald-500 text-emerald-300 hover:text-slate-950'
+                                                : 'hover:bg-white/10 text-slate-400 hover:text-white'
+                                        }`}
                                     >
                                         <span className="material-symbols-outlined text-base">visibility</span>
                                     </a>
@@ -193,7 +255,8 @@ export const AttachmentSection: React.FC<AttachmentSectionProps> = ({
                                     )}
                                 </div>
                             </div>
-                        ))}
+                            );
+                        })}
 
                         {linkedStatements && linkedStatements.length > 0 && (
                             <div className="flex flex-col gap-3 w-full">

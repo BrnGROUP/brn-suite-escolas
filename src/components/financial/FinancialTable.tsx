@@ -2,6 +2,7 @@
 import React from 'react';
 import { TransactionStatus, User } from '../../types';
 import { FinancialEntryExtended } from '../../hooks/useFinancialEntries';
+import { hasPaymentVoucherAttachment } from '../../lib/entryValidation';
 import Skeleton from '../common/Skeleton';
 
 interface FinancialTableProps {
@@ -93,7 +94,7 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
                     entries.map((entry) => {
                         const displayDate = entry.payment_date || entry.invoice_date || entry.date;
                         const hasPaymentData = !!(entry.payment_date && entry.auth_number);
-                        const hasPaymentVoucher = !!(entry.attachments && entry.attachments.some((a: any) => a.category === 'Comprovante' || a.category === 'Comprovante de Pagamento' || a.name?.toLowerCase().includes('comprovante')));
+                        const hasPaymentVoucher = hasPaymentVoucherAttachment(entry.attachments);
 
                         return (
                             <div key={entry.id} className={`p-4 flex flex-col gap-4 transition-colors relative overflow-hidden group ${entry.is_suspended ? 'bg-rose-500/[0.06] border-l-4 border-l-rose-500' : 'hover:bg-white/[0.02]'}`}>
@@ -270,7 +271,7 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
                             entries.map((entry) => {
                                 const displayDate = entry.payment_date || entry.invoice_date || entry.date;
                                 const hasPaymentData = !!(entry.payment_date && entry.auth_number);
-                                const hasPaymentVoucher = !!(entry.attachments && entry.attachments.some((a: any) => a.category === 'Comprovante' || a.category === 'Comprovante de Pagamento' || a.name?.toLowerCase().includes('comprovante')));
+                                const hasPaymentVoucher = hasPaymentVoucherAttachment(entry.attachments);
 
                                 return (
                                     <tr key={entry.id} className={`border-b border-surface-border/50 transition-colors group ${entry.is_suspended ? 'bg-rose-500/[0.06] border-l-4 border-l-rose-500 hover:bg-rose-500/[0.10]' : selectedIds.includes(entry.id) ? 'bg-primary/5 hover:bg-white/5' : 'hover:bg-white/5'}`}>

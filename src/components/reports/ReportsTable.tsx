@@ -4,6 +4,7 @@ import { AccountabilityProcess } from '../../types';
 import { formatCurrency } from '../../lib/printUtils';
 import { isChamadaPublicaEntry } from '../../lib/orderAuthorizationText';
 import { getBatchBaseDescription } from '../../lib/batchRateioUtils';
+import { hasFullAccountabilityPacketAttachment, isEntryStatusPaidLike } from '../../lib/entryValidation';
 
 interface ReportsTableProps {
     processes: AccountabilityProcess[];
@@ -72,9 +73,8 @@ const ReportsTable: React.FC<ReportsTableProps> = ({
                     if (!att?.url) return false;
                     return arr.findIndex((a: any) => a?.url === att.url) === idx;
                 });
-                const hasFullSignedDossier = mergedAttachments.some((att: any) =>
-                    String(att.category || '').toLowerCase().includes('prestação completa')
-                );
+                const hasFullSignedDossier = hasFullAccountabilityPacketAttachment(mergedAttachments);
+                const isEntryPaid = Boolean(entry?.status && isEntryStatusPaidLike(entry.status));
                 const isSuspended = Boolean((process as any).is_suspended);
 
                 return (
@@ -150,7 +150,14 @@ const ReportsTable: React.FC<ReportsTableProps> = ({
                         <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between lg:justify-end gap-5 w-full lg:w-auto pt-5 lg:pt-0 border-t lg:border-t-0 border-white/5 min-w-0">
                              <div className="flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center gap-1.5 px-1 md:px-0 shrink-0">
                                 <span className={`text-xl font-black ${isSuspended ? 'line-through text-slate-500' : 'text-white'}`}>{formatCurrency(value)}</span>
-                                <span className={`text-[9px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg ${isSuspended ? 'bg-rose-500/15 text-rose-300' : process.status === 'Concluído' ? 'bg-green-500/10 text-green-500' : 'bg-primary/10 text-primary'}`}>
+                                <span
+                                    title={
+                                        !isSuspended && process.status !== 'Concluído' && hasFullSignedDossier && !isEntryPaid
+                                            ? 'Prestação Completa anexada — será concluída automaticamente assim que o lançamento for marcado como Pago'
+                                            : undefined
+                                    }
+                                    className={`text-[9px] font-black uppercase tracking-widest px-2.5 py-1 rounded-lg ${isSuspended ? 'bg-rose-500/15 text-rose-300' : process.status === 'Concluído' ? 'bg-green-500/10 text-green-500' : 'bg-primary/10 text-primary'}`}
+                                >
                                     {isSuspended ? 'Suspensa' : process.status}
                                 </span>
                             </div>
@@ -279,19 +286,34 @@ const ReportsTable: React.FC<ReportsTableProps> = ({
 
                         {attachmentsProcessId === process.id && mergedAttachments.length > 0 && (
                             <div className="pt-3 border-t border-white/5 flex flex-wrap gap-2">
-                                {mergedAttachments.map((att: any, idx: number) => (
-                                    <a
-                                        key={att.id || idx}
-                                        href={att.url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-primary/20 border border-white/10 text-xs text-slate-200 transition-all"
-                                    >
-                                        <span className="material-symbols-outlined text-sm text-primary">download</span>
-                                        <span className="max-w-[240px] truncate">{att.name || att.category || 'Documento'}</span>
-                                        {att.category && <span className="text-[9px] font-black uppercase text-slate-500">({att.category})</span>}
-                                    </a>
-                                ))}
+                                {[...mergedAttachments]
+                                    .sort((a: any, b: any) => (hasFullAccountabilityPacketAttachment([a]) ? 0 : 1) - (hasFullAccountabilityPacketAttachment([b]) ? 0 : 1))
+                                    .map((att: any, idx: number) => {
+                                    const isFullPacket = hasFullAccountabilityPacketAttachment([att]);
+                                    return (
+                                        <a
+                                            key={att.id || idx}
+                                            href={att.url}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs transition-all ${
+                                                isFullPacket
+                                                    ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/40 text-emerald-100 font-bold'
+                                                    : 'bg-white/[0.04] hover:bg-primary/20 border-white/10 text-slate-200'
+                                            }`}
+                                        >
+                                            <span className={`material-symbols-outlined text-sm ${isFullPacket ? 'text-emerald-400' : 'text-primary'}`}>
+                                                {isFullPacket ? 'folder_zip' : 'download'}
+                                            </span>
+                                            <span className="max-w-[240px] truncate">{att.name || att.category || 'Documento'}</span>
+                                            {att.category && (
+                                                <span className={`text-[9px] font-black uppercase ${isFullPacket ? 'text-emerald-300' : 'text-slate-500'}`}>
+                                                    ({att.category})
+                                                </span>
+                                            )}
+                                        </a>
+                                    );
+                                })}
                             </div>
                         )}
                     </div>
