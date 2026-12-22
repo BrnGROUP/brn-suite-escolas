@@ -2,6 +2,7 @@ import * as React from 'react';
 import { TransactionNature } from '../../types';
 import { SplitItem } from '../../hooks/useEntryForm';
 import CurrencyInput from '../common/CurrencyInput';
+import { EntryFieldErrors, GENERAL_RUBRIC_SENTINEL } from '../../lib/entryValidation';
 
 interface SplitModeSectionProps {
     isSplitMode: boolean;
@@ -18,6 +19,8 @@ interface SplitModeSectionProps {
     programs?: any[];
     type?: 'Entrada' | 'Saída';
     selectedSchoolId?: string;
+    isSimplified?: boolean;
+    fieldErrors?: EntryFieldErrors;
 }
 
 export const SplitModeSection: React.FC<SplitModeSectionProps> = ({
@@ -34,7 +37,9 @@ export const SplitModeSection: React.FC<SplitModeSectionProps> = ({
     selectedProgramId,
     programs,
     type,
-    selectedSchoolId
+    selectedSchoolId,
+    isSimplified = false,
+    fieldErrors = {}
 }) => {
     const isClassificationHidden = React.useMemo(() => {
         if (!selectedProgramId || !programs) return false;
@@ -64,8 +69,13 @@ export const SplitModeSection: React.FC<SplitModeSectionProps> = ({
     }, [selectedProgramId, programs]);
 
     if (isClassificationHidden) return null;
+    const isRubricRequired = !isSimplified && filteredRubrics.length > 0;
+    const effectiveSingleRubricValue = isRubricRequired
+        ? singleRubricId
+        : (singleRubricId === GENERAL_RUBRIC_SENTINEL ? '' : singleRubricId);
+
     return (
-        <div className="flex flex-col gap-4 border-t border-white/5 pt-6">
+        <div id="entry_split_section" className="flex flex-col gap-4 border-t border-white/5 pt-6">
             <div className="flex justify-between items-center">
                 <h4 className="text-white font-bold">Classificação Financeira</h4>
                 <label className="flex items-center gap-2 text-slate-400 text-xs cursor-pointer select-none">
@@ -85,12 +95,14 @@ export const SplitModeSection: React.FC<SplitModeSectionProps> = ({
                         <div key={item.id || idx} className="flex flex-col gap-2 bg-white/[0.02] p-4 rounded-xl border border-white/5 relative group">
                             <div className="flex flex-col md:flex-row gap-2">
                                 <div className="flex-1">
-                                    <label htmlFor={`entry_rubric_${idx}`} className="text-[9px] text-slate-500 font-bold uppercase mb-1 block">Rubrica</label>
+                                    <label htmlFor={`entry_rubric_${idx}`} className="text-[9px] text-slate-500 font-bold uppercase mb-1 block">
+                                        Rubrica{isRubricRequired && <span className="text-rose-400 ml-0.5" aria-hidden="true">*</span>}
+                                    </label>
                                     <select
                                         title="Selecione a Rubrica"
                                         aria-label="Selecione a Rubrica"
                                         id={`entry_rubric_${idx}`}
-                                        value={item.rubricId}
+                                        value={isRubricRequired ? item.rubricId : (item.rubricId === GENERAL_RUBRIC_SENTINEL ? '' : item.rubricId)}
                                         onChange={e => {
                                             const ns = [...splitItems];
                                             if (ns[idx]) {
@@ -102,9 +114,16 @@ export const SplitModeSection: React.FC<SplitModeSectionProps> = ({
                                                 setSplitItems(ns);
                                             }
                                         }}
-                                        className="bg-[#1e293b] text-white text-xs h-10 rounded-lg px-3 w-full border border-white/5 outline-none focus:border-cyan-500"
+                                        className={`bg-[#1e293b] text-white text-xs h-10 rounded-lg px-3 w-full border outline-none transition-colors ${fieldErrors.splitItems && isRubricRequired && !item.rubricId ? 'border-rose-500/80 ring-1 ring-rose-500/30 focus:border-rose-400' : 'border-white/5 focus:border-cyan-500'}`}
                                     >
-                                        <option value="">Nenhuma / Natureza Direta</option>
+                                        {isRubricRequired ? (
+                                            <>
+                                                <option value="">Selecione a rubrica ou Geral...</option>
+                                                <option value={GENERAL_RUBRIC_SENTINEL}>Geral (Somente Natureza — Custeio/Capital)</option>
+                                            </>
+                                        ) : (
+                                            <option value="">Geral (Somente Natureza — Custeio/Capital)</option>
+                                        )}
                                         {filteredRubrics.map(r => (
                                             <option key={r.id} value={r.id}>{r.name}</option>
                                         ))}
@@ -180,16 +199,24 @@ export const SplitModeSection: React.FC<SplitModeSectionProps> = ({
                     >
                         <span className="material-symbols-outlined text-[18px]">add_circle</span> Adicionar Nova Classificação
                     </button>
+                    {fieldErrors.splitItems && (
+                        <p role="alert" className="text-[11px] font-semibold text-rose-400 flex items-center gap-1.5 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2">
+                            <span className="material-symbols-outlined text-[15px] shrink-0">error</span>
+                            <span>{fieldErrors.splitItems}</span>
+                        </p>
+                    )}
                 </div>
             ) : (
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="md:col-span-2">
-                        <label htmlFor="entry_single_rubric" className="sr-only">Rubrica</label>
+                    <div className="md:col-span-2 flex flex-col gap-1.5">
+                        <label htmlFor="entry_single_rubric" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">
+                            Rubrica{isRubricRequired && <span className="text-rose-400 ml-0.5" aria-hidden="true">*</span>}
+                        </label>
                         <select
                             title="Selecione a Rubrica"
                             aria-label="Selecione a Rubrica"
                             id="entry_single_rubric"
-                            value={singleRubricId}
+                            value={effectiveSingleRubricValue}
                             onChange={e => {
                                 setSingleRubricId(e.target.value);
                                 const rub = allRubrics.find((r: any) => r.id === e.target.value);
@@ -197,27 +224,48 @@ export const SplitModeSection: React.FC<SplitModeSectionProps> = ({
                                     setSingleNature(rub.default_nature as TransactionNature);
                                 }
                             }}
-                            className="bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none w-full border border-white/5 focus:border-cyan-500"
+                            className={`bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none w-full border transition-colors ${fieldErrors.singleRubricId ? 'border-rose-500/80 ring-1 ring-rose-500/30 focus:border-rose-400' : 'border-white/5 focus:border-cyan-500'}`}
                         >
-                            <option value="">Nenhuma / Natureza Direta</option>
+                            {isRubricRequired ? (
+                                <>
+                                    <option value="">Selecione a rubrica ou Geral...</option>
+                                    <option value={GENERAL_RUBRIC_SENTINEL}>Geral (Somente Natureza — Custeio/Capital)</option>
+                                </>
+                            ) : (
+                                <option value="">Geral (Somente Natureza — Custeio/Capital)</option>
+                            )}
                             {filteredRubrics.map(r => (
                                 <option key={r.id} value={r.id}>{r.name}</option>
                             ))}
                         </select>
+                        {fieldErrors.singleRubricId && (
+                            <p role="alert" className="text-[11px] font-semibold text-rose-400 flex items-center gap-1 pl-1">
+                                <span className="material-symbols-outlined text-[14px] shrink-0">error</span>
+                                <span>{fieldErrors.singleRubricId}</span>
+                            </p>
+                        )}
                     </div>
-                    <div>
-                        <label htmlFor="entry_single_nature" className="sr-only">Natureza</label>
+                    <div className="flex flex-col gap-1.5">
+                        <label htmlFor="entry_single_nature" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">
+                            Natureza<span className="text-rose-400 ml-0.5" aria-hidden="true">*</span>
+                        </label>
                         <select
                             title="Selecione a Natureza"
                             aria-label="Selecione a Natureza"
                             id="entry_single_nature"
                             value={singleNature}
                             onChange={e => setSingleNature(e.target.value as TransactionNature)}
-                            className="bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none w-full border border-white/5 focus:border-cyan-500"
+                            className={`bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none w-full border transition-colors ${fieldErrors.singleNature ? 'border-rose-500/80 ring-1 ring-rose-500/30 focus:border-rose-400' : 'border-white/5 focus:border-cyan-500'}`}
                         >
                             <option value={TransactionNature.CUSTEIO}>Custeio</option>
                             {!isCusteioOnly && <option value={TransactionNature.CAPITAL}>Capital</option>}
                         </select>
+                        {fieldErrors.singleNature && (
+                            <p role="alert" className="text-[11px] font-semibold text-rose-400 flex items-center gap-1 pl-1">
+                                <span className="material-symbols-outlined text-[14px] shrink-0">error</span>
+                                <span>{fieldErrors.singleNature}</span>
+                            </p>
+                        )}
                     </div>
                 </div>
             )}

@@ -15,6 +15,14 @@ import {
     normalizeAuthNumber,
     normalizeDocumentNumber,
 } from '../lib/entryDuplicateCheck';
+import {
+    ENTRY_FIELD_DOM_IDS,
+    EntryFieldErrors,
+    EntryValidationField,
+    GENERAL_RUBRIC_SENTINEL,
+    normalizeRubricIdForDb,
+    validateEntryForm,
+} from '../lib/entryValidation';
 
 export interface SplitItem {
     id: string;
@@ -67,6 +75,7 @@ export const useEntryForm = ({
     const [inlineDocWarning, setInlineDocWarning] = React.useState<ExistingEntrySnapshot | null>(null);
     const [inlineAuthWarning, setInlineAuthWarning] = React.useState<ExistingEntrySnapshot | null>(null);
     const [duplicateAlert, setDuplicateAlert] = React.useState<DuplicateCheckResult | null>(null);
+    const [fieldErrors, setFieldErrors] = React.useState<EntryFieldErrors>({});
     const schoolEntriesCacheRef = React.useRef<{ schoolId: string; rows: ExistingEntrySnapshot[]; fetchedAt: number } | null>(null);
     const { addToast } = useToast();
     const { uploadFile, isUploading } = useFileUpload({ bucket: 'documents', compress: true });
@@ -109,7 +118,16 @@ export const useEntryForm = ({
     const [singleRubricId, setSingleRubricId] = React.useState('');
     const [singleNature, setSingleNature] = React.useState<TransactionNature>(TransactionNature.CUSTEIO);
 
-    const { programs, rubrics: allRubrics, suppliers, paymentMethods } = auxData;
+    const { programs, rubrics: allRubrics, suppliers, paymentMethods, bankAccounts } = auxData;
+
+    const clearFieldError = React.useCallback((field: EntryValidationField) => {
+        setFieldErrors((prev) => {
+            if (!prev[field]) return prev;
+            const next = { ...prev };
+            delete next[field];
+            return next;
+        });
+    }, []);
 
     // Memoized filters and properties
     const filteredRubrics = React.useMemo(() => {
@@ -149,9 +167,57 @@ export const useEntryForm = ({
         return bankCats.some(cat => category?.trim().toUpperCase() === cat.trim().toUpperCase());
     }, [category]);
 
+    const isPnaeProgram = React.useMemo(() => {
+        if (!selectedProgramId || !programs) return false;
+        const prog = programs.find((p: any) => p.id === selectedProgramId);
+        return Boolean(prog && (prog.name || '').toUpperCase().includes('PNAE'));
+    }, [selectedProgramId, programs]);
+
+    const isClassificationHidden = React.useMemo(() => {
+        if (!selectedProgramId || !programs) return false;
+        const prog = programs.find((p: any) => p.id === selectedProgramId);
+        if (!prog) return false;
+        const nameUpper = (prog.name || '').toUpperCase().trim();
+        const isPnae = nameUpper.includes('PNAE');
+        const isMaisMerenda = nameUpper.includes('MAIS MERENDA');
+        const isSpecialProgram = isMaisMerenda || (isPnae && type === 'Entrada');
+        if (isSpecialProgram) {
+            const hasSchoolSpecificRubrics = allRubrics?.some(
+                (r: any) => r.program_id === selectedProgramId && r.school_id === selectedSchoolId
+            );
+            return !hasSchoolSpecificRubrics;
+        }
+        return false;
+    }, [type, selectedProgramId, programs, allRubrics, selectedSchoolId]);
+
+    const availableBankAccountsCount = React.useMemo(() => {
+        if (!Array.isArray(bankAccounts) || !selectedSchoolId || !selectedProgramId) return 0;
+        return bankAccounts.filter(
+            (b: any) => b.school_id === selectedSchoolId && b.program_id === selectedProgramId
+        ).length;
+    }, [bankAccounts, selectedSchoolId, selectedProgramId]);
+
+    // Clear individual validation errors automatically as the user updates each field
+    React.useEffect(() => { if (totalValue && parseFloat(totalValue) !== 0) clearFieldError('totalValue'); }, [totalValue, clearFieldError]);
+    React.useEffect(() => { if (date) clearFieldError('date'); }, [date, clearFieldError]);
+    React.useEffect(() => { if (selectedSchoolId) clearFieldError('selectedSchoolId'); }, [selectedSchoolId, clearFieldError]);
+    React.useEffect(() => { if (selectedProgramId) clearFieldError('selectedProgramId'); }, [selectedProgramId, clearFieldError]);
+    React.useEffect(() => { if (selectedSupplierId) clearFieldError('selectedSupplierId'); }, [selectedSupplierId, clearFieldError]);
+    React.useEffect(() => { if (mainDescription.trim()) clearFieldError('mainDescription'); }, [mainDescription, clearFieldError]);
+    React.useEffect(() => { if (selectedBankAccountId) clearFieldError('selectedBankAccountId'); }, [selectedBankAccountId, clearFieldError]);
+    React.useEffect(() => { if (selectedPaymentMethodId) clearFieldError('selectedPaymentMethodId'); }, [selectedPaymentMethodId, clearFieldError]);
+    React.useEffect(() => { if (documentNumber.trim()) clearFieldError('documentNumber'); }, [documentNumber, clearFieldError]);
+    React.useEffect(() => { if (invoiceDate) clearFieldError('invoiceDate'); }, [invoiceDate, clearFieldError]);
+    React.useEffect(() => { if (paymentDate) clearFieldError('paymentDate'); }, [paymentDate, clearFieldError]);
+    React.useEffect(() => { if (singleRubricId) clearFieldError('singleRubricId'); }, [singleRubricId, clearFieldError]);
+    React.useEffect(() => { if (singleNature) clearFieldError('singleNature'); }, [singleNature, clearFieldError]);
+    React.useEffect(() => { clearFieldError('splitItems'); }, [splitItems, isSplitMode, totalValue, clearFieldError]);
+    React.useEffect(() => { setFieldErrors({}); }, [type, category, isOpen]);
+
     const attachLabel = type === 'Entrada' ? 'Anexar Comprovante de Crédito' : 'Anexar Documentos de Despesa';
 
     const resetForm = React.useCallback(() => {
+        setFieldErrors({});
         setType('Saída');
         setCategory('Compra de Produtos');
         setDate(new Date().toISOString().split('T')[0] || '');
@@ -393,7 +459,7 @@ export const useEntryForm = ({
                     setNotes(first.notes || '');
                     setSplitItems(entries.map((e: any) => ({
                         id: e.id,
-                        rubricId: e.rubric_id || '',
+                        rubricId: e.rubric_id || GENERAL_RUBRIC_SENTINEL,
                         rubricName: e.rubrics?.name || '',
                         nature: e.nature,
                         value: Math.abs(e.value),
@@ -460,7 +526,7 @@ export const useEntryForm = ({
 
                     setPaymentDate(data.payment_date || '');
                     setAttachments(data.attachments || []);
-                    setSingleRubricId(data.rubric_id || '');
+                    setSingleRubricId(data.rubric_id || GENERAL_RUBRIC_SENTINEL);
                     setSelectedContractId(data.contract_id || '');
                     setSelectedPlanItemId(data.plan_item_id || '');
                     setSingleNature(data.nature);
@@ -527,36 +593,62 @@ export const useEntryForm = ({
     const executeSave = async (bypassWarnings = false) => {
         if (isSavingRef.current) return;
 
+        const validation = validateEntryForm({
+            type,
+            category,
+            isSimplified,
+            isPnae: isPnaeProgram,
+            isClassificationHidden,
+            availableBankAccountsCount,
+            filteredRubricsCount: filteredRubrics.length,
+            totalValue,
+            date,
+            selectedSchoolId,
+            selectedProgramId,
+            selectedSupplierId,
+            mainDescription,
+            selectedBankAccountId,
+            selectedPaymentMethodId,
+            status,
+            documentNumber,
+            invoiceDate,
+            paymentDate,
+            isSplitMode,
+            singleRubricId,
+            singleNature,
+            splitItems,
+        });
+
+        if (!validation.isValid) {
+            setFieldErrors(validation.errors);
+            if (activeTab !== 'dados') setActiveTab('dados');
+
+            const firstKey = validation.firstErrorField;
+            const toastMessage =
+                validation.summaryLabels.length === 1 && firstKey && validation.errors[firstKey]
+                    ? validation.errors[firstKey]!
+                    : `Preencha/corrija os campos obrigatórios: ${validation.summaryLabels.join(', ')}.`;
+            addToast(toastMessage, 'warning');
+
+            if (firstKey && typeof document !== 'undefined') {
+                const domId = ENTRY_FIELD_DOM_IDS[firstKey];
+                window.setTimeout(() => {
+                    const el = document.getElementById(domId);
+                    if (el) {
+                        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        const focusable = el.matches('input, select, textarea')
+                            ? el
+                            : el.querySelector<HTMLElement>('input, select, textarea');
+                        focusable?.focus();
+                    }
+                }, 40);
+            }
+            return;
+        }
+
+        setFieldErrors({});
         const finalDate = isSimplified ? date : (paymentDate || invoiceDate);
-        if (!finalDate) {
-            addToast(isSimplified ? 'Preencha a Data do lançamento.' : 'Preencha a Data da Nota ou a Data do Pagamento.', 'warning');
-            return;
-        }
-        if (!selectedSchoolId || !selectedProgramId || !totalValue || !mainDescription) {
-            addToast('Preencha todos os campos obrigatórios.', 'warning');
-            return;
-        }
         const valNum = parseFloat(totalValue);
-        if (isNaN(valNum)) {
-            addToast('Valor inválido.', 'warning');
-            return;
-        }
-        if (isSplitMode) {
-            const splitTotal = splitItems.reduce((acc, item) => acc + item.value, 0);
-            if (Math.abs(splitTotal - valNum) > 0.01) {
-                addToast(`A soma dos itens (R$ ${splitTotal.toFixed(2)}) deve ser igual ao valor total (R$ ${valNum.toFixed(2)}).`, 'warning');
-                return;
-            }
-            if (splitItems.some(item => !item.nature || item.value <= 0)) {
-                addToast('Todos os itens do rateio devem ter natureza e valor positivo.', 'warning');
-                return;
-            }
-        } else {
-            if (!singleNature) {
-                addToast('A natureza é obrigatória.', 'warning');
-                return;
-            }
-        }
 
         isSavingRef.current = true;
         setIsSaving(true);
@@ -641,7 +733,7 @@ export const useEntryForm = ({
                         skip_accountability: effectiveSkipAccountability,
                         category,
                         nature: item.nature,
-                        rubric_id: item.rubricId || null,
+                        rubric_id: normalizeRubricIdForDb(item.rubricId),
                         supplier_id: selectedSupplierId || null,
                         bank_account_id: selectedBankAccountId || null,
                         payment_method_id: selectedPaymentMethodId || null,
@@ -703,7 +795,7 @@ export const useEntryForm = ({
                     skip_accountability: effectiveSkipAccountability,
                     category,
                     nature: singleNature,
-                    rubric_id: singleRubricId || null,
+                    rubric_id: normalizeRubricIdForDb(singleRubricId),
                     supplier_id: selectedSupplierId || null,
                     bank_account_id: selectedBankAccountId || null,
                     payment_method_id: selectedPaymentMethodId || null,
@@ -800,7 +892,7 @@ export const useEntryForm = ({
                     setType('Saída');
                     setSelectedSchoolId(prefillFromPlanItem.schoolId || user.schoolId || '');
                     setSelectedProgramId(prefillFromPlanItem.programId || '');
-                    setSingleRubricId(prefillFromPlanItem.rubricId || '');
+                    setSingleRubricId(prefillFromPlanItem.rubricId || GENERAL_RUBRIC_SENTINEL);
                     setSingleNature(
                         prefillFromPlanItem.nature === 'Capital' ? TransactionNature.CAPITAL : TransactionNature.CUSTEIO
                     );
@@ -1127,10 +1219,15 @@ export const useEntryForm = ({
         filteredRubrics,
         isSimplified,
         isBankOp,
+        isPnaeProgram,
+        isClassificationHidden,
+        availableBankAccountsCount,
         attachLabel,
         filteredSchools,
         filteredPrograms,
         filteredSuppliers,
+        fieldErrors,
+        clearFieldError,
 
         // Actions
         handleFileUpload,

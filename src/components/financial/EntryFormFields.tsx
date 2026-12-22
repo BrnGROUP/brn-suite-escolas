@@ -4,6 +4,7 @@ import { ENTRY_CATEGORIES, EXIT_CATEGORIES } from '../../lib/constants';
 import { getSchoolStatus } from '../../lib/schoolStatus';
 import CurrencyInput from '../common/CurrencyInput';
 import { ExistingEntrySnapshot } from '../../lib/entryDuplicateCheck';
+import { EntryFieldErrors, isEntryStatusPaidLike } from '../../lib/entryValidation';
 
 const formatShortDate = (raw?: string | null): string => {
     if (!raw) return '—';
@@ -68,6 +69,7 @@ interface EntryFormFieldsProps {
     inlineAuthWarning?: ExistingEntrySnapshot | null;
     onDocumentNumberBlur?: () => void;
     onAuthNumberBlur?: () => void;
+    fieldErrors?: EntryFieldErrors;
     auxData: {
         bankAccounts: any[];
         paymentMethods: any[];
@@ -127,9 +129,28 @@ export const EntryFormFields: React.FC<EntryFormFieldsProps> = ({
     inlineAuthWarning,
     onDocumentNumberBlur,
     onAuthNumberBlur,
+    fieldErrors = {},
     auxData
 }) => {
     const { bankAccounts, paymentMethods } = auxData;
+    const requirePaymentDetails = !isSimplified && type === 'Saída' && isEntryStatusPaidLike(status);
+
+    const fieldBorder = (hasError?: string) =>
+        hasError
+            ? 'border-rose-500/80 ring-1 ring-rose-500/30 focus:border-rose-400'
+            : 'border-white/5 focus:border-cyan-500';
+
+    const RequiredStar = () => (
+        <span className="text-rose-400 ml-0.5" aria-hidden="true">*</span>
+    );
+
+    const FieldError = ({ message }: { message?: string }) =>
+        message ? (
+            <p role="alert" className="text-[11px] font-semibold text-rose-400 flex items-center gap-1 pl-1">
+                <span className="material-symbols-outlined text-[14px] shrink-0">error</span>
+                <span>{message}</span>
+            </p>
+        ) : null;
 
     const isPnae = React.useMemo(() => {
         if (!selectedProgramId || !filteredPrograms) return false;
@@ -197,24 +218,30 @@ export const EntryFormFields: React.FC<EntryFormFieldsProps> = ({
             </div>
             
             <div className={`grid ${isSimplified ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'} gap-4`}>
-                <div className="flex flex-col gap-2">
-                    <label htmlFor="totalValue" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Valor R$</label>
+                <div id="entry_total_value_wrapper" className="flex flex-col gap-2">
+                    <label htmlFor="totalValue" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">
+                        Valor R$<RequiredStar />
+                    </label>
                     <CurrencyInput 
                         value={parseFloat(totalValue) || 0} 
                         onChange={v => setTotalValue(v.toString())} 
-                        className="bg-[#1e293b] rounded-xl h-12 px-4 text-white text-lg font-mono outline-none border border-white/5 focus:border-cyan-500 w-full" 
+                        className={`bg-[#1e293b] rounded-xl h-12 px-4 text-white text-lg font-mono outline-none border w-full transition-colors ${fieldBorder(fieldErrors.totalValue)}`} 
                     />
+                    <FieldError message={fieldErrors.totalValue} />
                 </div>
                 {isSimplified && (
                     <div className="flex flex-col gap-2">
-                        <label htmlFor="entry_date" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Data</label>
+                        <label htmlFor="entry_date" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">
+                            Data<RequiredStar />
+                        </label>
                         <input 
                             id="entry_date" 
                             type="date" 
                             value={date} 
                             onChange={e => setDate(e.target.value)} 
-                            className="bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border border-white/5 focus:border-cyan-500" 
+                            className={`bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border transition-colors ${fieldBorder(fieldErrors.date)}`} 
                         />
+                        <FieldError message={fieldErrors.date} />
                     </div>
                 )}
             </div>
@@ -222,7 +249,9 @@ export const EntryFormFields: React.FC<EntryFormFieldsProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="flex flex-col gap-2">
                     <div className="flex justify-between items-end px-1">
-                        <label htmlFor="entry_school_id" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Escola</label>
+                        <label htmlFor="entry_school_id" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">
+                            Escola<RequiredStar />
+                        </label>
                         <div className="relative w-40">
                             <input 
                                 type="text" 
@@ -240,12 +269,13 @@ export const EntryFormFields: React.FC<EntryFormFieldsProps> = ({
                         aria-label="Selecione a Escola"
                         value={selectedSchoolId}
                         onChange={e => setSelectedSchoolId(e.target.value)}
-                        className="bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border border-white/5 focus:border-cyan-500"
+                        className={`bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border transition-colors ${fieldBorder(fieldErrors.selectedSchoolId)}`}
                         disabled={user.role === UserRole.DIRETOR}
                     >
                         <option value="">Selecione...</option>
                         {schoolOptions}
                     </select>
+                    <FieldError message={fieldErrors.selectedSchoolId} />
                 </div>
                 <div className="flex flex-col gap-2">
                     <label htmlFor="entry_category" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Categoria</label>
@@ -267,7 +297,9 @@ export const EntryFormFields: React.FC<EntryFormFieldsProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="flex flex-col gap-2">
                     <div className="flex justify-between items-end px-1">
-                        <label htmlFor="entry_program_id" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Programa</label>
+                        <label htmlFor="entry_program_id" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">
+                            Programa<RequiredStar />
+                        </label>
                         <div className="relative w-40">
                             <input 
                                 type="text" 
@@ -285,16 +317,19 @@ export const EntryFormFields: React.FC<EntryFormFieldsProps> = ({
                         id="entry_program_id"
                         value={selectedProgramId}
                         onChange={e => setSelectedProgramId(e.target.value)}
-                        className="bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border border-white/5 focus:border-cyan-500"
+                        className={`bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border transition-colors ${fieldBorder(fieldErrors.selectedProgramId)}`}
                     >
                         <option value="">Selecione...</option>
                         {programOptions}
                     </select>
+                    <FieldError message={fieldErrors.selectedProgramId} />
                 </div>
                 {!isSimplified && (
                     <div className="flex flex-col gap-2">
                         <div className="flex justify-between items-end px-1">
-                            <label htmlFor="entry_supplier_id" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Fornecedor</label>
+                            <label htmlFor="entry_supplier_id" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">
+                                Fornecedor<RequiredStar />
+                            </label>
                             <div className="relative w-40">
                                 <input 
                                     type="text" 
@@ -312,57 +347,67 @@ export const EntryFormFields: React.FC<EntryFormFieldsProps> = ({
                             id="entry_supplier_id"
                             value={selectedSupplierId}
                             onChange={e => setSelectedSupplierId(e.target.value)}
-                            className="bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border border-white/5 focus:border-cyan-500"
+                            className={`bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border transition-colors ${fieldBorder(fieldErrors.selectedSupplierId)}`}
                         >
                             <option value="">Selecione...</option>
                             {supplierOptions}
                         </select>
+                        <FieldError message={fieldErrors.selectedSupplierId} />
                     </div>
                 )}
             </div>
 
             <div className="flex flex-col gap-2">
-                <label htmlFor="main_description" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Descrição</label>
+                <label htmlFor="main_description" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">
+                    Descrição<RequiredStar />
+                </label>
                 <input
                     id="main_description"
                     type="text"
                     value={mainDescription}
                     onChange={e => setMainDescription(e.target.value.toUpperCase())}
-                    className="bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border border-white/5 focus:border-cyan-500"
+                    className={`bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border transition-colors ${fieldBorder(fieldErrors.mainDescription)}`}
                     placeholder={isBankOp ? "EX: TARIFA BANCÁRIA MENSAL" : "EX: COMPRA DE MATERIAIS"}
                 />
+                <FieldError message={fieldErrors.mainDescription} />
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {!isPnae && (
                     <div className="flex flex-col gap-2">
-                        <label htmlFor="entry_bank_account_id" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Conta Bancária</label>
+                        <label htmlFor="entry_bank_account_id" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">
+                            Conta Bancária{requirePaymentDetails && bankAccountOptions.length > 0 && <RequiredStar />}
+                        </label>
                         <select
                             title="Selecione a Conta Bancária"
                             aria-label="Selecione a Conta Bancária"
                             id="entry_bank_account_id"
                             value={selectedBankAccountId}
                             onChange={e => setSelectedBankAccountId(e.target.value)}
-                            className="bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border border-white/5 focus:border-cyan-500"
+                            className={`bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border transition-colors ${fieldBorder(fieldErrors.selectedBankAccountId)}`}
                         >
                             <option value="">Selecione...</option>
                             {bankAccountOptions}
                         </select>
+                        <FieldError message={fieldErrors.selectedBankAccountId} />
                     </div>
                 )}
                 <div className={`flex flex-col gap-2 ${isPnae ? 'md:col-span-2' : ''}`}>
-                    <label htmlFor="entry_payment_method_id" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Forma de Pagamento</label>
+                    <label htmlFor="entry_payment_method_id" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">
+                        Forma de Pagamento{requirePaymentDetails && <RequiredStar />}
+                    </label>
                     <select
                         title="Selecione a Forma de Pagamento"
                         aria-label="Selecione a Forma de Pagamento"
                         id="entry_payment_method_id"
                         value={selectedPaymentMethodId}
                         onChange={e => setSelectedPaymentMethodId(e.target.value)}
-                        className="bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border border-white/5 focus:border-cyan-500"
+                        className={`bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border transition-colors ${fieldBorder(fieldErrors.selectedPaymentMethodId)}`}
                     >
                         <option value="">Selecione...</option>
                         {paymentMethodOptions}
                     </select>
+                    <FieldError message={fieldErrors.selectedPaymentMethodId} />
                 </div>
             </div>
 
@@ -415,15 +460,18 @@ export const EntryFormFields: React.FC<EntryFormFieldsProps> = ({
                 <>
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                         <div className="flex flex-col gap-2">
-                            <label htmlFor="document_number" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Nº Documento</label>
+                            <label htmlFor="document_number" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">
+                                Nº Documento / Nota<RequiredStar />
+                            </label>
                             <input 
                                 id="document_number" 
                                 type="text" 
                                 value={documentNumber} 
                                 onChange={e => setDocumentNumber(e.target.value)}
                                 onBlur={onDocumentNumberBlur}
-                                className={`bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border transition-colors ${inlineDocWarning ? 'border-amber-500/70 focus:border-amber-400' : 'border-white/5 focus:border-cyan-500'}`} 
+                                className={`bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border transition-colors ${fieldErrors.documentNumber ? fieldBorder(fieldErrors.documentNumber) : inlineDocWarning ? 'border-amber-500/70 focus:border-amber-400' : 'border-white/5 focus:border-cyan-500'}`} 
                             />
+                            <FieldError message={fieldErrors.documentNumber} />
                             {inlineDocWarning && (
                                 <div role="status" className="flex items-start gap-1.5 text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg px-2.5 py-1.5 leading-snug">
                                     <span className="material-symbols-outlined text-[15px] text-amber-400 shrink-0 mt-0.5">warning</span>
@@ -466,24 +514,30 @@ export const EntryFormFields: React.FC<EntryFormFieldsProps> = ({
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div className="flex flex-col gap-2">
-                            <label htmlFor="invoice_date" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Data da Nota</label>
+                            <label htmlFor="invoice_date" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">
+                                Data da Nota<RequiredStar />
+                            </label>
                             <input 
                                 id="invoice_date" 
                                 type="date" 
                                 value={invoiceDate} 
                                 onChange={e => setInvoiceDate(e.target.value)} 
-                                className="bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border border-white/5 focus:border-cyan-500" 
+                                className={`bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border transition-colors ${fieldBorder(fieldErrors.invoiceDate)}`} 
                             />
+                            <FieldError message={fieldErrors.invoiceDate} />
                         </div>
                         <div className="flex flex-col gap-2">
-                            <label htmlFor="payment_date" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">Data do Pagamento</label>
+                            <label htmlFor="payment_date" className="text-[10px] font-black text-slate-500 uppercase tracking-widest pl-1">
+                                Data do Pagamento{requirePaymentDetails && <RequiredStar />}
+                            </label>
                             <input 
                                 id="payment_date" 
                                 type="date" 
                                 value={paymentDate} 
                                 onChange={e => setPaymentDate(e.target.value)} 
-                                className="bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border border-white/5 focus:border-cyan-500" 
+                                className={`bg-[#1e293b] rounded-xl h-12 px-4 text-white outline-none border transition-colors ${fieldBorder(fieldErrors.paymentDate)}`} 
                             />
+                            <FieldError message={fieldErrors.paymentDate} />
                         </div>
                     </div>
                 </>

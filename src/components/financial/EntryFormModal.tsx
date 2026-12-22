@@ -108,6 +108,7 @@ const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
         filteredSchools,
         filteredPrograms,
         filteredSuppliers,
+        fieldErrors,
         handleFileUpload,
         removeAttachment,
         checkDocumentNumberBlur,
@@ -231,6 +232,7 @@ const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
                             inlineAuthWarning={inlineAuthWarning}
                             onDocumentNumberBlur={checkDocumentNumberBlur}
                             onAuthNumberBlur={checkAuthNumberBlur}
+                            fieldErrors={fieldErrors}
                             auxData={props.auxData}
                         />
 
@@ -249,6 +251,8 @@ const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
                             programs={props.auxData.programs}
                             type={type}
                             selectedSchoolId={selectedSchoolId}
+                            isSimplified={isSimplified}
+                            fieldErrors={fieldErrors}
                         />
 
                         {type === 'Saída' && (schoolPlanItems.length > 0 || selectedPlanItemId) && (
