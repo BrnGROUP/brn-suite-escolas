@@ -282,7 +282,7 @@ const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
                         />
 
                         {type === 'Saída' && (schoolPlanItems.length > 0 || selectedPlanItemId) && (
-                            <div className="p-4 rounded-2xl bg-cyan-500/5 border border-cyan-500/20 flex flex-col gap-3 overflow-hidden">
+                            <div className="shrink-0 w-full p-4 rounded-2xl bg-cyan-500/5 border border-cyan-500/20 flex flex-col gap-3">
                                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
                                     <div className="flex items-start sm:items-center gap-2.5 min-w-0">
                                         <span className="material-symbols-outlined text-cyan-400 text-lg shrink-0 mt-0.5 sm:mt-0">track_changes</span>
@@ -331,7 +331,7 @@ const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
                                         aria-label="Vincular a Item do Planejamento Anual"
                                         value={selectedPlanItemId}
                                         onChange={(e) => setSelectedPlanItemId(e.target.value)}
-                                        className="w-full min-w-0 flex-1 h-10 bg-black/40 border border-white/10 rounded-xl px-3 text-xs font-bold text-white outline-none focus:border-cyan-400 truncate"
+                                        className="w-full max-w-full min-w-0 flex-1 h-11 bg-[#1e293b] border border-white/10 rounded-xl px-3.5 text-xs font-bold text-white outline-none focus:border-cyan-400 truncate"
                                     >
                                         <option value="">Sem vínculo específico (entra no consolidado por rubrica)</option>
                                         {filteredPlanItems.map((it: any) => (
@@ -350,7 +350,7 @@ const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
                                             type="button"
                                             onClick={() => setSelectedPlanItemId('')}
                                             title="Desvincular item do planejamento"
-                                            className="w-full sm:w-auto px-3 h-10 rounded-xl bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 border border-white/10 text-[10px] font-black uppercase tracking-wider shrink-0 transition-all"
+                                            className="w-full sm:w-auto px-3.5 h-11 rounded-xl bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 border border-white/10 text-[10px] font-black uppercase tracking-wider shrink-0 transition-all"
                                         >
                                             Limpar
                                         </button>
