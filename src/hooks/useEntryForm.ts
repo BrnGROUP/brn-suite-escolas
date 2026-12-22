@@ -27,6 +27,7 @@ import {
     shouldAutoConcludeAccountability,
     validateEntryForm,
 } from '../lib/entryValidation';
+import { removeAttachmentsByKeys, stripAttachmentUiMeta } from '../lib/attachmentSync';
 
 export interface SplitItem {
     id: string;
@@ -107,6 +108,8 @@ export const useEntryForm = ({
     const [authNumber, setAuthNumber] = React.useState('');
     const [customPaymentLabel, setCustomPaymentLabel] = React.useState('');
     const [attachments, setAttachments] = React.useState<any[]>([]);
+    const removedAttachmentUrlsRef = React.useRef<Set<string>>(new Set());
+    const removedAttachmentIdsRef = React.useRef<Set<string>>(new Set());
     const [technicalProcess, setTechnicalProcess] = React.useState<any>(null);
     const [entryLogs, setEntryLogs] = React.useState<any[]>([]);
     const [linkedStatements, setLinkedStatements] = React.useState<any[]>([]);
@@ -273,6 +276,8 @@ export const useEntryForm = ({
         setCustomPaymentLabel('');
         setPaymentDate('');
         setAttachments([]);
+        removedAttachmentUrlsRef.current.clear();
+        removedAttachmentIdsRef.current.clear();
         setTechnicalProcess(null);
         setLinkedStatements([]);
         setIsSplitMode(false);
@@ -484,6 +489,8 @@ export const useEntryForm = ({
 
                     setPaymentDate(first.payment_date || '');
                     setAttachments(first.attachments || []);
+                    removedAttachmentUrlsRef.current.clear();
+                    removedAttachmentIdsRef.current.clear();
                     setSelectedContractId(first.contract_id || '');
                     setSelectedPlanItemId(first.plan_item_id || '');
                     setSelectedSupplierId(first.supplier_id || '');
@@ -507,10 +514,12 @@ export const useEntryForm = ({
                     });
                     fetchLinkedStatement(first.bank_account_id || undefined, first.payment_date || first.date || undefined);
 
+                    const siblingIds = entries.map((e: any) => e.id).filter(Boolean);
                     const { data: linkedProc } = await supabase
                         .from('accountability_processes')
                         .select('attachments')
-                        .eq('financial_entry_id', entries[0].id)
+                        .in('financial_entry_id', siblingIds)
+                        .limit(1)
                         .maybeSingle();
                     if (linkedProc?.attachments?.length) {
                         const entryAtts = first.attachments || [];
@@ -559,6 +568,8 @@ export const useEntryForm = ({
 
                     setPaymentDate(data.payment_date || '');
                     setAttachments(data.attachments || []);
+                    removedAttachmentUrlsRef.current.clear();
+                    removedAttachmentIdsRef.current.clear();
                     setSingleRubricId(data.rubric_id || GENERAL_RUBRIC_SENTINEL);
                     setSelectedContractId(data.contract_id || '');
                     setSelectedPlanItemId(data.plan_item_id || '');
@@ -619,7 +630,17 @@ export const useEntryForm = ({
     };
 
     const removeAttachment = (id: string) => {
-        setAttachments(prev => prev.filter(a => a.id !== id));
+        setAttachments(prev => {
+            const target = prev.find(a => a.id === id);
+            const targetUrl = (target?.url || '').trim();
+            if (targetUrl) removedAttachmentUrlsRef.current.add(targetUrl);
+            if (id) removedAttachmentIdsRef.current.add(String(id));
+            return prev.filter(a => {
+                if (a.id === id) return false;
+                if (targetUrl && (a.url || '').trim() === targetUrl) return false;
+                return true;
+            });
+        });
     };
 
     // Save handling
@@ -748,6 +769,7 @@ export const useEntryForm = ({
 
             const effectiveSkipAccountability =
                 type === 'Saída' && status === TransactionStatus.ESTORNADO ? Boolean(skipAccountability) : false;
+            const cleanAttachments = stripAttachmentUiMeta(attachments);
 
             if (isSplitMode) {
                 if (editingBatchId) {
@@ -776,7 +798,7 @@ export const useEntryForm = ({
                         document_number: documentNumber || null,
                         auth_number: formattedAuthValue,
                         payment_date: paymentDate || null,
-                        attachments,
+                        attachments: cleanAttachments,
                         notes: notes.trim() || null,
                         batch_id: batchId,
                         contract_id: selectedContractId || null,
@@ -838,7 +860,7 @@ export const useEntryForm = ({
                     document_number: documentNumber || null,
                     auth_number: formattedAuthValue,
                     payment_date: paymentDate || null,
-                    attachments,
+                    attachments: cleanAttachments,
                     notes: notes.trim() || null,
                     batch_id: null,
                     contract_id: selectedContractId || null,
@@ -892,6 +914,39 @@ export const useEntryForm = ({
                     .eq('financial_entry_id', editingId);
             }
 
+            // Sync removed attachments bidirectionally to linked accountability process(es)
+            const linkedEntryIds = Array.from(
+                new Set([
+                    ...(editingId ? [editingId] : []),
+                    ...originalEntries.map((e: any) => e.id).filter(Boolean),
+                ])
+            );
+
+            if (
+                linkedEntryIds.length > 0 &&
+                (removedAttachmentUrlsRef.current.size > 0 || removedAttachmentIdsRef.current.size > 0)
+            ) {
+                const { data: linkedProcs } = await supabase
+                    .from('accountability_processes')
+                    .select('id, attachments')
+                    .in('financial_entry_id', linkedEntryIds);
+
+                for (const proc of linkedProcs || []) {
+                    const currentAtts = Array.isArray(proc.attachments) ? proc.attachments : [];
+                    const nextAtts = removeAttachmentsByKeys(
+                        currentAtts,
+                        removedAttachmentUrlsRef.current,
+                        removedAttachmentIdsRef.current
+                    );
+                    if (nextAtts.length !== currentAtts.length) {
+                        await supabase
+                            .from('accountability_processes')
+                            .update({ attachments: nextAtts, updated_at: new Date().toISOString() })
+                            .eq('id', proc.id);
+                    }
+                }
+            }
+
             // Auto-conclude linked accountability process if entry is paid and Prestação Completa is attached
             if (editingId && isEntryStatusPaidLike(status)) {
                 const { data: linkedProc } = await supabase
@@ -904,7 +959,7 @@ export const useEntryForm = ({
                     linkedProc &&
                     linkedProc.status !== 'Concluído' &&
                     shouldAutoConcludeAccountability(status, [
-                        ...attachments,
+                        ...cleanAttachments,
                         ...(linkedProc.attachments || []),
                     ])
                 ) {

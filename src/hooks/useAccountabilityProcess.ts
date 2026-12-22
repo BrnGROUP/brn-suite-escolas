@@ -8,6 +8,7 @@ import { isChamadaPublicaEntry } from '../lib/orderAuthorizationText';
 import { logAuditEvent } from '../lib/auditLogger';
 import { updateContractStatusFromEntries } from '../lib/contractStatusHelper';
 import { isEntryStatusPaidLike, shouldAutoConcludeAccountability } from '../lib/entryValidation';
+import { syncEntryAttachmentsFromProcess } from '../lib/attachmentSync';
 import { useFileUpload } from './useFileUpload';
 
 interface UseAccountabilityProcessProps {
@@ -55,6 +56,8 @@ export const useAccountabilityProcess = ({
     { description: '', quantity: 1, unit: 'Unid.', winner_unit_price: 0 }
   ]);
   const [processAttachments, setProcessAttachments] = useState<any[]>([]);
+  const removedAttachmentUrlsRef = useRef<Set<string>>(new Set());
+  const removedAttachmentIdsRef = useRef<Set<string>>(new Set());
   const [isUploadingDoc, setIsUploadingDoc] = useState(false);
   const [competitorQuotes, setCompetitorQuotes] = useState<{
     supplier_id: string;
@@ -90,6 +93,8 @@ export const useAccountabilityProcess = ({
     setDiscount(0);
     setShowDiscountInDocs(true);
     setProcessAttachments([]);
+    removedAttachmentUrlsRef.current.clear();
+    removedAttachmentIdsRef.current.clear();
     setChecklist([
       { id: 'quotations', label: '3 Orçamentos anexados', checked: false },
       { id: 'winner_price', label: 'Vencedor validado com menor preço', checked: false },
@@ -131,6 +136,8 @@ export const useAccountabilityProcess = ({
         setDiscount(process.discount || 0);
         setShowDiscountInDocs(process.show_discount_in_docs ?? true);
         setProcessAttachments(process.attachments || []);
+        removedAttachmentUrlsRef.current.clear();
+        removedAttachmentIdsRef.current.clear();
         if (process.checklist) setChecklist(process.checklist);
 
         const docItems = process.accountability_items || [];
@@ -264,7 +271,8 @@ export const useAccountabilityProcess = ({
         setProcessStatus('Concluído');
       }
     }
-  }, [selectedEntry]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedEntry?.id, selectedEntry?.contract_id, selectedEntry?.batch_id]);
 
   const activeSchoolId = selectedEntry?.school_id || linkedContract?.school_id || (user?.schoolId && user.schoolId !== 'all' ? user.schoolId : null);
 
@@ -531,18 +539,23 @@ export const useAccountabilityProcess = ({
         }
       }
 
-      if (selectedEntry && processAttachments.length > 0) {
-        const existingAttachments: any[] = selectedEntry.attachments || [];
-        const existingUrls = new Set(existingAttachments.map((a: any) => a.url));
-        const newFromProcess = processAttachments.filter(pa => !existingUrls.has(pa.url));
-        if (newFromProcess.length > 0) {
-          const merged = [...existingAttachments, ...newFromProcess];
-          const attachQuery = selectedEntry.batch_id
-            ? supabase.from('financial_entries').update({ attachments: merged }).eq('batch_id', selectedEntry.batch_id)
-            : supabase.from('financial_entries').update({ attachments: merged }).eq('id', selectedEntry.id);
-          const { error: updateAttachErr } = await attachQuery;
-          if (updateAttachErr) throw updateAttachErr;
-        }
+      if (
+        selectedEntry &&
+        (processAttachments.length > 0 ||
+          removedAttachmentUrlsRef.current.size > 0 ||
+          removedAttachmentIdsRef.current.size > 0)
+      ) {
+        const merged = syncEntryAttachmentsFromProcess(
+          selectedEntry.attachments || [],
+          processAttachments,
+          removedAttachmentUrlsRef.current,
+          removedAttachmentIdsRef.current
+        );
+        const attachQuery = selectedEntry.batch_id
+          ? supabase.from('financial_entries').update({ attachments: merged }).eq('batch_id', selectedEntry.batch_id)
+          : supabase.from('financial_entries').update({ attachments: merged }).eq('id', selectedEntry.id);
+        const { error: updateAttachErr } = await attachQuery;
+        if (updateAttachErr) throw updateAttachErr;
       }
 
       // Keep financial_entries.contract_id in sync when contract link is changed inside Prestação de Contas
@@ -715,6 +728,7 @@ export const useAccountabilityProcess = ({
       const customPath = `accountability/${Date.now()}_${safeName}`;
       
       const { publicUrl } = await uploadFile(file, customPath);
+      if (publicUrl) removedAttachmentUrlsRef.current.delete(publicUrl.trim());
       const nextAttachment = {
         id: Math.random().toString(),
         name: file.name,
@@ -739,6 +753,27 @@ export const useAccountabilityProcess = ({
     } finally {
       setIsUploadingDoc(false);
     }
+  };
+
+  const handleRemoveAttachment = (att: { id?: string; url?: string }) => {
+    const targetUrl = (att?.url || '').trim();
+    const targetId = att?.id ? String(att.id) : '';
+    if (targetUrl) removedAttachmentUrlsRef.current.add(targetUrl);
+    if (targetId) removedAttachmentIdsRef.current.add(targetId);
+
+    const matchesRemoved = (item: any) => {
+      if (targetUrl && (item?.url || '').trim() === targetUrl) return true;
+      if (targetId && String(item?.id || '') === targetId) return true;
+      return false;
+    };
+
+    setProcessAttachments(prev => prev.filter(item => !matchesRemoved(item)));
+    setSelectedEntry(prev => {
+      if (!prev || !Array.isArray(prev.attachments)) return prev;
+      const nextEntryAtts = prev.attachments.filter((item: any) => !matchesRemoved(item));
+      if (nextEntryAtts.length === prev.attachments.length) return prev;
+      return { ...prev, attachments: nextEntryAtts };
+    });
   };
 
   const downloadTemplate = () => {
@@ -818,6 +853,7 @@ export const useAccountabilityProcess = ({
     processImport,
     handleXMLImport,
     handleUploadAttachment,
+    handleRemoveAttachment,
     downloadTemplate
   };
 };

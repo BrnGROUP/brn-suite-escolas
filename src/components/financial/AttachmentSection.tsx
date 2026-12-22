@@ -244,15 +244,14 @@ export const AttachmentSection: React.FC<AttachmentSectionProps> = ({
                                     >
                                         <span className="material-symbols-outlined text-base">visibility</span>
                                     </a>
-                                    {att.source !== 'accountability' && (
-                                        <button 
-                                            type="button"
-                                            onClick={() => removeAttachment(att.id)} 
-                                            className="w-8 h-8 flex items-center justify-center hover:bg-red-500/10 rounded-xl text-slate-400 hover:text-red-500 transition-all"
-                                        >
-                                            <span className="material-symbols-outlined text-base">delete</span>
-                                        </button>
-                                    )}
+                                    <button 
+                                        type="button"
+                                        onClick={() => removeAttachment(att.id)} 
+                                        title={att.source === 'accountability' ? 'Excluir anexo do lançamento e da prestação de contas' : 'Excluir anexo'}
+                                        className="w-8 h-8 flex items-center justify-center hover:bg-red-500/10 rounded-xl text-slate-400 hover:text-red-500 transition-all"
+                                    >
+                                        <span className="material-symbols-outlined text-base">delete</span>
+                                    </button>
                                 </div>
                             </div>
                             );

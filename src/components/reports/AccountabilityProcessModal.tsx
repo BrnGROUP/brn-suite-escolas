@@ -105,6 +105,7 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
     processImport,
     handleXMLImport,
     handleUploadAttachment,
+    handleRemoveAttachment,
     downloadTemplate
   } = useAccountabilityProcess({ isOpen, onClose, user, editingId, auxData, onSave });
 
@@ -636,7 +637,7 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                           <span className="material-symbols-outlined text-[18px]">{att.audit_done ? 'verified' : 'fact_check'}</span>
                         </button>
                         <a href={att.url} target="_blank" rel="noopener noreferrer" className="w-9 h-9 flex items-center justify-center bg-black/40 hover:bg-primary text-slate-500 hover:text-white rounded-xl transition-all"><span className="material-symbols-outlined text-[18px]">visibility</span></a>
-                        <button onClick={() => setProcessAttachments(processAttachments.filter((a: any) => a.id !== att.id))} className="w-9 h-9 flex items-center justify-center bg-black/40 hover:bg-red-500 text-slate-500 hover:text-white rounded-xl transition-all"><span className="material-symbols-outlined text-[18px]">delete</span></button>
+                        <button type="button" onClick={() => handleRemoveAttachment(att)} title="Excluir anexo (também remove do lançamento vinculado)" className="w-9 h-9 flex items-center justify-center bg-black/40 hover:bg-red-500 text-slate-500 hover:text-white rounded-xl transition-all"><span className="material-symbols-outlined text-[18px]">delete</span></button>
                       </div>
                     </div>
 
@@ -788,18 +789,28 @@ const AccountabilityProcessModal: React.FC<AccountabilityProcessModalProps> = ({
                             </div>
                           </div>
                         </div>
-                        <a
-                          href={att.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={`w-9 h-9 flex items-center justify-center rounded-xl transition-all shrink-0 ${
-                            isFullPacket
-                              ? 'bg-emerald-500/20 hover:bg-emerald-500 text-emerald-300 hover:text-slate-950'
-                              : 'bg-white/5 hover:bg-white/20 text-slate-500 hover:text-white'
-                          }`}
-                        >
-                          <span className="material-symbols-outlined text-[18px]">visibility</span>
-                        </a>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <a
+                            href={att.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={`w-9 h-9 flex items-center justify-center rounded-xl transition-all shrink-0 ${
+                              isFullPacket
+                                ? 'bg-emerald-500/20 hover:bg-emerald-500 text-emerald-300 hover:text-slate-950'
+                                : 'bg-white/5 hover:bg-white/20 text-slate-500 hover:text-white'
+                            }`}
+                          >
+                            <span className="material-symbols-outlined text-[18px]">visibility</span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveAttachment(att)}
+                            title="Excluir anexo (também remove do lançamento vinculado)"
+                            className="w-9 h-9 flex items-center justify-center bg-white/5 hover:bg-red-500 text-slate-500 hover:text-white rounded-xl transition-all shrink-0"
+                          >
+                            <span className="material-symbols-outlined text-[18px]">delete</span>
+                          </button>
+                        </div>
                       </div>
                     );
                   })
