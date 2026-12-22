@@ -25,8 +25,7 @@ interface EntryDocsModalProps {
     userRole?: UserRole;
 }
 
-const EntryDocsModal: React.FC<EntryDocsModalProps> = ({ isOpen, onClose, entry, userRole }) => {
-    const isSupplier = userRole === UserRole.FORNECEDOR;
+const EntryDocsModal: React.FC<EntryDocsModalProps> = ({ isOpen, onClose, entry }) => {
     const { addToast } = useToast();
     const { customRules: orderAuthRules } = useOrderAuthorizationRules();
     const [isGeneratingReceipt, setIsGeneratingReceipt] = useState(false);
@@ -203,26 +202,22 @@ const EntryDocsModal: React.FC<EntryDocsModalProps> = ({ isOpen, onClose, entry,
                     ) : process ? (
                         <div className="flex flex-col gap-4">
                             <p className="text-xs text-slate-400 text-center uppercase tracking-widest font-bold">
-                                {isSupplier ? 'Documentos Disponíveis ao Fornecedor' : 'Documentos da Prestação'}
+                                Documentos da Prestação
                             </p>
 
                             <div className="grid grid-cols-2 gap-3">
-                                {!isSupplier && (
-                                    <button onClick={() => handlePrint(process, 'ata')} className="p-4 bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/5 hover:border-white/10 rounded-2xl transition-all flex flex-col items-center gap-2 group">
-                                        <span className="material-symbols-outlined text-3xl group-hover:scale-110 transition-transform">description</span>
-                                        <span className="text-[10px] font-black uppercase tracking-widest">Ata de Assembleia</span>
-                                    </button>
-                                )}
+                                <button onClick={() => handlePrint(process, 'ata')} className="p-4 bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/5 hover:border-white/10 rounded-2xl transition-all flex flex-col items-center gap-2 group">
+                                    <span className="material-symbols-outlined text-3xl group-hover:scale-110 transition-transform">description</span>
+                                    <span className="text-[10px] font-black uppercase tracking-widest">Ata de Assembleia</span>
+                                </button>
                                 <button onClick={() => handlePrint(process, 'ordem')} className="p-4 bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/5 hover:border-white/10 rounded-2xl transition-all flex flex-col items-center gap-2 group">
                                     <span className="material-symbols-outlined text-3xl group-hover:scale-110 transition-transform">shopping_cart</span>
                                     <span className="text-[10px] font-black uppercase tracking-widest">Ordem de Compra</span>
                                 </button>
-                                {!isSupplier && (
-                                    <button onClick={() => handlePrint(process, 'consolidacao')} className="p-4 bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/5 hover:border-white/10 rounded-2xl transition-all flex flex-col items-center gap-2 group">
-                                        <span className="material-symbols-outlined text-3xl group-hover:scale-110 transition-transform">analytics</span>
-                                        <span className="text-[10px] font-black uppercase tracking-widest">Consolidação</span>
-                                    </button>
-                                )}
+                                <button onClick={() => handlePrint(process, 'consolidacao')} className="p-4 bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white border border-white/5 hover:border-white/10 rounded-2xl transition-all flex flex-col items-center gap-2 group">
+                                    <span className="material-symbols-outlined text-3xl group-hover:scale-110 transition-transform">analytics</span>
+                                    <span className="text-[10px] font-black uppercase tracking-widest">Consolidação</span>
+                                </button>
                                 <button onClick={() => handlePrint(process, 'recibo')} className="p-4 bg-primary/10 hover:bg-primary/20 text-primary border border-primary/20 rounded-2xl transition-all flex flex-col items-center gap-2 group">
                                     <span className="material-symbols-outlined text-3xl group-hover:scale-110 transition-transform">payments</span>
                                     <span className="text-[10px] font-black uppercase tracking-widest">Recibo Pagto</span>
@@ -231,26 +226,22 @@ const EntryDocsModal: React.FC<EntryDocsModalProps> = ({ isOpen, onClose, entry,
 
                             <div className="w-full h-px bg-white/5 my-2"></div>
                             <p className="text-xs text-slate-400 text-center uppercase tracking-widest font-bold">
-                                {isSupplier ? 'Sua Cotação (Orçamento)' : 'Cotações (Pesquisa de Preço)'}
+                                Cotações (Pesquisa de Preço)
                             </p>
 
-                            <div className={`grid ${isSupplier ? 'grid-cols-1' : 'grid-cols-3'} gap-3`}>
+                            <div className="grid grid-cols-3 gap-3">
                                 <button onClick={() => handlePrint(process, 'cotacao1')} className="p-3 bg-white/5 hover:bg-primary/20 text-slate-300 hover:text-primary border border-white/5 hover:border-primary/20 rounded-xl transition-all flex flex-col items-center gap-1 group">
                                     <span className="material-symbols-outlined text-2xl group-hover:scale-110 transition-transform">request_quote</span>
-                                    <span className="text-[9px] font-black uppercase tracking-widest">{isSupplier ? 'Imprimir Minha Cotação' : 'Cotação 1'}</span>
+                                    <span className="text-[9px] font-black uppercase tracking-widest">Cotação 1</span>
                                 </button>
-                                {!isSupplier && (
-                                    <>
-                                        <button onClick={() => handlePrint(process, 'cotacao2')} className="p-3 bg-white/5 hover:bg-primary/20 text-slate-300 hover:text-primary border border-white/5 hover:border-primary/20 rounded-xl transition-all flex flex-col items-center gap-1 group">
-                                            <span className="material-symbols-outlined text-2xl group-hover:scale-110 transition-transform">request_quote</span>
-                                            <span className="text-[9px] font-black uppercase tracking-widest">Cotação 2</span>
-                                        </button>
-                                        <button onClick={() => handlePrint(process, 'cotacao3')} className="p-3 bg-white/5 hover:bg-primary/20 text-slate-300 hover:text-primary border border-white/5 hover:border-primary/20 rounded-xl transition-all flex flex-col items-center gap-1 group">
-                                            <span className="material-symbols-outlined text-2xl group-hover:scale-110 transition-transform">request_quote</span>
-                                            <span className="text-[9px] font-black uppercase tracking-widest">Cotação 3</span>
-                                        </button>
-                                    </>
-                                )}
+                                <button onClick={() => handlePrint(process, 'cotacao2')} className="p-3 bg-white/5 hover:bg-primary/20 text-slate-300 hover:text-primary border border-white/5 hover:border-primary/20 rounded-xl transition-all flex flex-col items-center gap-1 group">
+                                    <span className="material-symbols-outlined text-2xl group-hover:scale-110 transition-transform">request_quote</span>
+                                    <span className="text-[9px] font-black uppercase tracking-widest">Cotação 2</span>
+                                </button>
+                                <button onClick={() => handlePrint(process, 'cotacao3')} className="p-3 bg-white/5 hover:bg-primary/20 text-slate-300 hover:text-primary border border-white/5 hover:border-primary/20 rounded-xl transition-all flex flex-col items-center gap-1 group">
+                                    <span className="material-symbols-outlined text-2xl group-hover:scale-110 transition-transform">request_quote</span>
+                                    <span className="text-[9px] font-black uppercase tracking-widest">Cotação 3</span>
+                                </button>
                             </div>
 
                             {(() => {
@@ -259,10 +250,6 @@ const EntryDocsModal: React.FC<EntryDocsModalProps> = ({ isOpen, onClose, entry,
                                     ...((entry as any)?.attachments || []),
                                 ].filter((att, idx, arr) => {
                                     if (!att?.url) return false;
-                                    // Never expose full signed accountability dossier (contains Ata/Consolidacao/competitor quotes) to Fornecedor
-                                    if (isSupplier && String(att.category || '').toLowerCase().includes('prestação completa')) {
-                                        return false;
-                                    }
                                     return arr.findIndex(a => a?.url === att.url) === idx;
                                 });
                                 if (mergedAttachments.length === 0) return null;
@@ -293,16 +280,12 @@ const EntryDocsModal: React.FC<EntryDocsModalProps> = ({ isOpen, onClose, entry,
                                 );
                             })()}
 
-                            {!isSupplier && (
-                                <>
-                                    <div className="w-full h-px bg-white/5 my-2"></div>
+                            <div className="w-full h-px bg-white/5 my-2"></div>
 
-                                    <button onClick={() => handlePrint(process, 'todos')} className="w-full p-4 bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/20 rounded-2xl transition-all flex items-center justify-center gap-3 group">
-                                        <span className="material-symbols-outlined text-2xl group-hover:scale-110 transition-transform">print</span>
-                                        <span className="text-[11px] font-black uppercase tracking-widest">Imprimir Todos de uma vez</span>
-                                    </button>
-                                </>
-                            )}
+                            <button onClick={() => handlePrint(process, 'todos')} className="w-full p-4 bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/20 rounded-2xl transition-all flex items-center justify-center gap-3 group">
+                                <span className="material-symbols-outlined text-2xl group-hover:scale-110 transition-transform">print</span>
+                                <span className="text-[11px] font-black uppercase tracking-widest">Imprimir Todos de uma vez</span>
+                            </button>
 
                         </div>
                     ) : (

@@ -14,6 +14,7 @@ import {
     getBatchItemRubricLabel
 } from '../lib/batchRateioUtils';
 import { calculateContractExecutedValue } from '../lib/contractStatusHelper';
+import { getUserSupplierIds } from '../lib/permissions';
 
 interface ReportsFilters {
     schoolStatus?: SchoolStatusFilter;
@@ -94,8 +95,10 @@ export const useReports = (user: User, filters: ReportsFilters) => {
         staleTime: 1000 * 60 * 3
     });
 
+    const userSupplierIds = useMemo(() => getUserSupplierIds(user), [user.supplierId, user.assignedSuppliers]);
+
     const { data: allProcesses = [], isLoading: loadingProcesses, refetch: refreshProcesses } = useQuery({
-        queryKey: ['accountability_processes', user.id, user.schoolId, user.supplierId, user.assignedSchools],
+        queryKey: ['accountability_processes', user.id, user.schoolId, userSupplierIds.join(','), user.assignedSchools],
         queryFn: async () => {
             // Lightweight list projection: skips 6k+ accountability_items & 17k+ accountability_quote_items
             // (full nested tree is fetched on-demand only when printing or editing a specific process)
@@ -121,7 +124,7 @@ export const useReports = (user: User, filters: ReportsFilters) => {
                 .order('created_at', { ascending: false });
 
             if (user.role === UserRole.FORNECEDOR) {
-                if (!user.supplierId) return [];
+                if (userSupplierIds.length === 0) return [];
             } else if (user.role !== UserRole.ADMIN && user.role !== UserRole.OPERADOR) {
                 if (user.role === UserRole.DIRETOR || user.role === UserRole.CLIENTE) {
                     query = query.eq('school_id', user.schoolId);
@@ -152,9 +155,10 @@ export const useReports = (user: User, filters: ReportsFilters) => {
 
             // Defense-in-depth client scope for Fornecedor (mirrors Supabase RLS)
             if (user.role === UserRole.FORNECEDOR) {
+                const supplierSet = new Set(userSupplierIds);
                 results = results.filter((p: any) =>
-                    p.financial_entries?.supplier_id === user.supplierId ||
-                    (p.accountability_quotes || []).some((q: any) => q.is_winner && q.supplier_id === user.supplierId)
+                    (p.financial_entries?.supplier_id && supplierSet.has(p.financial_entries.supplier_id)) ||
+                    (p.accountability_quotes || []).some((q: any) => q.is_winner && q.supplier_id && supplierSet.has(q.supplier_id))
                 );
             }
 
@@ -251,7 +255,7 @@ export const useReports = (user: User, filters: ReportsFilters) => {
     });
 
     const { data: allContracts = [], isLoading: loadingContracts, refetch: refreshContracts } = useQuery({
-        queryKey: ['supplier_contracts', user.id, user.schoolId, user.supplierId, user.assignedSchools],
+        queryKey: ['supplier_contracts', user.id, user.schoolId, userSupplierIds.join(','), user.assignedSchools],
         queryFn: async () => {
             let query = supabase
                 .from('supplier_contracts')
@@ -266,8 +270,8 @@ export const useReports = (user: User, filters: ReportsFilters) => {
                 .order('created_at', { ascending: false });
 
             if (user.role === UserRole.FORNECEDOR) {
-                if (!user.supplierId) return [];
-                query = query.eq('supplier_id', user.supplierId);
+                if (userSupplierIds.length === 0) return [];
+                query = query.in('supplier_id', userSupplierIds);
             } else if (user.role !== UserRole.ADMIN && user.role !== UserRole.OPERADOR) {
                 if (user.role === UserRole.DIRETOR || user.role === UserRole.CLIENTE) {
                     query = query.eq('school_id', user.schoolId);

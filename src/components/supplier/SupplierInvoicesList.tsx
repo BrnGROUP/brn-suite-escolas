@@ -4,9 +4,8 @@ import { formatCurrency } from '../../lib/printUtils';
 
 interface SupplierInvoicesListProps {
   invoices: SupplierInvoiceRecord[];
-  onPrintOrder: (inv: SupplierInvoiceRecord) => void;
-  onPrintReceipt: (inv: SupplierInvoiceRecord) => void;
-  onPrintMyQuote: (inv: SupplierInvoiceRecord) => void;
+  hasMultipleSuppliers?: boolean;
+  onPrintDoc: (inv: SupplierInvoiceRecord, docType: 'ata' | 'consolidacao' | 'ordem' | 'recibo' | 'todos') => void;
   onOpenDocs: (inv: SupplierInvoiceRecord) => void;
 }
 
@@ -18,9 +17,8 @@ const formatDateBR = (iso?: string | null): string => {
 
 const SupplierInvoicesList: React.FC<SupplierInvoicesListProps> = ({
   invoices,
-  onPrintOrder,
-  onPrintReceipt,
-  onPrintMyQuote,
+  hasMultipleSuppliers = false,
+  onPrintDoc,
   onOpenDocs,
 }) => {
   if (invoices.length === 0) {
@@ -31,7 +29,7 @@ const SupplierInvoicesList: React.FC<SupplierInvoicesListProps> = ({
           Nenhum fornecimento encontrado com os filtros selecionados.
         </p>
         <p className="text-xs text-slate-500">
-          Ajuste o período, a escola ou o status de pagamento para ver outros registros.
+          Ajuste a empresa, o período, a escola ou o status de pagamento para ver outros registros.
         </p>
       </div>
     );
@@ -80,6 +78,15 @@ const SupplierInvoicesList: React.FC<SupplierInvoicesListProps> = ({
                     >
                       {inv.description}
                     </h3>
+                    {hasMultipleSuppliers && inv.supplierName && (
+                      <span
+                        title={inv.supplierCnpj ? `${inv.supplierName} — ${inv.supplierCnpj}` : inv.supplierName}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-teal-500/15 border border-teal-500/30 text-[9px] font-black uppercase text-teal-300"
+                      >
+                        <span className="material-symbols-outlined text-[11px]">storefront</span>
+                        {inv.supplierName}
+                      </span>
+                    )}
                     {inv.documentNumber && (
                       <span className="px-2 py-0.5 rounded-md bg-white/5 border border-white/10 text-[10px] font-mono font-bold text-slate-200">
                         NF {inv.documentNumber}
@@ -125,6 +132,12 @@ const SupplierInvoicesList: React.FC<SupplierInvoicesListProps> = ({
                         Comprovante Disponível
                       </span>
                     )}
+                    {inv.hasPrestacaoCompleta && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[9px] font-black uppercase text-emerald-300">
+                        <span className="material-symbols-outlined text-[11px]">folder_zip</span>
+                        Prestação Completa
+                      </span>
+                    )}
                     {!inv.hasProcess && !isEstornado && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/20 text-[9px] font-bold text-amber-200/90">
                         <span className="material-symbols-outlined text-[11px]">hourglass_top</span>
@@ -163,50 +176,68 @@ const SupplierInvoicesList: React.FC<SupplierInvoicesListProps> = ({
                   </span>
                 </div>
 
-                {/* Action buttons — strictly View, Download, Print */}
-                <div className="flex items-center gap-1.5 bg-black/30 border border-white/10 p-1.5 rounded-2xl">
+                {/* Action buttons — View, Download & Print ALL documents of own invoices */}
+                <div className="flex flex-wrap items-center gap-1 bg-black/30 border border-white/10 p-1.5 rounded-2xl">
                   {inv.hasProcess && (
-                    <button
-                      type="button"
-                      onClick={() => onPrintOrder(inv)}
-                      title="Imprimir Ordem de Compra / Serviço"
-                      className="p-2 rounded-xl hover:bg-white/10 text-slate-300 hover:text-white transition-all"
-                    >
-                      <span className="material-symbols-outlined text-[19px]">shopping_cart</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onPrintDoc(inv, 'ata')}
+                        title="Imprimir Ata de Assembleia"
+                        className="p-2 rounded-xl hover:bg-white/10 text-slate-300 hover:text-white transition-all"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">description</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onPrintDoc(inv, 'consolidacao')}
+                        title="Imprimir Consolidação de Preços"
+                        className="p-2 rounded-xl hover:bg-white/10 text-slate-300 hover:text-white transition-all"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">analytics</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onPrintDoc(inv, 'ordem')}
+                        title="Imprimir Ordem de Compra / Serviço"
+                        className="p-2 rounded-xl hover:bg-white/10 text-slate-300 hover:text-white transition-all"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">shopping_cart</span>
+                      </button>
+                    </>
                   )}
 
                   <button
                     type="button"
-                    onClick={() => onPrintReceipt(inv)}
+                    onClick={() => onPrintDoc(inv, 'recibo')}
                     title={inv.hasProcess ? 'Imprimir Recibo' : 'Imprimir Recibo Avulso'}
                     className="p-2 rounded-xl hover:bg-white/10 text-slate-300 hover:text-white transition-all"
                   >
-                    <span className="material-symbols-outlined text-[19px]">payments</span>
+                    <span className="material-symbols-outlined text-[18px]">payments</span>
                   </button>
 
-                  {inv.hasProcess && inv.myQuoteIndex !== null && (
+                  {inv.hasProcess && (
                     <button
                       type="button"
-                      onClick={() => onPrintMyQuote(inv)}
-                      title="Imprimir Minha Cotação"
-                      className="p-2 rounded-xl hover:bg-white/10 text-slate-300 hover:text-white transition-all"
+                      onClick={() => onPrintDoc(inv, 'todos')}
+                      title="Imprimir Todos os Documentos da Prestação (Ata, Ordem, Consolidação, Recibo e Cotações)"
+                      className="p-2 rounded-xl bg-sky-500/10 hover:bg-sky-500 text-sky-300 hover:text-slate-950 border border-sky-500/25 transition-all"
                     >
-                      <span className="material-symbols-outlined text-[19px]">request_quote</span>
+                      <span className="material-symbols-outlined text-[18px]">print</span>
                     </button>
                   )}
 
                   <button
                     type="button"
                     onClick={() => onOpenDocs(inv)}
-                    title="Visualizar e baixar anexos (NF, Comprovante, Documentos)"
+                    title="Abrir central de documentos (Ata, Consolidação, Ordem, Recibo, Cotações 1-3 e todos os anexos)"
                     className={`px-2.5 py-2 rounded-xl flex items-center gap-1 text-[10px] font-black uppercase tracking-wider transition-all ${
                       inv.attachments.length > 0
                         ? 'bg-cyan-500/15 hover:bg-cyan-500 text-cyan-300 hover:text-slate-950 border border-cyan-500/30'
                         : 'bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white'
                     }`}
                   >
-                    <span className="material-symbols-outlined text-[16px]">attach_file</span>
+                    <span className="material-symbols-outlined text-[16px]">folder_open</span>
                     <span className="font-mono">{inv.attachments.length}</span>
                   </button>
                 </div>

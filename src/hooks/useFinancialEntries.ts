@@ -4,6 +4,7 @@ import { TransactionStatus, TransactionNature, User, UserRole } from '../types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { calculateFinancialStats, filterReprogrammedBalances } from '../lib/financialCalculations';
 import { getIncludedSchoolIds, isSchoolOperational, SchoolStatusFilter } from '../lib/schoolStatus';
+import { getUserSupplierIds } from '../lib/permissions';
 import { useAuxData } from './useAuxData';
 
 export interface FinancialEntryExtended {
@@ -100,9 +101,11 @@ export function useFinancialEntries(user: User, filters: any = {}) {
         return filters.supplier ? [filters.supplier] : [];
     }, [filters.suppliers, filters.supplier]);
 
+    const userSupplierIds = useMemo(() => getUserSupplierIds(user), [user.supplierId, user.assignedSuppliers]);
+
     // Main Query for Financial Entries (scoped by role; UI filters run in-memory for instant multi-select UX)
     const { data: allEntries = [], isLoading: loading, refetch: refreshQuery } = useQuery({
-        queryKey: ['financial_entries', user.id, user.role, user.schoolId, user.supplierId, user.assignedSchools],
+        queryKey: ['financial_entries', user.id, user.role, user.schoolId, userSupplierIds.join(','), user.assignedSchools],
         queryFn: async () => {
             if (
                 user.role !== UserRole.ADMIN &&
@@ -113,7 +116,7 @@ export function useFinancialEntries(user: User, filters: any = {}) {
                 return [];
             }
 
-            if (user.role === UserRole.FORNECEDOR && !user.supplierId) {
+            if (user.role === UserRole.FORNECEDOR && userSupplierIds.length === 0) {
                 return [];
             }
 
@@ -135,7 +138,7 @@ export function useFinancialEntries(user: User, filters: any = {}) {
 
                 // Role-based security filters
                 if (user.role === UserRole.FORNECEDOR) {
-                    q = q.eq('supplier_id', user.supplierId || '');
+                    q = q.in('supplier_id', userSupplierIds);
                 } else if (user.role !== UserRole.ADMIN && user.role !== UserRole.OPERADOR) {
                     if (user.role === UserRole.DIRETOR || user.role === UserRole.CLIENTE) {
                         q = q.eq('school_id', user.schoolId);

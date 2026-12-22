@@ -70,12 +70,9 @@ const ReportsTable: React.FC<ReportsTableProps> = ({
                     ...(entry?.attachments || []),
                 ].filter((att: any, idx: number, arr: any[]) => {
                     if (!att?.url) return false;
-                    if (isSupplier && String(att.category || '').toLowerCase().includes('prestação completa')) {
-                        return false;
-                    }
                     return arr.findIndex((a: any) => a?.url === att.url) === idx;
                 });
-                const hasFullSignedDossier = !isSupplier && mergedAttachments.some((att: any) =>
+                const hasFullSignedDossier = mergedAttachments.some((att: any) =>
                     String(att.category || '').toLowerCase().includes('prestação completa')
                 );
                 const isSuspended = Boolean((process as any).is_suspended);

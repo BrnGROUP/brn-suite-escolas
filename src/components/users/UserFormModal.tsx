@@ -25,13 +25,36 @@ const UserFormModal: React.FC<UserFormModalProps> = ({
     const geeList = Array.from(new Set(schools.map(s => s.gee).filter(Boolean))) as string[];
     const schoolsByGee = editingUser.gee ? schools.filter(s => s.gee === editingUser.gee) : [];
 
+    const selectedSupplierIds = useMemo(() => {
+        const list = Array.isArray(editingUser.assignedSuppliers) ? editingUser.assignedSuppliers : [];
+        if (list.length > 0) return list;
+        return editingUser.supplierId ? [editingUser.supplierId] : [];
+    }, [editingUser.assignedSuppliers, editingUser.supplierId]);
+
     const filteredSuppliers = useMemo(() => {
         const q = supplierQuery.trim().toLowerCase();
+        const qDigits = q.replace(/\D/g, '');
         if (!q) return suppliers;
-        return suppliers.filter(s =>
-            s.name.toLowerCase().includes(q) || (s.cnpj || '').toLowerCase().includes(q)
-        );
+        return suppliers.filter(s => {
+            if (s.name.toLowerCase().includes(q)) return true;
+            if ((s.cnpj || '').toLowerCase().includes(q)) return true;
+            if (qDigits.length >= 2 && (s.cnpj || '').replace(/\D/g, '').includes(qDigits)) return true;
+            return false;
+        });
     }, [suppliers, supplierQuery]);
+
+    const handleToggleSupplier = (supplierId: string) => {
+        const exists = selectedSupplierIds.includes(supplierId);
+        const next = exists
+            ? selectedSupplierIds.filter((id) => id !== supplierId)
+            : [...selectedSupplierIds, supplierId];
+        setEditingUser({
+            ...editingUser,
+            assignedSuppliers: next,
+            supplierId: next[0] || undefined,
+            active: next.length > 0 ? true : editingUser.active,
+        });
+    };
 
     const handleAssignedSchoolsChange = (schoolId: string, checked: boolean) => {
         const currentSchools = editingUser.assignedSchools || [];
@@ -118,6 +141,7 @@ const UserFormModal: React.FC<UserFormModalProps> = ({
                                     role: e.target.value as UserRole,
                                     schoolId: undefined,
                                     supplierId: undefined,
+                                    assignedSuppliers: [],
                                     gee: undefined,
                                     assignedSchools: []
                                 })
@@ -186,34 +210,90 @@ const UserFormModal: React.FC<UserFormModalProps> = ({
                     )}
 
                     {editingUser.role === UserRole.FORNECEDOR && (
-                        <div className="space-y-2 p-4 rounded-2xl bg-teal-500/5 border border-teal-500/20">
-                            <label htmlFor="user-supplier" className="text-[10px] font-black text-teal-400 uppercase tracking-wider block">
-                                Fornecedor Cadastrado Vinculado
-                            </label>
+                        <div className="space-y-3 p-4 rounded-2xl bg-teal-500/5 border border-teal-500/20">
+                            <div className="flex items-center justify-between gap-2">
+                                <label className="text-[10px] font-black text-teal-400 uppercase tracking-wider">
+                                    Empresas / Fornecedores Vinculados ({selectedSupplierIds.length})
+                                </label>
+                                {selectedSupplierIds.length > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setEditingUser({ ...editingUser, assignedSuppliers: [], supplierId: undefined })}
+                                        className="text-[10px] font-black uppercase text-rose-400 hover:text-rose-300"
+                                    >
+                                        Limpar
+                                    </button>
+                                )}
+                            </div>
+
+                            {selectedSupplierIds.length > 0 && (
+                                <div className="flex flex-wrap gap-1.5">
+                                    {selectedSupplierIds.map((sid) => {
+                                        const sup = suppliers.find((s) => s.id === sid);
+                                        if (!sup) return null;
+                                        return (
+                                            <span
+                                                key={sid}
+                                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-teal-500/15 border border-teal-500/30 text-[11px] font-bold text-teal-200"
+                                            >
+                                                <span className="truncate max-w-[200px]">{sup.name}</span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleToggleSupplier(sid)}
+                                                    className="text-teal-300 hover:text-white leading-none"
+                                                    aria-label={`Remover ${sup.name}`}
+                                                >
+                                                    <span className="material-symbols-outlined text-[14px]">close</span>
+                                                </button>
+                                            </span>
+                                        );
+                                    })}
+                                </div>
+                            )}
+
                             <input
                                 type="text"
                                 value={supplierQuery}
                                 onChange={e => setSupplierQuery(e.target.value)}
-                                placeholder="Filtrar fornecedor por nome ou CNPJ..."
+                                placeholder="Buscar empresa por nome ou CNPJ..."
                                 className="input-field text-xs"
                             />
-                            <select
-                                title="Selecione o Fornecedor"
-                                aria-label="Selecione o Fornecedor"
-                                id="user-supplier"
-                                value={editingUser.supplierId || ''}
-                                onChange={e => setEditingUser({ ...editingUser, supplierId: e.target.value, active: true })}
-                                className="input-field"
-                            >
-                                <option value="">Selecione um fornecedor cadastrado...</option>
-                                {filteredSuppliers.map(s => (
-                                    <option key={s.id} value={s.id}>
-                                        {s.name}{s.cnpj ? ` — ${s.cnpj}` : ''}
-                                    </option>
-                                ))}
-                            </select>
+
+                            <div className="max-h-48 overflow-y-auto p-2 bg-slate-50 dark:bg-slate-900/40 rounded-xl border border-slate-200/50 dark:border-slate-700 space-y-1 custom-scrollbar">
+                                {filteredSuppliers.length === 0 ? (
+                                    <p className="text-xs text-slate-500 italic text-center py-4">Nenhuma empresa encontrada.</p>
+                                ) : (
+                                    filteredSuppliers.map((s) => {
+                                        const checked = selectedSupplierIds.includes(s.id);
+                                        return (
+                                            <label
+                                                key={s.id}
+                                                className={`flex items-start gap-2.5 p-2 rounded-lg cursor-pointer transition-colors ${
+                                                    checked
+                                                        ? 'bg-teal-500/15 text-slate-900 dark:text-white'
+                                                        : 'hover:bg-white dark:hover:bg-slate-800/80 text-slate-700 dark:text-slate-300'
+                                                }`}
+                                            >
+                                                <input
+                                                    type="checkbox"
+                                                    checked={checked}
+                                                    onChange={() => handleToggleSupplier(s.id)}
+                                                    className="mt-0.5 rounded border-slate-400 text-teal-500 focus:ring-teal-500"
+                                                />
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="text-xs font-bold leading-snug truncate">{s.name}</div>
+                                                    {s.cnpj && (
+                                                        <div className="text-[10px] text-slate-400 font-mono">{s.cnpj}</div>
+                                                    )}
+                                                </div>
+                                            </label>
+                                        );
+                                    })
+                                )}
+                            </div>
+
                             <p className="text-[11px] text-slate-400 leading-relaxed">
-                                Este usuário terá acesso <strong>exclusivo e somente leitura</strong> (visualizar, baixar e imprimir) aos lançamentos e prestações de contas vinculados a este fornecedor.
+                                Você pode vincular <strong>uma ou mais empresas</strong> à mesma conta. Este usuário terá acesso <strong>somente leitura</strong> (visualizar, baixar e imprimir todos os documentos) às notas, prestações e contratos dessas empresas.
                             </p>
                         </div>
                     )}

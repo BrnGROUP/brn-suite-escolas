@@ -277,9 +277,9 @@ const ContractsTable: React.FC<ContractTableProps> = ({
                                     >
                                         <span className="material-symbols-outlined text-lg">description</span>
                                     </button>
-                                    {!isSupplier && (
+                                    {onPrintAll && (
                                         <button
-                                            onClick={() => onPrintAll?.(contract)}
+                                            onClick={() => onPrintAll(contract)}
                                             className="px-2.5 py-2 bg-cyan-500/10 text-cyan-400 hover:bg-cyan-500 hover:text-white border border-cyan-500/20 rounded-xl transition-all flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider"
                                             title="Imprimir Todos os Documentos (Cotações 1-3, Ata, Consolidação, Ordem e Contrato)"
                                         >

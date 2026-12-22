@@ -1,6 +1,6 @@
 import React from 'react';
 import { User, UserRole } from '../../types';
-import { isUserPendingApproval } from '../../lib/permissions';
+import { getUserSupplierIds, isUserPendingApproval } from '../../lib/permissions';
 
 interface ApprovalsSectionProps {
     users: User[];
@@ -21,8 +21,8 @@ const ApprovalsSection: React.FC<ApprovalsSectionProps> = ({ users, onEdit }) =>
         if (u.role === UserRole.TECNICO_GEE && !(u.assignedSchools && u.assignedSchools.length > 0)) {
             reasons.push({ icon: 'map', label: 'SEM ESCOLAS DA GEE VINCULADAS', color: 'text-orange-400' });
         }
-        if (u.role === UserRole.FORNECEDOR && !u.supplierId) {
-            reasons.push({ icon: 'local_shipping', label: 'SEM FORNECEDOR VINCULADO', color: 'text-teal-400' });
+        if (u.role === UserRole.FORNECEDOR && getUserSupplierIds(u).length === 0) {
+            reasons.push({ icon: 'local_shipping', label: 'SEM EMPRESA / FORNECEDOR VINCULADO', color: 'text-teal-400' });
         }
         return reasons;
     };

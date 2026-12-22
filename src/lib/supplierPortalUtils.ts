@@ -16,6 +16,9 @@ export interface SupplierInvoiceRecord {
   entryIds: string[];
   batchId: string | null;
   isRateio: boolean;
+  supplierId: string;
+  supplierName: string;
+  supplierCnpj: string | null;
   schoolId: string;
   schoolName: string;
   programId: string;
@@ -34,6 +37,7 @@ export interface SupplierInvoiceRecord {
   attachments: SupplierInvoiceAttachment[];
   hasComprovante: boolean;
   hasNotaFiscal: boolean;
+  hasPrestacaoCompleta: boolean;
   hasProcess: boolean;
   processId: string | null;
   processStatus: string | null;
@@ -43,6 +47,7 @@ export interface SupplierInvoiceRecord {
 }
 
 export interface SupplierPortalFilters {
+  supplierId?: string;
   schoolId: string;
   programId: string;
   paymentState: 'all' | 'a_receber' | 'pago' | 'com_comprovante' | 'estornado';
@@ -101,11 +106,6 @@ const mergeAttachments = (entryAtts: any[], procAtts: any[]): SupplierInvoiceAtt
     if (!Array.isArray(list)) return;
     list.forEach((a) => {
       if (!a?.url || seen.has(a.url)) return;
-      const catNorm = String(a.category || '').toLowerCase();
-      // Never expose full internal accountability dossier (contains competitor quotes / Ata / Consolidacao) to suppliers
-      if (catNorm.includes('prestação completa') || catNorm.includes('prestacao completa') || catNorm.includes('ata de assembleia') || catNorm.includes('consolida')) {
-        return;
-      }
       seen.add(a.url);
       out.push({
         id: a.id,
@@ -140,8 +140,13 @@ export const buildSupplierInvoices = (params: {
   entries: any[];
   processes: any[];
   supplierId?: string | null;
+  supplierIds?: string[];
 }): SupplierInvoiceRecord[] => {
-  const { entries = [], processes = [], supplierId } = params;
+  const { entries = [], processes = [], supplierId, supplierIds } = params;
+  const linkedSupplierSet = new Set<string>([
+    ...(supplierId ? [supplierId] : []),
+    ...(Array.isArray(supplierIds) ? supplierIds.filter(Boolean) : []),
+  ]);
 
   const activeEntries = entries.filter(
     (e) => e && !e.is_suspended && e.type === 'Saída'
@@ -203,6 +208,10 @@ export const buildSupplierInvoices = (params: {
       const cat = String(a.category || a.name || '').toLowerCase();
       return cat.includes('nota') || cat.includes('nf') || cat.includes('danfe');
     });
+    const hasPrestacaoCompleta = mergedAttachments.some((a) => {
+      const cat = String(a.category || '').toLowerCase();
+      return cat.includes('prestação completa') || cat.includes('prestacao completa');
+    });
 
     // Resolve consolidated payment state (estornado if all estornado, pago if any paid/reconciled, else a_receber)
     const states = group.map((e) => classifySupplierPaymentState(e.status));
@@ -213,12 +222,12 @@ export const buildSupplierInvoices = (params: {
       paymentState = 'pago';
     }
 
-    // Find this supplier's own quote index in the process (never exposing competitors)
+    // Find this supplier's own quote index in the process
     let myQuoteIndex: number | null = null;
     if (hydratedProcess?.accountability_quotes && Array.isArray(hydratedProcess.accountability_quotes)) {
       const idx = hydratedProcess.accountability_quotes.findIndex(
         (q: any) =>
-          (supplierId && q.supplier_id === supplierId) ||
+          (q.supplier_id && linkedSupplierSet.has(q.supplier_id)) ||
           q.is_winner === true
       );
       if (idx >= 0) myQuoteIndex = idx;
@@ -233,11 +242,18 @@ export const buildSupplierInvoices = (params: {
       ? stripRateioRubricSuffix(primary.description || '', primary.rubrics?.name)
       : String(primary.description || 'Fornecimento');
 
+    const resolvedSupplierId = primary.supplier_id || primary.suppliers?.id || '';
+    const resolvedSupplierName = primary.suppliers?.name || 'Empresa';
+    const resolvedSupplierCnpj = primary.suppliers?.cnpj || null;
+
     records.push({
       id: primary.id,
       entryIds,
       batchId: primary.batch_id || null,
       isRateio,
+      supplierId: resolvedSupplierId,
+      supplierName: resolvedSupplierName,
+      supplierCnpj: resolvedSupplierCnpj,
       schoolId: primary.school_id,
       schoolName: primary.schools?.name || 'Escola',
       programId: primary.program_id || '',
@@ -256,6 +272,7 @@ export const buildSupplierInvoices = (params: {
       attachments: mergedAttachments,
       hasComprovante,
       hasNotaFiscal,
+      hasPrestacaoCompleta,
       hasProcess: Boolean(hydratedProcess),
       processId: hydratedProcess?.id || null,
       processStatus: hydratedProcess?.status || null,
@@ -281,6 +298,7 @@ export const filterSupplierInvoices = (
   const searchNumeric = searchRaw.replace(/[r$\s.]/g, '').replace(',', '.');
 
   return invoices.filter((inv) => {
+    if (filters.supplierId && inv.supplierId !== filters.supplierId) return false;
     if (filters.schoolId && inv.schoolId !== filters.schoolId) return false;
     if (filters.programId && inv.programId !== filters.programId) return false;
 
@@ -296,7 +314,7 @@ export const filterSupplierInvoices = (
     if (searchRaw) {
       const valueBr = inv.value.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       const valueFixed = inv.value.toFixed(2);
-      const hay = `${inv.description} ${inv.schoolName} ${inv.programName} ${inv.rubricName} ${inv.documentNumber || ''} ${valueBr}`.toLowerCase();
+      const hay = `${inv.description} ${inv.schoolName} ${inv.programName} ${inv.rubricName} ${inv.supplierName} ${inv.documentNumber || ''} ${valueBr}`.toLowerCase();
       const matchesText = hay.includes(searchRaw);
       const matchesNum = Boolean(searchNumeric && !Number.isNaN(Number(searchNumeric)) && (valueFixed.includes(searchNumeric) || valueBr.includes(searchRaw)));
       if (!matchesText && !matchesNum) return false;
@@ -425,6 +443,7 @@ export const buildSupplierStatementCSV = (invoices: SupplierInvoiceRecord[]): st
   const headers = [
     'Data NF',
     'Nº NF',
+    'Empresa',
     'Escola',
     'Descrição',
     'Programa',
@@ -440,6 +459,7 @@ export const buildSupplierStatementCSV = (invoices: SupplierInvoiceRecord[]): st
   const rows = invoices.map((inv) => [
     fmtDateBR(inv.invoiceDate || inv.date),
     inv.documentNumber || '',
+    inv.supplierName || '',
     inv.schoolName,
     inv.description,
     inv.programName,

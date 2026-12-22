@@ -9,15 +9,19 @@ import {
 } from '../lib/supplierPortalUtils';
 import {
   generateAditivoHTML,
+  generateAllContractDocumentsHTML,
+  generateAllDocumentsHTML,
+  generateAtaHTML,
+  generateConsolidacaoHTML,
   generateContratoGasHTML,
   generateContratoServicoHTML,
-  generateCotacaoHTML,
   generateOrdemHTML,
   generateReciboHTML,
 } from '../lib/documentTemplates';
 import { formatCNPJ, getContractPrintTitle, getDocumentPrintTitle, printDocument } from '../lib/printUtils';
 import { useOrderAuthorizationRules } from '../hooks/useOrderAuthorizationRules';
 import { useToast } from '../context/ToastContext';
+import { supabase } from '../lib/supabaseClient';
 import SupplierSummaryCards from '../components/supplier/SupplierSummaryCards';
 import SupplierInvoicesList from '../components/supplier/SupplierInvoicesList';
 import SupplierSchoolsSummary from '../components/supplier/SupplierSchoolsSummary';
@@ -27,6 +31,7 @@ import EntryDocsModal from '../components/financial/EntryDocsModal';
 type SupplierTab = 'invoices' | 'contracts' | 'schools';
 
 const INITIAL_FILTERS: SupplierPortalFilters = {
+  supplierId: '',
   schoolId: '',
   programId: '',
   paymentState: 'all',
@@ -44,64 +49,82 @@ const SupplierPortal: React.FC<{ user: User }> = ({ user }) => {
 
   const portal = useSupplierPortal(user, filters);
 
-  const supplierDisplayName = portal.supplierProfile?.name || user.name;
-  const supplierCnpj = portal.supplierProfile?.cnpj || null;
+  const supplierDisplayName = portal.hasMultipleSuppliers && !filters.supplierId
+    ? `${user.name} (${portal.supplierProfiles.length} Empresas)`
+    : (portal.activeSupplierProfile?.name || portal.supplierProfile?.name || user.name);
+  const supplierCnpj = portal.activeSupplierProfile?.cnpj || (!portal.hasMultipleSuppliers ? portal.supplierProfile?.cnpj : null) || null;
 
-  const handlePrintOrder = (inv: SupplierInvoiceRecord) => {
-    if (!inv.process) {
-      addToast('A Ordem de Compra/Serviço fica disponível assim que a escola concluir a prestação.', 'info');
-      return;
-    }
+  const handlePrintDoc = async (
+    inv: SupplierInvoiceRecord,
+    docType: 'ata' | 'consolidacao' | 'ordem' | 'recibo' | 'todos'
+  ) => {
     try {
-      const html = generateOrdemHTML(inv.process, { customRules: orderAuthRules });
-      printDocument(html, getDocumentPrintTitle('ordem', inv.process));
-    } catch (err: any) {
-      addToast('Erro ao gerar Ordem: ' + err.message, 'error');
-    }
-  };
+      if (!inv.process) {
+        if (docType !== 'recibo') {
+          addToast('Este documento fica disponível assim que a escola concluir a prestação de contas.', 'info');
+          return;
+        }
+        // Recibo Avulso: fetch complete school & supplier info so receipt renders with CNPJ/address/stamp
+        const { data: fullEntry } = await supabase
+          .from('financial_entries')
+          .select('*, schools(*), programs(name), rubrics(name), suppliers(*), payment_methods(name)')
+          .eq('id', inv.id)
+          .maybeSingle();
 
-  const handlePrintReceipt = (inv: SupplierInvoiceRecord) => {
-    try {
-      if (inv.process) {
-        const html = generateReciboHTML(inv.process);
-        printDocument(html, getDocumentPrintTitle('recibo', inv.process));
+        const resolvedSupplier =
+          fullEntry?.suppliers ||
+          portal.supplierProfiles.find((s) => s.id === inv.supplierId) ||
+          portal.supplierProfile;
+
+        const directProcess: any = {
+          id: inv.id,
+          financial_entries: [
+            {
+              ...(fullEntry || inv.primaryEntry),
+              value: -inv.value,
+              suppliers: resolvedSupplier,
+            },
+          ],
+          quotes: [],
+          items: [],
+        };
+        const html = generateReciboHTML(directProcess);
+        printDocument(html, getDocumentPrintTitle(directProcess, 'recibo'));
         return;
       }
-      // Recibo Avulso directly from primaryEntry + supplierProfile
-      const directProcess: any = {
-        id: inv.id,
-        financial_entries: [
-          {
-            ...inv.primaryEntry,
-            value: -inv.value,
-            suppliers: inv.primaryEntry?.suppliers || portal.supplierProfile,
-          },
-        ],
-        quotes: [],
-        items: [],
-      };
-      const html = generateReciboHTML(directProcess);
-      printDocument(html, getDocumentPrintTitle('recibo', directProcess));
-    } catch (err: any) {
-      addToast('Erro ao gerar Recibo: ' + err.message, 'error');
-    }
-  };
 
-  const handlePrintMyQuote = (inv: SupplierInvoiceRecord) => {
-    if (!inv.process || inv.myQuoteIndex === null) {
-      addToast('Cotação não disponível para este fornecimento.', 'info');
-      return;
-    }
-    try {
-      const html = generateCotacaoHTML(inv.process, inv.myQuoteIndex);
-      printDocument(html, getDocumentPrintTitle('cotacao', inv.process));
+      const fullProcess = await portal.hydrateProcessForPrint(inv.process);
+      let html = '';
+      switch (docType) {
+        case 'ata':
+          html = generateAtaHTML(fullProcess);
+          break;
+        case 'consolidacao':
+          html = generateConsolidacaoHTML(fullProcess);
+          break;
+        case 'ordem':
+          html = generateOrdemHTML(fullProcess, { customRules: orderAuthRules });
+          break;
+        case 'recibo':
+          html = generateReciboHTML(fullProcess);
+          break;
+        case 'todos':
+          html = generateAllDocumentsHTML(fullProcess, { customRules: orderAuthRules });
+          break;
+      }
+      printDocument(html, getDocumentPrintTitle(fullProcess, docType));
     } catch (err: any) {
-      addToast('Erro ao gerar Cotação: ' + err.message, 'error');
+      addToast('Erro ao gerar documento: ' + (err?.message || 'falha inesperada'), 'error');
     }
   };
 
   const handlePrintContract = (contract: any) => {
     try {
+      const matchedSupplier =
+        contract.suppliers ||
+        portal.supplierProfiles.find((s) => s.id === contract.supplier_id) ||
+        portal.supplierProfile;
+
       const proc: any = {
         id: contract.id,
         contract,
@@ -110,7 +133,7 @@ const SupplierPortal: React.FC<{ user: User }> = ({ user }) => {
           schools: contract.schools,
           programs: contract.programs,
           rubrics: contract.rubrics,
-          suppliers: contract.suppliers || portal.supplierProfile,
+          suppliers: matchedSupplier,
           date: contract.start_date,
           value: -(contract.total_value || 0),
         },
@@ -125,9 +148,24 @@ const SupplierPortal: React.FC<{ user: User }> = ({ user }) => {
       } else {
         html = generateContratoServicoHTML(proc);
       }
-      printDocument(html, getContractPrintTitle(contract));
+      printDocument(html, getContractPrintTitle(proc));
     } catch (err: any) {
       addToast('Erro ao gerar Contrato: ' + err.message, 'error');
+    }
+  };
+
+  const handlePrintAllContractDocs = async (contract: any) => {
+    try {
+      const fullProc = await portal.fetchContractProcessForPrint(contract);
+      if (!fullProc) {
+        addToast('Este contrato ainda não possui processo de cotação vinculado — imprimindo somente o contrato.', 'info');
+        handlePrintContract(contract);
+        return;
+      }
+      const html = generateAllContractDocumentsHTML(fullProc, { customRules: orderAuthRules });
+      printDocument(html, getDocumentPrintTitle(fullProc, 'todos', { isContract: true }));
+    } catch (err: any) {
+      addToast('Erro ao gerar pacote de documentos do contrato: ' + (err?.message || 'falha inesperada'), 'error');
     }
   };
 
@@ -170,7 +208,8 @@ const SupplierPortal: React.FC<{ user: User }> = ({ user }) => {
   };
 
   const hasActiveFilters = Boolean(
-    filters.schoolId ||
+    filters.supplierId ||
+      filters.schoolId ||
       filters.programId ||
       filters.paymentState !== 'all' ||
       filters.startDate ||
@@ -181,45 +220,88 @@ const SupplierPortal: React.FC<{ user: User }> = ({ user }) => {
   return (
     <div className="flex flex-col gap-6 pb-16 animate-in fade-in">
       {/* Header Banner */}
-      <div className="bg-[#0f172a] border border-white/10 rounded-3xl p-5 md:p-6 shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-start gap-4">
-          <div className="w-12 h-12 rounded-2xl bg-cyan-500/15 border border-cyan-500/25 flex items-center justify-center text-cyan-400 shrink-0">
-            <span className="material-symbols-outlined text-2xl">storefront</span>
-          </div>
-          <div>
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="text-lg md:text-xl font-black text-white uppercase tracking-tight">
-                {supplierDisplayName}
-              </h1>
-              <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
-                Portal do Fornecedor
-              </span>
+      <div className="bg-[#0f172a] border border-white/10 rounded-3xl p-5 md:p-6 shadow-xl flex flex-col gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex items-start gap-4">
+            <div className="w-12 h-12 rounded-2xl bg-cyan-500/15 border border-cyan-500/25 flex items-center justify-center text-cyan-400 shrink-0">
+              <span className="material-symbols-outlined text-2xl">storefront</span>
             </div>
-            <p className="text-xs text-slate-400 mt-1">
-              {supplierCnpj ? `CNPJ/CPF: ${formatCNPJ(supplierCnpj)} • ` : ''}
-              Acompanhe suas notas fiscais, pagamentos recebidos, valores a receber, contratos e documentos em um só lugar.
-            </p>
+            <div>
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h1 className="text-lg md:text-xl font-black text-white uppercase tracking-tight">
+                  {supplierDisplayName}
+                </h1>
+                <span className="px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-widest bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                  Portal do Fornecedor
+                </span>
+              </div>
+              <p className="text-xs text-slate-400 mt-1">
+                {supplierCnpj ? `CNPJ/CPF: ${formatCNPJ(supplierCnpj)} • ` : ''}
+                Acompanhe suas notas fiscais, pagamentos recebidos, valores a receber, contratos e todos os documentos das prestações de contas.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleExportPDF}
+              className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all"
+            >
+              <span className="material-symbols-outlined text-base text-rose-400">picture_as_pdf</span>
+              Extrato PDF
+            </button>
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              className="px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500 text-emerald-300 hover:text-slate-950 border border-emerald-500/30 text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all"
+            >
+              <span className="material-symbols-outlined text-base">table_view</span>
+              Extrato Excel
+            </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handleExportPDF}
-            className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all"
-          >
-            <span className="material-symbols-outlined text-base text-rose-400">picture_as_pdf</span>
-            Extrato PDF
-          </button>
-          <button
-            type="button"
-            onClick={handleExportExcel}
-            className="px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500 text-emerald-300 hover:text-slate-950 border border-emerald-500/30 text-[11px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all"
-          >
-            <span className="material-symbols-outlined text-base">table_view</span>
-            Extrato Excel
-          </button>
-        </div>
+        {/* Multi-company quick switcher bar */}
+        {portal.hasMultipleSuppliers && (
+          <div className="pt-3 border-t border-white/10 flex flex-wrap items-center gap-2">
+            <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 mr-1 flex items-center gap-1">
+              <span className="material-symbols-outlined text-sm text-teal-400">apartment</span>
+              Minhas Empresas:
+            </span>
+            <button
+              type="button"
+              onClick={() => setFilters((prev) => ({ ...prev, supplierId: '', schoolId: '' }))}
+              className={`px-3 py-1.5 rounded-xl text-[11px] font-black uppercase tracking-wider border transition-all ${
+                !filters.supplierId
+                  ? 'bg-teal-500 text-slate-950 border-teal-400 shadow-lg shadow-teal-500/20'
+                  : 'bg-white/5 text-slate-300 border-white/10 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              Todas ({portal.supplierProfiles.length})
+            </button>
+            {portal.supplierProfiles.map((sup) => {
+              const active = filters.supplierId === sup.id;
+              return (
+                <button
+                  key={sup.id}
+                  type="button"
+                  onClick={() => setFilters((prev) => ({ ...prev, supplierId: sup.id, schoolId: '' }))}
+                  className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border transition-all flex items-center gap-1.5 ${
+                    active
+                      ? 'bg-teal-500/20 text-teal-200 border-teal-400 shadow-sm'
+                      : 'bg-white/5 text-slate-300 border-white/10 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <span className="truncate max-w-[200px]">{sup.name}</span>
+                  {sup.cnpj && (
+                    <span className="text-[9px] font-mono opacity-75">{formatCNPJ(sup.cnpj)}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* KPI Cards */}
@@ -246,7 +328,7 @@ const SupplierPortal: React.FC<{ user: User }> = ({ user }) => {
               </span>
               <input
                 type="text"
-                placeholder="Descrição, nº NF, valor ou escola..."
+                placeholder="Descrição, nº NF, valor, empresa ou escola..."
                 value={filters.search}
                 onChange={(e) => setFilters((prev) => ({ ...prev, search: e.target.value }))}
                 className="w-full h-10 bg-black/40 border border-white/10 rounded-xl pl-9 pr-3 text-xs text-white outline-none focus:border-primary"
@@ -388,9 +470,8 @@ const SupplierPortal: React.FC<{ user: User }> = ({ user }) => {
           ) : activeTab === 'invoices' ? (
             <SupplierInvoicesList
               invoices={portal.invoices}
-              onPrintOrder={handlePrintOrder}
-              onPrintReceipt={handlePrintReceipt}
-              onPrintMyQuote={handlePrintMyQuote}
+              hasMultipleSuppliers={portal.hasMultipleSuppliers}
+              onPrintDoc={handlePrintDoc}
               onOpenDocs={(inv) => setDocsModalEntry(inv.primaryEntry)}
             />
           ) : activeTab === 'contracts' ? (
@@ -400,6 +481,7 @@ const SupplierPortal: React.FC<{ user: User }> = ({ user }) => {
               canDelete={false}
               isSupplier={true}
               onPrint={handlePrintContract}
+              onPrintAll={handlePrintAllContractDocs}
             />
           ) : (
             <SupplierSchoolsSummary
@@ -413,7 +495,7 @@ const SupplierPortal: React.FC<{ user: User }> = ({ user }) => {
         </div>
       </div>
 
-      {/* Document & Attachment Modal (strictly scoped to Fornecedor) */}
+      {/* Document & Attachment Modal (all accountability docs & attachments for this invoice) */}
       <EntryDocsModal
         isOpen={Boolean(docsModalEntry)}
         onClose={() => setDocsModalEntry(null)}

@@ -49,7 +49,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         try {
             let { data, error } = await supabase
                 .from('users')
-                .select('id, name, email, role, school_id, supplier_id, assigned_schools, active, gee, avatar_url')
+                .select('id, name, email, role, school_id, supplier_id, assigned_suppliers, assigned_schools, active, gee, avatar_url')
                 .eq('id', userId)
                 .maybeSingle();
 
@@ -67,7 +67,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 if (claimed) {
                     const { data: refreshed, error: refreshError } = await supabase
                         .from('users')
-                        .select('id, name, email, role, school_id, supplier_id, assigned_schools, active, gee, avatar_url')
+                        .select('id, name, email, role, school_id, supplier_id, assigned_suppliers, assigned_schools, active, gee, avatar_url')
                         .eq('id', userId)
                         .single();
                     
@@ -80,13 +80,23 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             }
 
             if (data) {
+                const rawAssignedSuppliers: string[] = Array.isArray((data as any).assigned_suppliers)
+                    ? (data as any).assigned_suppliers.filter(Boolean)
+                    : [];
+                const mergedSuppliers = Array.from(
+                    new Set([
+                        ...(data.supplier_id ? [data.supplier_id] : []),
+                        ...rawAssignedSuppliers
+                    ])
+                );
                 const userObj: User = {
                     id: data.id,
                     name: data.name,
                     email: data.email,
                     role: data.role as UserRole,
                     schoolId: data.school_id,
-                    supplierId: data.supplier_id,
+                    supplierId: data.supplier_id || mergedSuppliers[0],
+                    assignedSuppliers: mergedSuppliers,
                     assignedSchools: data.assigned_schools,
                     active: data.active,
                     gee: data.gee,

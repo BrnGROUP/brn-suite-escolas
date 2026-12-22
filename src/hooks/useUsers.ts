@@ -37,6 +37,7 @@ export interface UserForm {
     role: UserRole;
     schoolId?: string;
     supplierId?: string;
+    assignedSuppliers?: string[];
     gee?: string;
     assignedSchools?: string[];
     active: boolean;
@@ -77,18 +78,27 @@ export const useUsers = (currentUser: User) => {
         queryFn: async () => {
             const { data, error } = await supabase.from('users').select('*').order('name');
             if (error) throw error;
-            return (data || []).map(u => ({
-                id: u.id,
-                name: u.name,
-                email: u.email,
-                role: u.role as UserRole,
-                schoolId: u.school_id,
-                supplierId: u.supplier_id,
-                assignedSchools: u.assigned_schools,
-                active: u.active ?? true,
-                gee: u.gee,
-                avatar_url: u.avatar_url
-            })) as User[];
+            return (data || []).map(u => {
+                const mergedSuppliers = Array.from(
+                    new Set([
+                        ...(u.supplier_id ? [u.supplier_id] : []),
+                        ...(Array.isArray((u as any).assigned_suppliers) ? (u as any).assigned_suppliers.filter(Boolean) : []),
+                    ])
+                );
+                return {
+                    id: u.id,
+                    name: u.name,
+                    email: u.email,
+                    role: u.role as UserRole,
+                    schoolId: u.school_id,
+                    supplierId: u.supplier_id || mergedSuppliers[0],
+                    assignedSuppliers: mergedSuppliers,
+                    assignedSchools: u.assigned_schools,
+                    active: u.active ?? true,
+                    gee: u.gee,
+                    avatar_url: u.avatar_url
+                };
+            }) as User[];
         }
     });
 
@@ -179,6 +189,7 @@ export const useUsers = (currentUser: User) => {
                     active: userData.active,
                     schoolId: userData.school_id,
                     supplierId: userData.supplier_id,
+                    assignedSuppliers: userData.assigned_suppliers,
                     assignedSchools: userData.assigned_schools,
                 });
                 await logAuditEvent({
@@ -196,11 +207,12 @@ export const useUsers = (currentUser: User) => {
                             role: previous.role,
                             school_id: previous.schoolId || null,
                             supplier_id: previous.supplierId || null,
+                            assigned_suppliers: previous.assignedSuppliers || [],
                             gee: previous.gee || null,
                             active: previous.active ?? true,
                         },
                         userData,
-                        ['name', 'role', 'school_id', 'supplier_id', 'gee', 'active']
+                        ['name', 'role', 'school_id', 'supplier_id', 'assigned_suppliers', 'gee', 'active']
                     ) : null,
                 });
             } else {
@@ -465,12 +477,19 @@ export const useUsers = (currentUser: User) => {
         if (!editingUser) return;
         if (!editingUser.name.trim() || !editingUser.email.trim()) return addToast('Nome e Email são obrigatórios', 'warning');
 
+        const normalizedSuppliers = Array.from(
+            new Set([
+                ...(Array.isArray(editingUser.assignedSuppliers) ? editingUser.assignedSuppliers.filter(Boolean) : []),
+                ...(editingUser.supplierId ? [editingUser.supplierId] : []),
+            ])
+        );
+
         if (editingUser.active) {
             if ((editingUser.role === UserRole.DIRETOR || editingUser.role === UserRole.CLIENTE) && !editingUser.schoolId) {
                 return addToast(`Selecione uma escola para vincular ao cargo ${editingUser.role}.`, 'warning');
             }
-            if (editingUser.role === UserRole.FORNECEDOR && !editingUser.supplierId) {
-                return addToast('Selecione o fornecedor já cadastrado para vincular a este usuário.', 'warning');
+            if (editingUser.role === UserRole.FORNECEDOR && normalizedSuppliers.length === 0) {
+                return addToast('Selecione ao menos um fornecedor cadastrado para vincular a este usuário.', 'warning');
             }
             if (editingUser.role === UserRole.TECNICO_GEE && (!editingUser.assignedSchools || editingUser.assignedSchools.length === 0)) {
                 return addToast('Selecione ao menos uma escola da GEE para este Técnico.', 'warning');
@@ -482,7 +501,8 @@ export const useUsers = (currentUser: User) => {
             email: editingUser.email.trim().toLowerCase(),
             role: editingUser.role,
             school_id: (editingUser.role === UserRole.DIRETOR || editingUser.role === UserRole.CLIENTE) ? (editingUser.schoolId || null) : null,
-            supplier_id: editingUser.role === UserRole.FORNECEDOR ? (editingUser.supplierId || null) : null,
+            supplier_id: editingUser.role === UserRole.FORNECEDOR ? (normalizedSuppliers[0] || null) : null,
+            assigned_suppliers: editingUser.role === UserRole.FORNECEDOR ? normalizedSuppliers : [],
             gee: editingUser.role === UserRole.TECNICO_GEE ? (editingUser.gee || null) : null,
             assigned_schools: editingUser.role === UserRole.TECNICO_GEE ? (editingUser.assignedSchools || []) : null,
             active: editingUser.active,

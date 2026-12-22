@@ -193,15 +193,30 @@ export function canModifyUserPermissions(currentUser: User | null | undefined, t
 }
 
 /**
+ * Returns all unique supplier IDs linked to a user (supporting both legacy single supplierId and assignedSuppliers).
+ */
+export function getUserSupplierIds(user: Pick<User, 'supplierId' | 'assignedSuppliers'> | null | undefined): string[] {
+  if (!user) return [];
+  const ids = new Set<string>();
+  if (user.supplierId) ids.add(user.supplierId);
+  if (Array.isArray(user.assignedSuppliers)) {
+    user.assignedSuppliers.forEach((id) => {
+      if (id) ids.add(id);
+    });
+  }
+  return Array.from(ids);
+}
+
+/**
  * Checks if a user still needs approval / entity linking before entering the main app.
  */
-export function isUserPendingApproval(user: Pick<User, 'role' | 'active' | 'schoolId' | 'assignedSchools' | 'supplierId'> | null | undefined): boolean {
+export function isUserPendingApproval(user: Pick<User, 'role' | 'active' | 'schoolId' | 'assignedSchools' | 'supplierId' | 'assignedSuppliers'> | null | undefined): boolean {
   if (!user) return true;
   if (user.active === false) return true;
   if (user.role === UserRole.ADMIN || user.role === UserRole.OPERADOR) return false;
   if (user.role === UserRole.DIRETOR || user.role === UserRole.CLIENTE) return !user.schoolId;
   if (user.role === UserRole.TECNICO_GEE) return !(user.assignedSchools && user.assignedSchools.length > 0);
-  if (user.role === UserRole.FORNECEDOR) return !user.supplierId;
+  if (user.role === UserRole.FORNECEDOR) return getUserSupplierIds(user).length === 0;
   return true;
 }
 

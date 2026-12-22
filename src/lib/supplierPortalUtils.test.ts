@@ -13,6 +13,7 @@ describe('supplierPortalUtils', () => {
     // Paid invoice with accountability process
     {
       id: 'e-1',
+      supplier_id: 'sup-1',
       school_id: 'sch-1',
       program_id: 'prog-1',
       type: 'Saída',
@@ -28,6 +29,7 @@ describe('supplierPortalUtils', () => {
       schools: { name: 'MANOEL DE MATOS' },
       programs: { name: 'PDDE MANUTENÇÃO' },
       rubrics: { name: 'Manutenção' },
+      suppliers: { id: 'sup-1', name: 'EMPRESA ALPHA LTDA', cnpj: '11.111.111/0001-11' },
       payment_methods: { name: 'PIX' },
       attachments: [
         { name: 'Comprovante PIX', url: 'https://cdn/comp1.pdf', category: 'Comprovante' },
@@ -37,6 +39,7 @@ describe('supplierPortalUtils', () => {
     // Pending rateio split into 2 entries -> MUST unify into 1 invoice of R$ 7.949,23 without accountability process yet
     {
       id: 'e-2a',
+      supplier_id: 'sup-2',
       batch_id: 'batch-1',
       school_id: 'sch-2',
       program_id: 'prog-2',
@@ -52,10 +55,12 @@ describe('supplierPortalUtils', () => {
       schools: { name: 'JUVENAL LOPES' },
       programs: { name: 'ESCOLA DA HORA' },
       rubrics: { name: 'Capital' },
+      suppliers: { id: 'sup-2', name: 'EMPRESA BETA LTDA', cnpj: '22.222.222/0001-22' },
       attachments: [{ name: 'NF 202', url: 'https://cdn/nf202.pdf', category: 'Nota Fiscal' }],
     },
     {
       id: 'e-2b',
+      supplier_id: 'sup-2',
       batch_id: 'batch-1',
       school_id: 'sch-2',
       program_id: 'prog-2',
@@ -112,8 +117,8 @@ describe('supplierPortalUtils', () => {
     },
   ];
 
-  it('unifica rateios em nota unica com valores positivos, vincula prestacao e exclui suspensos', () => {
-    const invoices = buildSupplierInvoices({ entries, processes, supplierId: 'sup-1' });
+  it('unifica rateios em nota unica com valores positivos, vincula prestacao, libera todos anexos e suporta multiplas empresas', () => {
+    const invoices = buildSupplierInvoices({ entries, processes, supplierIds: ['sup-1', 'sup-2'] });
     // 3 records: e-1 (pago), batch-1 (a_receber, unified), e-est (estornado). e-susp excluded.
     expect(invoices).toHaveLength(3);
 
@@ -123,6 +128,8 @@ describe('supplierPortalUtils', () => {
     expect(pendingRateio.paymentState).toBe('a_receber');
     expect(pendingRateio.hasProcess).toBe(false);
     expect(pendingRateio.hasNotaFiscal).toBe(true);
+    expect(pendingRateio.supplierId).toBe('sup-2');
+    expect(pendingRateio.supplierName).toBe('EMPRESA BETA LTDA');
 
     const paid = invoices.find((i) => i.id === 'e-1')!;
     expect(paid.value).toBe(2830);
@@ -130,9 +137,25 @@ describe('supplierPortalUtils', () => {
     expect(paid.hasProcess).toBe(true);
     expect(paid.hasComprovante).toBe(true);
     expect(paid.hasNotaFiscal).toBe(true);
+    expect(paid.hasPrestacaoCompleta).toBe(true);
     expect(paid.myQuoteIndex).toBe(0);
-    // Internal full signed dossier MUST never leak to Fornecedor
-    expect(paid.attachments.some((a) => a.category === 'Prestação Completa')).toBe(false);
+    expect(paid.supplierId).toBe('sup-1');
+    expect(paid.supplierName).toBe('EMPRESA ALPHA LTDA');
+    // Supplier now has full access to all accountability attachments of their own invoices
+    expect(paid.attachments.some((a) => a.category === 'Prestação Completa')).toBe(true);
+
+    // Filter by specific linked company vs consolidated
+    const onlyBeta = filterSupplierInvoices(invoices, {
+      supplierId: 'sup-2',
+      schoolId: '',
+      programId: '',
+      paymentState: 'all',
+      startDate: '',
+      endDate: '',
+      search: '',
+    });
+    expect(onlyBeta).toHaveLength(1);
+    expect(onlyBeta[0]?.id).toBe('e-2a');
   });
 
   it('calcula KPIs positivos (Faturado, Recebido, A Receber e Contratos) e resumo por escola', () => {

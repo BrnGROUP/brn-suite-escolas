@@ -42,19 +42,27 @@ const Users: React.FC<{ user: User }> = ({ user }) => {
             email: '',
             role: UserRole.CLIENTE,
             active: true,
-            assignedSchools: []
+            assignedSchools: [],
+            assignedSuppliers: []
         });
         manager.setShowModal(true);
     };
 
     const handleEdit = (u: User) => {
+        const mergedSuppliers = Array.from(
+            new Set([
+                ...(u.supplierId ? [u.supplierId] : []),
+                ...(u.assignedSuppliers || []),
+            ])
+        );
         manager.setEditingUser({
             id: u.id,
             name: u.name,
             email: u.email || '',
             role: u.role,
             schoolId: u.schoolId,
-            supplierId: u.supplierId,
+            supplierId: mergedSuppliers[0],
+            assignedSuppliers: mergedSuppliers,
             gee: u.gee,
             assignedSchools: u.assignedSchools || [],
             active: u.active ?? true,

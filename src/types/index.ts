@@ -30,6 +30,7 @@ export interface User {
     role: UserRole;
     schoolId?: string;
     supplierId?: string;
+    assignedSuppliers?: string[];
     assignedSchools?: string[];
     active?: boolean; // Status do usuário (ativo/inativo)
     gee?: string; // GEE do técnico (apenas para Técnico GEE)

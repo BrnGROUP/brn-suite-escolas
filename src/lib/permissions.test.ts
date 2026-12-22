@@ -4,6 +4,7 @@ import {
   canModifyUserPermissions,
   DEFAULT_ROLE_PERMISSIONS,
   getDefaultRouteForRole,
+  getUserSupplierIds,
   isUserPendingApproval,
   resolveEffectivePermission,
 } from './permissions';
@@ -109,8 +110,10 @@ describe('permissions RBAC engine', () => {
   });
 
   it('retém usuarios pendentes sem vinculo (Escola, GEE ou Fornecedor) na aprovacao', () => {
-    expect(isUserPendingApproval(makeUser({ role: UserRole.FORNECEDOR, supplierId: undefined }))).toBe(true);
+    expect(isUserPendingApproval(makeUser({ role: UserRole.FORNECEDOR, supplierId: undefined, assignedSuppliers: [] }))).toBe(true);
     expect(isUserPendingApproval(makeUser({ role: UserRole.FORNECEDOR, supplierId: 'sup-99' }))).toBe(false);
+    expect(isUserPendingApproval(makeUser({ role: UserRole.FORNECEDOR, supplierId: undefined, assignedSuppliers: ['sup-1', 'sup-2'] }))).toBe(false);
+    expect(getUserSupplierIds(makeUser({ role: UserRole.FORNECEDOR, supplierId: 'sup-1', assignedSuppliers: ['sup-1', 'sup-2'] }))).toEqual(['sup-1', 'sup-2']);
     expect(isUserPendingApproval(makeUser({ role: UserRole.CLIENTE, schoolId: undefined }))).toBe(true);
     expect(isUserPendingApproval(makeUser({ role: UserRole.CLIENTE, schoolId: 'sch-1' }))).toBe(false);
     expect(isUserPendingApproval(makeUser({ role: UserRole.TECNICO_GEE, assignedSchools: [] }))).toBe(true);
