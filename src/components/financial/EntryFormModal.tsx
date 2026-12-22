@@ -17,6 +17,13 @@ const formatDateBR = (raw?: string | null): string => {
 const formatCurrencyBR = (value: number): string =>
     new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Math.abs(Number(value) || 0));
 
+const normalizeSearchText = (text: string): string =>
+    text
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+
 interface EntryFormModalProps {
     isOpen: boolean;
     onClose: () => void;
@@ -117,6 +124,25 @@ const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
         confirmDuplicateSave,
         cancelDuplicateSave
     } = useEntryForm(props);
+
+    const [planItemSearch, setPlanItemSearch] = React.useState('');
+
+    // Reset plan item search when modal closes or school/program scope changes
+    React.useEffect(() => {
+        setPlanItemSearch('');
+    }, [isOpen, selectedSchoolId, selectedProgramId]);
+
+    const filteredPlanItems = React.useMemo(() => {
+        const query = normalizeSearchText(planItemSearch);
+        if (!query) return schoolPlanItems;
+        return schoolPlanItems.filter((it: any) => {
+            if (it.id === selectedPlanItemId) return true;
+            const haystack = normalizeSearchText(
+                `${it.title || ''} ${it.nature || ''} ${it.target_quarter || ''} ${formatCurrencyBR(Number(it.planned_amount || 0))} ${it.planned_amount ?? ''}`
+            );
+            return haystack.includes(query);
+        });
+    }, [schoolPlanItems, planItemSearch, selectedPlanItemId]);
 
     // Close duplicate popup first, or main modal on Escape key press
     React.useEffect(() => {
@@ -256,38 +282,75 @@ const EntryFormModal: React.FC<EntryFormModalProps> = (props) => {
                         />
 
                         {type === 'Saída' && (schoolPlanItems.length > 0 || selectedPlanItemId) && (
-                            <div className="p-4 rounded-2xl bg-cyan-500/5 border border-cyan-500/20 flex flex-col sm:flex-row sm:items-center gap-3">
-                                <div className="flex items-center gap-2 shrink-0">
-                                    <span className="material-symbols-outlined text-cyan-400 text-lg">track_changes</span>
-                                    <div>
-                                        <p className="text-[10px] font-black uppercase tracking-widest text-cyan-300">
-                                            Item do Planejamento Anual (Opcional)
-                                        </p>
-                                        <p className="text-[10px] text-slate-400">
-                                            Vincule para acompanhar o executado direto no item planejado
-                                        </p>
+                            <div className="p-4 rounded-2xl bg-cyan-500/5 border border-cyan-500/20 flex flex-col gap-3 overflow-hidden">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
+                                    <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                                        <span className="material-symbols-outlined text-cyan-400 text-lg shrink-0 mt-0.5 sm:mt-0">track_changes</span>
+                                        <div className="min-w-0">
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                <p className="text-[10px] font-black uppercase tracking-widest text-cyan-300">
+                                                    Item do Planejamento Anual (Opcional)
+                                                </p>
+                                                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-cyan-500/15 text-cyan-200">
+                                                    {planItemSearch.trim()
+                                                        ? `${filteredPlanItems.length} de ${schoolPlanItems.length}`
+                                                        : `${schoolPlanItems.length} ${schoolPlanItems.length === 1 ? 'item' : 'itens'}`}
+                                                </span>
+                                            </div>
+                                            <p className="text-[10px] text-slate-400 leading-snug">
+                                                Vincule para acompanhar o executado direto no item planejado
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <div className="relative w-full sm:w-64 shrink-0">
+                                        <span className="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-[15px] text-slate-500 pointer-events-none">
+                                            search
+                                        </span>
+                                        <input
+                                            type="text"
+                                            aria-label="Pesquisar item do planejamento anual"
+                                            placeholder="Pesquisar item, natureza, valor..."
+                                            value={planItemSearch}
+                                            onChange={(e) => setPlanItemSearch(e.target.value)}
+                                            className="w-full h-9 bg-black/40 border border-white/10 rounded-xl pl-8 pr-7 text-xs text-white placeholder:text-slate-500 outline-none focus:border-cyan-400 transition-colors"
+                                        />
+                                        {planItemSearch && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setPlanItemSearch('')}
+                                                aria-label="Limpar pesquisa de planejamento"
+                                                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition-colors flex items-center"
+                                            >
+                                                <span className="material-symbols-outlined text-[15px]">close</span>
+                                            </button>
+                                        )}
                                     </div>
                                 </div>
-                                <div className="flex-1 flex items-center gap-2">
+                                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 min-w-0 w-full">
                                     <select
                                         aria-label="Vincular a Item do Planejamento Anual"
                                         value={selectedPlanItemId}
                                         onChange={(e) => setSelectedPlanItemId(e.target.value)}
-                                        className="flex-1 h-10 bg-black/40 border border-white/10 rounded-xl px-3 text-xs font-bold text-white outline-none focus:border-cyan-400"
+                                        className="w-full min-w-0 flex-1 h-10 bg-black/40 border border-white/10 rounded-xl px-3 text-xs font-bold text-white outline-none focus:border-cyan-400 truncate"
                                     >
                                         <option value="">Sem vínculo específico (entra no consolidado por rubrica)</option>
-                                        {schoolPlanItems.map((it: any) => (
+                                        {filteredPlanItems.map((it: any) => (
                                             <option key={it.id} value={it.id}>
                                                 {it.title} • {it.nature} • Previsto: {formatCurrencyBR(Number(it.planned_amount || 0))} ({it.target_quarter})
                                             </option>
                                         ))}
+                                        {planItemSearch.trim() && filteredPlanItems.length === 0 && (
+                                            <option value="" disabled>
+                                                Nenhum item encontrado para "{planItemSearch.trim()}"
+                                            </option>
+                                        )}
                                     </select>
                                     {selectedPlanItemId && (
                                         <button
                                             type="button"
                                             onClick={() => setSelectedPlanItemId('')}
                                             title="Desvincular item do planejamento"
-                                            className="px-2.5 h-10 rounded-xl bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 border border-white/10 text-[10px] font-black uppercase tracking-wider shrink-0 transition-all"
+                                            className="w-full sm:w-auto px-3 h-10 rounded-xl bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 border border-white/10 text-[10px] font-black uppercase tracking-wider shrink-0 transition-all"
                                         >
                                             Limpar
                                         </button>
