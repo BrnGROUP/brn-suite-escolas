@@ -412,7 +412,14 @@ const extractOrderContext = (
             parseIsoDateString(contract?.start_date);
         if (baseDateStr) {
             const baseDate = new Date(`${baseDateStr}T12:00:00`);
-            actDate = toIsoDateOnly(getSchoolDayBefore(baseDate, 2));
+            const schoolObj = entry?.schools || entry?.school || rawProcess?.schools || contract?.schools;
+            actDate = toIsoDateOnly(
+                getSchoolDayBefore(baseDate, 2, {
+                    uf: schoolObj?.uf || 'AL',
+                    city: schoolObj?.city || null,
+                    schoolId: schoolObj?.id || entry?.school_id || rawProcess?.school_id || null,
+                })
+            );
         } else {
             actDate = toIsoDateOnly(new Date());
         }

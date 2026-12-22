@@ -18,6 +18,7 @@ import AssetsSection from '../components/settings/AssetsSection';
 import BillingSection from '../components/settings/BillingSection';
 import ModalitiesSection from '../components/settings/ModalitiesSection';
 import ClosureDocConfigSection from '../components/settings/ClosureDocConfigSection';
+import CalendarHolidaysSection from '../components/settings/CalendarHolidaysSection';
 
 const Settings: React.FC<{ user: User }> = ({ user }) => {
   const settings = useSettings(user);
@@ -34,6 +35,7 @@ const Settings: React.FC<{ user: User }> = ({ user }) => {
     { id: 'status', label: 'Status de Movimentação', icon: 'sync_alt', roles: ['Administrador', 'Operador'] },
     { id: 'payment', label: 'Tipos de Pagamento', icon: 'payments', roles: ['Administrador', 'Operador'] },
     { id: 'periods', label: 'Períodos / Semestres', icon: 'calendar_month', roles: ['Administrador', 'Operador'] },
+    { id: 'calendar', label: 'Calendário & Feriados', icon: 'event_busy', roles: ['Administrador', 'Operador'] },
     { id: 'banks', label: 'Contas Bancárias', icon: 'account_balance', roles: ['Administrador', 'Operador'] },
     { id: 'suppliers', label: 'Fornecedores', icon: 'local_shipping', roles: ['Administrador', 'Operador'] },
     { id: 'assets', label: 'Arquivos & Modelos', icon: 'folder_open', roles: ['Administrador', 'Operador'] },
@@ -111,6 +113,10 @@ const Settings: React.FC<{ user: User }> = ({ user }) => {
             )}
 
             {activeTab === 'general' && <ClosureDocConfigSection />}
+
+            {activeTab === 'calendar' && (
+              <CalendarHolidaysSection user={user} schools={settings.schools} />
+            )}
 
             {activeTab === 'rubrics' && (
               <RubricsSection

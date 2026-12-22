@@ -1,4 +1,6 @@
 
+import { isBlockedSchoolDay, SchoolDateContext } from './holidayCalendar';
+
 export const formatCurrency = (value: number) => {
     return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 };
@@ -157,52 +159,43 @@ export const printDocument = (html: string, title?: string) => {
     }
 };
 
-const HOLIDAYS = [
-    '01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '12-25'
-];
-
-export const subtractBusinessDays = (date: Date, days: number): Date => {
+export const subtractBusinessDays = (
+    date: Date,
+    days: number,
+    context?: SchoolDateContext
+): Date => {
     const result = new Date(date);
     let count = 0;
-    while (count < days) {
+    let guard = 0;
+    while (count < days && guard < 365) {
         result.setDate(result.getDate() - 1);
-        const dayOfWeek = result.getDay();
-        const month = String(result.getMonth() + 1).padStart(2, '0');
-        const day = String(result.getDate()).padStart(2, '0');
-        const dateString = `${month}-${day}`;
-
-        if (dayOfWeek !== 0 && dayOfWeek !== 6 && !HOLIDAYS.includes(dateString)) {
+        guard++;
+        if (!isBlockedSchoolDay(result, context)) {
             count++;
         }
     }
     return result;
 };
 
-export const getSchoolDayBefore = (date: Date, daysToSubtract: number = 2): Date => {
-    return subtractBusinessDays(date, daysToSubtract);
+export const getSchoolDayBefore = (
+    date: Date,
+    daysToSubtract: number = 2,
+    context?: SchoolDateContext
+): Date => {
+    return subtractBusinessDays(date, daysToSubtract, context);
 };
 
-export const getQuoteDate = (date: Date): Date => {
+export const getQuoteDate = (date: Date, context?: SchoolDateContext): Date => {
     const target = new Date(date);
     target.setDate(target.getDate() - 20); // 20 days before
-    
-    const isValidDay = (d: Date): boolean => {
-        const dayOfWeek = d.getDay();
-        if (dayOfWeek === 0 || dayOfWeek === 6) return false; // Sunday or Saturday
-        
-        const month = String(d.getMonth() + 1).padStart(2, '0');
-        const day = String(d.getDate()).padStart(2, '0');
-        const dateString = `${month}-${day}`;
-        if (HOLIDAYS.includes(dateString)) return false; // Holiday
-        
-        return true;
-    };
+
+    const isValidDay = (d: Date): boolean => !isBlockedSchoolDay(d, context);
 
     if (isValidDay(target)) return target;
 
     // Search closest valid day: checking offsets like -1, +1, -2, +2, etc.
     let offset = 1;
-    while (offset < 30) {
+    while (offset < 90) {
         // Check days before first (prioritized because quote should be before)
         const dayBefore = new Date(target);
         dayBefore.setDate(dayBefore.getDate() - offset);

@@ -618,4 +618,38 @@ describe('documentTemplates', () => {
             expect(html).not.toContain('Emitido via BRN Suite Escolas em');
         });
     });
+
+    it('deve formatar o primeiro paragrafo da Ata conforme modelo oficial sem duplicar aquisicao de ou PROGRAMA', () => {
+        // Caso 1: descrição já começa com "Aquisição de" -> não duplica
+        const ataFromAquisicao = generateAtaHTML(mockProcess);
+        expect(ataFromAquisicao).toContain('foi realizada uma reunião para analisar as pesquisas de preços para aquisição de <strong>GÁS P13</strong>');
+        expect(ataFromAquisicao).not.toContain('aquisição de <strong>AQUISIÇÃO DE');
+        expect(ataFromAquisicao).toContain('com recursos oriundos do <strong>PROGRAMA PNAE - CUSTEIO</strong>, entre as empresas:');
+
+        // Caso 2: descrição direta sem "Aquisição de" + programa Escola da Hora
+        const fardamentoProcess = {
+            ...mockProcess,
+            financial_entries: {
+                ...mockProcess.financial_entries,
+                description: 'FARDAMENTO PARA OS SERVIDORES',
+                programs: { name: 'Escola da Hora' },
+                rubrics: { name: 'Fardamento' },
+            },
+        };
+        const ataFardamento = generateAtaHTML(fardamentoProcess);
+        expect(ataFardamento).toContain('foi realizada uma reunião para analisar as pesquisas de preços para aquisição de <strong>FARDAMENTO PARA OS SERVIDORES</strong>, com recursos oriundos do <strong>PROGRAMA ESCOLA DA HORA - FARDAMENTO</strong>, entre as empresas:');
+
+        // Caso 3: programa que já começa com "Programa" -> não duplica "PROGRAMA PROGRAMA"
+        const prefixedProgProcess = {
+            ...mockProcess,
+            financial_entries: {
+                ...mockProcess.financial_entries,
+                programs: { name: 'Programa Mais Merenda' },
+                rubrics: { name: 'Custeio' },
+            },
+        };
+        const ataPrefixed = generateAtaHTML(prefixedProgProcess);
+        expect(ataPrefixed).toContain('<strong>PROGRAMA MAIS MERENDA - CUSTEIO</strong>');
+        expect(ataPrefixed).not.toContain('PROGRAMA PROGRAMA');
+    });
 });

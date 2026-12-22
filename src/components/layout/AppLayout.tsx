@@ -3,9 +3,11 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import Sidebar from '../Sidebar';
 import Topbar from '../Topbar';
 import { useAuth } from '../../context/AuthContext';
+import { useCalendarHolidays } from '../../hooks/useCalendarHolidays';
 
 const AppLayout: React.FC = () => {
     const { currentUser, logout, needsSignature } = useAuth();
+    useCalendarHolidays(Boolean(currentUser));
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const location = useLocation();

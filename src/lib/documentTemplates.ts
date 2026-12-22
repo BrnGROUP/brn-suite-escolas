@@ -122,10 +122,17 @@ export const extractDocumentData = (rawProcess: DocumentProcess) => {
             ? getBatchBaseDescription(process.batch_entries)
             : entry?.description) || '';
 
+    const schoolDateContext = {
+        uf: school?.uf || 'AL',
+        city: school?.city || null,
+        schoolId: school?.id || entry?.school_id || (process as any).school_id || null,
+    };
+
     return {
         entry,
         contract,
         school,
+        schoolDateContext,
         program,
         rubricDisplay,
         descriptionDisplay,
@@ -350,11 +357,29 @@ export const getDocumentBaseCSS = (
 };
 
 export const generateAtaHTML = (process: DocumentProcess) => {
-    const { entry, school, program, rubricDisplay, descriptionDisplay, winnerQuote, allQuotes, invoiceDate, secretaryName } = extractDocumentData(process);
+    const { entry, school, schoolDateContext, program, rubricDisplay, descriptionDisplay, winnerQuote, allQuotes, invoiceDate, secretaryName } = extractDocumentData(process);
     const rubricName = rubricDisplay;
 
-    const docDate = getSchoolDayBefore(invoiceDate, 2);
+    const docDate = getSchoolDayBefore(invoiceDate, 2, schoolDateContext);
     const meetingTime = docDate.getDate() % 2 === 0 ? '15:30' : '09:00';
+
+    const rawObject = (descriptionDisplay || entry?.description || '').trim();
+    const upperObject = rawObject.toUpperCase();
+    let objectClause = `para aquisição de <strong>${upperObject}</strong>`;
+    if (/^AQUISI[ÇC][ÃA]O\s+DE\s+/i.test(rawObject)) {
+        const cleaned = rawObject.replace(/^AQUISI[ÇC][ÃA]O\s+DE\s+/i, '').trim().toUpperCase();
+        objectClause = `para aquisição de <strong>${cleaned}</strong>`;
+    } else if (/^(CONTRATA[ÇC][ÃA]O|PRESTA[ÇC][ÃA]O|COMPRA)\s+DE\s+/i.test(rawObject)) {
+        objectClause = `para <strong>${upperObject}</strong>`;
+    }
+
+    const rawProgramName = (program?.name || 'PNAE/FNDE').trim().toUpperCase();
+    const programWithPrefix = rawProgramName.startsWith('PROGRAMA ')
+        ? rawProgramName
+        : `PROGRAMA ${rawProgramName}`;
+    const fullProgramDisplay = rubricName
+        ? `${programWithPrefix} - ${rubricName.trim().toUpperCase()}`
+        : programWithPrefix;
 
     const customStyles = `
         * { box-sizing: border-box; }
@@ -383,7 +408,7 @@ ${getDocumentBaseCSS(customStyles, false, '0')}
 
         <!-- Paragraph 1 -->
         <div class="text-justified" style="font-size: 13px; line-height: 1.65; margin-bottom: 30px;">
-            Às ${meetingTime} horas do dia <strong>${docDate.getDate()} DE ${docDate.toLocaleString('pt-BR', { month: 'long' }).toUpperCase()} DE ${docDate.getFullYear()}</strong>, foi realizada pesquisa de preços para <strong>${(descriptionDisplay || entry?.description || '').toUpperCase()}</strong>, com recursos oriundos do programa <strong>${program?.name || 'PNAE/FNDE'}</strong>${rubricName ? ` - <strong>${rubricName}</strong>` : ''}, entre as empresas:
+            Às ${meetingTime} horas do dia <strong>${docDate.getDate()} DE ${docDate.toLocaleString('pt-BR', { month: 'long' }).toUpperCase()} DE ${docDate.getFullYear()}</strong>, foi realizada uma reunião para analisar as pesquisas de preços ${objectClause}, com recursos oriundos do <strong>${fullProgramDisplay}</strong>, entre as empresas:
         </div>
 
         <!-- Proponents Section -->
@@ -435,7 +460,7 @@ ${getDocumentBaseCSS(customStyles, false, '0')}
 
 
 export const generateConsolidacaoHTML = (process: DocumentProcess) => {
-    const { school, program, rubricDisplay, allQuotes, invoiceDate, entry, paymentDate, contract, directorName } = extractDocumentData(process);
+    const { school, schoolDateContext, program, rubricDisplay, allQuotes, invoiceDate, entry, paymentDate, contract, directorName } = extractDocumentData(process);
     const rubricName = rubricDisplay;
     const items = (process.items || process.accountability_items || []);
 
@@ -447,7 +472,7 @@ export const generateConsolidacaoHTML = (process: DocumentProcess) => {
     };
 
     const targetDate = getExercicioDate();
-    const docDate = getSchoolDayBefore(invoiceDate, 2);
+    const docDate = getSchoolDayBefore(invoiceDate, 2, schoolDateContext);
     const semester = targetDate.getMonth() <= 5 ? 1 : 2;
     const exercicio = `${targetDate.getFullYear()}.${semester}`;
 
@@ -615,7 +640,7 @@ ${getDocumentBaseCSS(customStyles, true, '0')}
 };
 
 export const generateOrdemHTML = (process: DocumentProcess, options?: OrderTemplateOptions) => {
-    const { school, winner, invoiceDate, program, rubricDisplay, entry, contract, directorName } = extractDocumentData(process);
+    const { school, schoolDateContext, winner, invoiceDate, program, rubricDisplay, entry, contract, directorName } = extractDocumentData(process);
     const rubricName = rubricDisplay;
     
     const category = (process.category || contract?.category || entry?.category || '').toUpperCase().trim();
@@ -627,7 +652,7 @@ export const generateOrdemHTML = (process: DocumentProcess, options?: OrderTempl
     );
     const orderTitle = isService ? 'ORDEM DE SERVIÇO' : 'ORDEM DE COMPRA';
     const items = process.items || process.accountability_items || [];
-    const docDate = getSchoolDayBefore(invoiceDate, 2);
+    const docDate = getSchoolDayBefore(invoiceDate, 2, schoolDateContext);
     const dateText = docDate.toLocaleDateString('pt-BR');
     const authorizationText = escapeHtml(
         getOrdemAuthorizationText(process, { docDate, customRules: options?.customRules })
@@ -902,7 +927,7 @@ ${getDocumentBaseCSS(customStyles, false, '0')}
 };
 
 export const generateCotacaoHTML = (process: DocumentProcess, supplierIdx: number = 0) => {
-    const { school, allQuotes, invoiceDate, program, rubricDisplay } = extractDocumentData(process);
+    const { school, schoolDateContext, allQuotes, invoiceDate, program, rubricDisplay } = extractDocumentData(process);
     const rubricName = rubricDisplay;
     const quote = allQuotes[supplierIdx];
 
@@ -910,7 +935,7 @@ export const generateCotacaoHTML = (process: DocumentProcess, supplierIdx: numbe
 
     const supplier = (quote as any).suppliers || (quote as any).supplier;
     const items = process.items || process.accountability_items || [];
-    const quoteDate = getQuoteDate(invoiceDate);
+    const quoteDate = getQuoteDate(invoiceDate, schoolDateContext);
     const dateText = quoteDate.toLocaleDateString('pt-BR');
 
     const rows = [...items];
