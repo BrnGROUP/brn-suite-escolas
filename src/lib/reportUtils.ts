@@ -96,6 +96,7 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
 
     interface ProgramData {
         previousBalance: number;
+        reprogrammedItems: Array<{ period?: string; nature?: string; rubric?: string; value: number }>;
         credits: number;
         debits: number;
         entries: any[];
@@ -113,30 +114,38 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
 
     const dataBySchool: Record<string, SchoolData> = {};
 
-    const ensurePath = (schoolName: string, programName: string, conselhoEscolar?: string) => {
+    const ensurePath = (rawSchoolName: string, rawProgramName: string, conselhoEscolar?: string) => {
+        const schoolName = (rawSchoolName || 'Escola não Identificada').trim();
+        const programName = (rawProgramName || 'Sem Programa').trim();
         if (!dataBySchool[schoolName]) {
             dataBySchool[schoolName] = { name: schoolName, conselho_escolar: conselhoEscolar, previousBalance: 0, credits: 0, debits: 0, custeio: 0, capital: 0, programs: {} };
         } else if (conselhoEscolar && !dataBySchool[schoolName].conselho_escolar) {
             dataBySchool[schoolName].conselho_escolar = conselhoEscolar;
         }
         if (!dataBySchool[schoolName].programs[programName]) {
-            dataBySchool[schoolName].programs[programName] = { previousBalance: 0, credits: 0, debits: 0, entries: [] };
+            dataBySchool[schoolName].programs[programName] = { previousBalance: 0, reprogrammedItems: [], credits: 0, debits: 0, entries: [] };
         }
         return dataBySchool[schoolName].programs[programName];
     };
 
     reprogrammed.forEach(r => {
-        const schoolName = r.schools?.name || 'Escola Desconhecida';
-        const progName = r.programs?.name || 'Sem Programa';
+        const schoolName = (r.schools?.name || r.school_name || 'Escola Desconhecida').trim();
+        const progName = (r.programs?.name || r.program_name || 'Sem Programa').trim();
         const val = Number(r.value || 0);
         const progNode = ensurePath(schoolName, progName, r.schools?.conselho_escolar);
-        progNode.previousBalance += val;
-        dataBySchool[schoolName]!.previousBalance += val;
+        progNode.previousBalance = Number((progNode.previousBalance + val).toFixed(2));
+        progNode.reprogrammedItems.push({
+            period: r.period || undefined,
+            nature: r.nature || undefined,
+            rubric: r.rubrics?.name || undefined,
+            value: val,
+        });
+        dataBySchool[schoolName]!.previousBalance = Number((dataBySchool[schoolName]!.previousBalance + val).toFixed(2));
     });
 
     entries.forEach(e => {
-        const schoolName = e.school || 'Escola não Identificada';
-        const progName = e.program || 'Sem Programa';
+        const schoolName = (e.school || e.schools?.name || 'Escola não Identificada').trim();
+        const progName = (e.program || e.programs?.name || 'Sem Programa').trim();
         const val = Number(e.value);
         const type = e.type;
 
@@ -396,6 +405,7 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
         .py-3 { padding-top: 0.75rem; padding-bottom: 0.75rem; }
         .py-4 { padding-top: 1rem; padding-bottom: 1rem; }
         .py-5 { padding-top: 1.25rem; padding-bottom: 1.25rem; }
+        .px-2\\.5 { padding-left: 0.625rem; padding-right: 0.625rem; }
         .px-3 { padding-left: 0.75rem; padding-right: 0.75rem; }
         .px-4 { padding-left: 1rem; padding-right: 1rem; }
         .px-6 { padding-left: 1.5rem; padding-right: 1.5rem; }
@@ -415,6 +425,7 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
         
         .bg-white { background-color: #ffffff; }
         .bg-slate-50 { background-color: #f8fafc; }
+        .bg-slate-100 { background-color: #f1f5f9; }
         .bg-slate-50\\/50 { background-color: rgba(248, 250, 252, 0.5); }
         .bg-slate-50\\/20 { background-color: rgba(248, 250, 252, 0.2); }
         .bg-slate-900 { background-color: #0f172a; }
@@ -423,17 +434,21 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
         .bg-blue-500 { background-color: #3b82f6; }
         .bg-orange-500 { background-color: #f97316; }
         .bg-emerald-50 { background-color: #ecfdf5; }
+        .bg-emerald-500 { background-color: #10b981; }
+        .bg-sky-50 { background-color: #f0f9ff; }
         .bg-yellow-50 { background-color: #fefce8; }
         .bg-red-50\\/20 { background-color: rgba(254, 242, 242, 0.1); }
         .bg-white\\/10 { background-color: rgba(255, 255, 255, 0.1); }
         
         .text-emerald-600 { color: #059669; }
         .text-emerald-400 { color: #34d399; }
+        .text-sky-700 { color: #0369a1; }
         .text-yellow-600 { color: #d97706; }
         .text-slate-300 { color: #cbd5e1; }
         .text-slate-400 { color: #94a3b8; }
         .text-slate-500 { color: #64748b; }
         .text-slate-600 { color: #475569; }
+        .text-slate-800 { color: #1e293b; }
         .text-orange-600 { color: #ea580c; }
         .text-blue-600 { color: #2563eb; }
         .text-primary { color: #137fec; }
@@ -468,10 +483,83 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
         .h-6 { height: 24px; }
         .w-1 { width: 4px; }
         .h-1 { height: 4px; }
+        .w-1\\.5 { width: 6px; }
+        .h-1\\.5 { height: 6px; }
+        .w-2 { width: 8px; }
+        .h-2 { height: 8px; }
         .w-3 { width: 12px; }
         .h-3 { height: 12px; }
-        .h-3 { height: 12px; }
+        .h-full { height: 100%; }
         .w-full { width: 100%; }
+
+        .summary-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 1.25rem;
+        }
+        @media screen and (max-width: 780px) {
+            .summary-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+        .metric-row {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 0.5rem;
+            font-size: 11px;
+        }
+        .metric-label {
+            color: #64748b;
+            font-weight: 500;
+            min-width: 0;
+        }
+        .metric-value {
+            font-weight: 700;
+            white-space: nowrap;
+            flex-shrink: 0;
+            font-variant-numeric: tabular-nums;
+        }
+        .nature-row {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 0.75rem;
+            font-size: 10.5px;
+            line-height: 1.3;
+        }
+        .nature-label {
+            display: flex;
+            align-items: center;
+            gap: 0.375rem;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.02em;
+            white-space: nowrap;
+            flex-shrink: 0;
+            padding-top: 1px;
+        }
+        .nature-value-col {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            text-align: right;
+            min-width: 0;
+        }
+        .nature-amount {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-weight: 800;
+            color: #ffffff;
+            white-space: nowrap;
+            font-variant-numeric: tabular-nums;
+        }
+        .nature-pct {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 9px;
+            font-weight: 700;
+            color: #94a3b8;
+            white-space: nowrap;
+        }
         .-mr-32 { margin-right: -8rem; }
         .-mt-32 { margin-top: -8rem; }
         
@@ -541,69 +629,67 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
 
         ${options.showSummary ? `
         <section class="mb-10 no-break relative z-10">
-            <div class="grid grid-cols-3 gap-6">
+            <div class="summary-grid">
                 <!-- Card 1: Fluxo de Caixa -->
-                <div class="p-6 bg-slate-50 border border-slate-100 rounded-3xl overflow-hidden shadow-sm flex flex-col justify-between">
+                <div class="p-6 bg-slate-50 border border-slate-100 rounded-3xl overflow-hidden shadow-sm flex flex-col justify-between min-w-0">
                     <div>
                         <span class="block text-[10px] font-black uppercase text-slate-400 mb-4 tracking-tighter">Fluxo de Caixa</span>
                         <div class="space-y-2">
-                            <div class="flex justify-between text-[11px]">
-                                <span class="text-slate-500 font-medium">Saldo Anterior:</span>
-                                <span class="font-bold text-slate-700">${formatCurrency(totalPrev)}</span>
+                            <div class="metric-row">
+                                <span class="metric-label">Saldo Anterior:</span>
+                                <span class="metric-value ${totalPrev > 0 ? 'text-sky-700' : 'text-slate-700'}">${formatCurrency(totalPrev)}</span>
                             </div>
-                            <div class="flex justify-between text-[11px]">
-                                <span class="text-slate-500 font-medium">Entradas:</span>
-                                <span class="font-bold text-emerald-600">+ ${formatCurrency(totalCred)}</span>
+                            <div class="metric-row">
+                                <span class="metric-label">Entradas:</span>
+                                <span class="metric-value text-emerald-600">+ ${formatCurrency(totalCred)}</span>
                             </div>
-                            <div class="flex justify-between text-[11px]">
-                                <span class="text-slate-500 font-medium">Saídas (Execução):</span>
-                                <span class="font-bold text-red-600">- ${formatCurrency(totalDeb)}</span>
+                            <div class="metric-row">
+                                <span class="metric-label">Saídas (Execução):</span>
+                                <span class="metric-value text-red-600">- ${formatCurrency(totalDeb)}</span>
                             </div>
                         </div>
                     </div>
                     <div class="mt-4 pt-4 border-t border-slate-100">
                         <span class="block text-[9px] font-black uppercase text-slate-400 mb-1">Saldo Geral Consolidado</span>
-                        <span class="text-xl font-black ${(totalPrev + totalCred - totalDeb) < 0 ? 'text-red-600' : 'text-slate-900'}">${formatCurrency(totalPrev + totalCred - totalDeb)}</span>
+                        <span class="text-xl font-black whitespace-nowrap ${(totalPrev + totalCred - totalDeb) < 0 ? 'text-red-600' : 'text-slate-900'}">${formatCurrency(totalPrev + totalCred - totalDeb)}</span>
                     </div>
                 </div>
 
                 <!-- Card 2: Detalhamento por Categoria -->
-                <div class="p-6 bg-slate-50 border border-slate-100 rounded-3xl overflow-hidden shadow-sm flex flex-col justify-between">
+                <div class="p-6 bg-slate-50 border border-slate-100 rounded-3xl overflow-hidden shadow-sm flex flex-col justify-between min-w-0">
                     <div>
                         <span class="block text-[10px] font-black uppercase text-slate-400 mb-4 tracking-tighter">Detalhamento de Fluxos</span>
                         <div class="space-y-2">
-                            <div class="flex justify-between text-[11px]">
-                                <span class="text-slate-500 font-medium">Repasses / Créditos:</span>
-                                <span class="font-bold text-slate-700">${formatCurrency(totalRepasses)}</span>
+                            <div class="metric-row">
+                                <span class="metric-label">Repasses / Créditos:</span>
+                                <span class="metric-value text-slate-700">${formatCurrency(totalRepasses)}</span>
                             </div>
-                            <div class="flex justify-between text-[11px]">
-                                <span class="text-slate-500 font-medium">Rendimentos:</span>
-                                <span class="font-bold ${totalRendimentos < 0 ? 'text-red-600' : 'text-slate-700'}">${formatCurrency(totalRendimentos)}</span>
+                            <div class="metric-row">
+                                <span class="metric-label">Rendimentos:</span>
+                                <span class="metric-value ${totalRendimentos < 0 ? 'text-red-600' : 'text-slate-700'}">${formatCurrency(totalRendimentos)}</span>
                             </div>
-                            <div class="flex justify-between text-[11px]">
-                                <span class="text-slate-500 font-medium">Tarifas Bancárias:</span>
-                                <span class="font-bold text-slate-700">${formatCurrency(totalTarifas)}</span>
+                            <div class="metric-row">
+                                <span class="metric-label">Tarifas Bancárias:</span>
+                                <span class="metric-value text-slate-700">${formatCurrency(totalTarifas)}</span>
                             </div>
-                            <div class="flex justify-between text-[11px]">
-                                <span class="text-slate-500 font-medium">Reprogramados:</span>
-                                <span class="font-bold text-slate-700">${formatCurrency(totalPrev)}</span>
+                            <div class="metric-row">
+                                <span class="metric-label">Reprogramados:</span>
+                                <span class="metric-value ${totalPrev > 0 ? 'text-sky-700' : 'text-slate-700'}">${formatCurrency(totalPrev)}</span>
                             </div>
                         </div>
                     </div>
                     <div class="mt-4 flex items-center gap-2">
-                        <div class="w-1.5 h-1.5 rounded-full bg-emerald-500"></div>
+                        <div class="w-1.5 h-1.5 rounded-full bg-emerald-500 flex-shrink-0"></div>
                         <span class="text-[9px] font-bold text-slate-500 uppercase leading-tight">Valores do período</span>
                     </div>
                 </div>
 
                 <!-- Card 3: Análise de Natureza -->
-                <div class="summary-nature-card p-6 bg-slate-900 rounded-3xl text-white shadow-xl shadow-slate-900/20 flex flex-col justify-between">
+                <div class="summary-nature-card p-6 bg-slate-900 rounded-3xl text-white shadow-xl shadow-slate-900/20 flex flex-col justify-between min-w-0 overflow-hidden">
                     <div>
-                        <div class="flex justify-between items-start mb-4">
-                            <div>
-                                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Resumo Financeiro</span>
-                                <h3 class="text-sm font-black mt-1">Análise de Natureza</h3>
-                            </div>
+                        <div class="mb-4">
+                            <span class="block text-[10px] font-bold text-slate-400 uppercase tracking-widest">Resumo Financeiro</span>
+                            <h3 class="text-sm font-black mt-1">Análise de Natureza</h3>
                         </div>
 
                         ${options.showCharts ? `
@@ -612,28 +698,34 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
                                 <div style="width: ${custeioPerc}%" class="h-full bg-blue-500 transition-all"></div>
                                 <div style="width: ${capitalPerc}%" class="h-full bg-orange-500 transition-all"></div>
                             </div>
-                            <div class="space-y-1 mt-2">
-                                <div class="flex items-center justify-between text-[10px]">
-                                    <div class="flex items-center gap-1.5 font-bold uppercase tracking-tighter">
-                                        <div class="w-2 h-2 rounded-full bg-blue-500"></div>
+                            <div class="space-y-2 mt-2">
+                                <div class="nature-row">
+                                    <div class="nature-label">
+                                        <span class="w-2 h-2 rounded-full bg-blue-500 flex-shrink-0"></span>
                                         <span>Custeio:</span>
                                     </div>
-                                    <span class="font-mono">${formatCurrency(totalCusteio)} (${custeioPerc.toFixed(1)}%)</span>
+                                    <div class="nature-value-col">
+                                        <span class="nature-amount">${formatCurrency(totalCusteio)}</span>
+                                        <span class="nature-pct">${custeioPerc.toFixed(1)}%</span>
+                                    </div>
                                 </div>
-                                <div class="flex items-center justify-between text-[10px]">
-                                    <div class="flex items-center gap-1.5 font-bold uppercase tracking-tighter">
-                                        <div class="w-2 h-2 rounded-full bg-orange-500"></div>
+                                <div class="nature-row">
+                                    <div class="nature-label">
+                                        <span class="w-2 h-2 rounded-full bg-orange-500 flex-shrink-0"></span>
                                         <span>Capital:</span>
                                     </div>
-                                    <span class="font-mono">${formatCurrency(totalCapital)} (${capitalPerc.toFixed(1)}%)</span>
+                                    <div class="nature-value-col">
+                                        <span class="nature-amount">${formatCurrency(totalCapital)}</span>
+                                        <span class="nature-pct">${capitalPerc.toFixed(1)}%</span>
+                                    </div>
                                 </div>
                             </div>
                         </div>
                         ` : ''}
                     </div>
-                    <div class="mt-4 pt-4 border-t border-white/10 flex justify-between items-center">
-                        <span class="text-[9px] font-bold text-slate-400 uppercase">Total Movimentado</span>
-                        <span class="text-[11px] font-black text-emerald-400">${formatCurrency(totalCusteio + totalCapital)}</span>
+                    <div class="mt-4 pt-4 border-t border-white/10 flex justify-between items-center gap-2">
+                        <span class="text-[9px] font-bold text-slate-400 uppercase leading-tight">Total Movimentado</span>
+                        <span class="text-[11px] font-black text-emerald-400 whitespace-nowrap flex-shrink-0">${formatCurrency(totalCusteio + totalCapital)}</span>
                     </div>
                 </div>
             </div>
@@ -717,12 +809,37 @@ export const generateRelatorioGerencialHTML = async (entries: any[], stats: any,
                                     </thead>
                                     <tbody class="divide-y divide-slate-50">
                                         ${isLivroCaixa ? `
-                                            <tr class="bg-slate-50/20 italic">
+                                            <tr class="bg-sky-50 italic">
                                                 <td class="px-3 py-4 text-slate-400 font-bold">-</td>
-                                                <td class="px-3 py-4 font-black text-slate-600">SALDO ANTERIOR / REPROGRAMADO</td>
+                                                <td class="px-3 py-4 font-black text-sky-700">SALDO ANTERIOR / REPROGRAMADO</td>
                                                 <td class="px-3 py-4 text-right">-</td>
                                                 <td class="px-3 py-4 text-right">-</td>
                                                 <td class="px-3 py-4 text-right font-black text-slate-900 whitespace-nowrap">${formatCurrency(progData.previousBalance)}</td>
+                                            </tr>
+                                        ` : progData.previousBalance !== 0 ? `
+                                            <tr class="bg-sky-50">
+                                                <td class="px-3 py-4 font-bold text-sky-700 whitespace-nowrap">Anterior</td>
+                                                <td class="px-3 py-4 min-w-0">
+                                                    <span class="font-black text-sky-700 uppercase text-[11px] tracking-tight block">SALDO ANTERIOR / REPROGRAMADO</span>
+                                                    ${progData.reprogrammedItems.length > 0 ? `
+                                                        <div class="mt-1 flex gap-2 flex-wrap items-center">
+                                                            ${progData.reprogrammedItems.map(ri => `
+                                                                <span class="text-[9px] text-slate-500 font-bold uppercase">
+                                                                    ${[ri.period ? `Ref: ${ri.period}` : '', ri.rubric || 'Geral', ri.nature || ''].filter(Boolean).join(' • ')}${progData.reprogrammedItems.length > 1 ? `: ${formatCurrency(ri.value)}` : ''}
+                                                                </span>
+                                                            `).join('<span class="text-[10px] text-slate-300">|</span>')}
+                                                        </div>
+                                                    ` : ''}
+                                                </td>
+                                                <td class="px-3 py-4 font-bold uppercase text-[9px] tracking-widest text-sky-700">
+                                                    ${progData.reprogrammedItems.length === 1 && progData.reprogrammedItems[0]?.nature ? progData.reprogrammedItems[0].nature : 'Reprog.'}
+                                                </td>
+                                                <td class="px-3 py-4 text-right font-black text-sky-700 whitespace-nowrap">
+                                                    <div class="flex items-center justify-end gap-1">
+                                                        <span class="text-[10px] opacity-70 mb-0.5">+</span>
+                                                        <span>${formatCurrency(progData.previousBalance)}</span>
+                                                    </div>
+                                                </td>
                                             </tr>
                                         ` : ''}
                                         ${sortedEntries.map(e => {

@@ -291,5 +291,41 @@ describe('generateRelatorioGerencialHTML', () => {
     expect(html).toContain('Gás, Internet');
     expect(html).toContain('Fornecedor A, Fornecedor B');
   });
+
+  it('exibe linha de Saldo Anterior / Reprogramado tambem no modo Gerencial, normaliza espacos no nome da escola e inclui CSS responsivo para Resumo Financeiro', async () => {
+    const html = await generateRelatorioGerencialHTML(
+      [
+        {
+          ...sampleEntries[0],
+          school: 'DR. CARLOS GOMES DE BARROS',
+          program: 'Mais Merenda',
+        },
+      ],
+      {},
+      {},
+      [
+        {
+          schools: { name: ' DR. CARLOS GOMES DE BARROS' },
+          programs: { name: 'Mais Merenda' },
+          nature: 'Custeio',
+          period: '2025.2',
+          value: 2499.0,
+        },
+      ],
+      {
+        ...defaultOptions,
+        reportMode: 'gerencial',
+      }
+    );
+
+    expect(html).toContain('SALDO ANTERIOR / REPROGRAMADO');
+    expect(html).toContain('2.499,00');
+    expect(html).toContain('Ref: 2025.2');
+    // Responsive summary grid & nature card layout classes present
+    expect(html).toContain('.summary-grid');
+    expect(html).toContain('.nature-row');
+    expect(html).toContain('.w-2 { width: 8px; }');
+    expect(html).toContain('.h-2 { height: 8px; }');
+  });
 });
 
