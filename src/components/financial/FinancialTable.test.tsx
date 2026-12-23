@@ -111,4 +111,59 @@ describe('FinancialTable — Ícone e leitura rápida de observações/avisos', 
         expect(screen.getAllByText(/Rateio \(2\)/i)).toHaveLength(2);
         expect(screen.getAllByText(/Total NF:.*7\.304,00/i)).toHaveLength(2);
     });
+
+    it('exibe badge NF com o numero da nota e a barra de contagem dos lancamentos filtrados', () => {
+        const entryWithNf = makeEntry({
+            id: 'entry-nf-1',
+            document_number: '000458',
+            description: 'BEBIDA LACTEA',
+            value: -589.95,
+        });
+        const entryWithoutNf = makeEntry({
+            id: 'entry-no-nf',
+            document_number: '',
+            description: 'TARIFA BANCARIA',
+            value: -15,
+        });
+
+        const { rerender } = render(
+            <FinancialTable
+                entries={[]}
+                totalCount={10}
+                loading={true}
+                selectedIds={[]}
+                canEdit={true}
+                isAdmin={true}
+                onToggleSelect={vi.fn()}
+                onToggleSelectAll={vi.fn()}
+                onEdit={vi.fn()}
+                onDelete={vi.fn()}
+                onManageDocs={vi.fn()}
+                onConciliate={vi.fn()}
+            />
+        );
+
+        rerender(
+            <FinancialTable
+                entries={[entryWithNf, entryWithoutNf]}
+                totalCount={10}
+                loading={false}
+                selectedIds={[]}
+                canEdit={true}
+                isAdmin={true}
+                onToggleSelect={vi.fn()}
+                onToggleSelectAll={vi.fn()}
+                onEdit={vi.fn()}
+                onDelete={vi.fn()}
+                onManageDocs={vi.fn()}
+                onConciliate={vi.fn()}
+            />
+        );
+
+        // Mobile + Desktop render 2 NF badges only for the entry that has document_number
+        expect(screen.getAllByText('NF 000458')).toHaveLength(2);
+        // Summary strip shows filtered count vs totalCount and Filtro ativo pill
+        expect(screen.getByText('Filtro ativo')).toBeTruthy();
+        expect(screen.getByText(/Saídas:.*604,95/i)).toBeTruthy();
+    });
 });

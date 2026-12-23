@@ -7,6 +7,7 @@ import Skeleton from '../common/Skeleton';
 
 interface FinancialTableProps {
     entries: FinancialEntryExtended[];
+    totalCount?: number;
     loading: boolean;
     selectedIds: string[];
     canEdit: boolean;
@@ -25,6 +26,7 @@ interface FinancialTableProps {
 
 const FinancialTable: React.FC<FinancialTableProps> = ({
     entries,
+    totalCount,
     loading,
     selectedIds,
     canEdit,
@@ -51,6 +53,22 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
     }, [notePreviewEntry]);
+
+    const filteredSummary = React.useMemo(() => {
+        let inflows = 0;
+        let outflows = 0;
+        let suspendedCount = 0;
+        for (const e of entries) {
+            if (e.is_suspended) {
+                suspendedCount++;
+                continue;
+            }
+            const val = Number(e.value) || 0;
+            if (e.type === 'Entrada') inflows += val;
+            else outflows += Math.abs(val);
+        }
+        return { inflows, outflows, suspendedCount };
+    }, [entries]);
 
     if (loading) {
         return (
@@ -82,8 +100,49 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
         </span>
     );
 
+    const hasTotalComparison = typeof totalCount === 'number' && totalCount > 0 && totalCount !== entries.length;
+
     return (
         <div className="bg-surface-dark border border-surface-border rounded-2xl overflow-hidden shadow-2xl min-h-[400px]">
+            {/* Filtered Results Count & Quick Sum Strip */}
+            <div className="px-4 md:px-5 py-3 bg-[#111a22]/90 border-b border-surface-border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 flex-wrap">
+                    <span className="material-symbols-outlined text-[16px] text-cyan-400">format_list_numbered</span>
+                    <span className="text-slate-300 font-medium">
+                        Exibindo <strong className="text-white font-black">{entries.length}</strong>
+                        {hasTotalComparison && (
+                            <> de <strong className="text-slate-200 font-bold">{totalCount}</strong></>
+                        )}{' '}
+                        {entries.length === 1 ? 'lançamento' : 'lançamentos'}
+                    </span>
+                    {hasTotalComparison && (
+                        <span className="px-2 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[9px] font-black uppercase tracking-wider">
+                            Filtro ativo
+                        </span>
+                    )}
+                </div>
+
+                {entries.length > 0 && (
+                    <div className="flex items-center gap-3 flex-wrap text-[11px] font-mono">
+                        {filteredSummary.inflows !== 0 && (
+                            <span className="text-emerald-400 font-bold whitespace-nowrap">
+                                Entradas: {filteredSummary.inflows.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                            </span>
+                        )}
+                        {filteredSummary.outflows > 0 && (
+                            <span className="text-rose-400 font-bold whitespace-nowrap">
+                                Saídas: {(-filteredSummary.outflows).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                            </span>
+                        )}
+                        {filteredSummary.suspendedCount > 0 && (
+                            <span className="text-slate-500 text-[10px] font-sans">
+                                ({filteredSummary.suspendedCount} {filteredSummary.suspendedCount === 1 ? 'suspenso fora da soma' : 'suspensos fora da soma'})
+                            </span>
+                        )}
+                    </div>
+                )}
+            </div>
+
             {/* Mobile View: Cards */}
             <div className="md:hidden flex flex-col divide-y divide-surface-border/30">
                 {entries.length === 0 ? (
@@ -103,13 +162,22 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
 
                                 <div className="flex justify-between items-start relative z-10">
                                     <div className="flex flex-col gap-1">
-                                        <div className="flex items-center gap-2">
+                                        <div className="flex items-center gap-2 flex-wrap">
                                             <span className={`text-[10px] font-black uppercase tracking-[0.1em] px-2 py-0.5 rounded-md border ${entry.type === 'Entrada' ? 'text-green-400 bg-green-500/10 border-green-500/20' : 'text-orange-400 bg-orange-500/10 border-orange-500/20'}`}>
                                                 {entry.type}
                                             </span>
                                             <span className="text-xs text-slate-400 font-bold bg-white/5 px-2 py-0.5 rounded-md" title={entry.payment_date ? 'Data do Pagamento' : (entry.invoice_date ? 'Data da Nota' : 'Data do Lançamento')}>
                                                 {new Date(displayDate + 'T12:00:00').toLocaleDateString('pt-BR')}
                                             </span>
+                                            {entry.document_number?.trim() && (
+                                                <span
+                                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/10 border border-sky-500/25 text-sky-300 text-[10px] font-black font-mono"
+                                                    title={`Nota Fiscal / Documento Nº ${entry.document_number.trim()}`}
+                                                >
+                                                    <span className="material-symbols-outlined text-[12px]">receipt_long</span>
+                                                    NF {entry.document_number.trim()}
+                                                </span>
+                                            )}
                                         </div>
                                         <h4 className="text-sm text-white font-bold leading-tight mt-1 line-clamp-2 flex items-center gap-2 flex-wrap">
                                             <span className={entry.is_suspended ? 'line-through text-slate-400' : ''}>{entry.description}</span>
@@ -300,6 +368,15 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
                                             <div className="flex flex-col gap-0.5">
                                                 <span className="text-sm text-white font-bold flex items-center gap-2 flex-wrap">
                                                     <span className={`line-clamp-1 ${entry.is_suspended ? 'line-through text-slate-400' : ''}`}>{entry.description}</span>
+                                                    {entry.document_number?.trim() && (
+                                                        <span
+                                                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/10 border border-sky-500/25 text-sky-300 text-[10px] font-black font-mono shrink-0"
+                                                            title={`Nota Fiscal / Documento Nº ${entry.document_number.trim()}`}
+                                                        >
+                                                            <span className="material-symbols-outlined text-[12px]">receipt_long</span>
+                                                            NF {entry.document_number.trim()}
+                                                        </span>
+                                                    )}
                                                     {entry.is_suspended && (
                                                         <span
                                                             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[9px] font-black uppercase tracking-wider shrink-0"
@@ -373,7 +450,7 @@ const FinancialTable: React.FC<FinancialTableProps> = ({
                                             </div>
                                         </td>
                                         <td className="p-5 text-right font-mono">
-                                            <div className={`text-sm font-black ${entry.is_suspended ? 'line-through text-slate-500' : (entry.value < 0 || entry.type === 'Saída' ? 'text-red-400' : 'text-green-400')}`}>
+                                            <div className={`text-sm font-black whitespace-nowrap ${entry.is_suspended ? 'line-through text-slate-500' : (entry.value < 0 || entry.type === 'Saída' ? 'text-red-400' : 'text-green-400')}`}>
                                                 {(entry.type === 'Saída' ? -Math.abs(entry.value) : entry.value).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                                             </div>
                                             {entry.batch_id && entry.batch_total_value && (entry.batch_count || 0) > 1 && (

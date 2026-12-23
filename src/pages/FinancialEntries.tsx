@@ -658,6 +658,7 @@ const FinancialEntries: React.FC<{ user: User }> = ({ user }) => {
 
                     <FinancialTable
                         entries={entries}
+                        totalCount={allEntries.length}
                         loading={loading}
                         selectedIds={selectedIds}
                         canEdit={entryPerm.canEdit}
